@@ -1,6 +1,17 @@
 extends Node2D
-## 메인 씬: 헥사 맵을 화면 중앙에 배치하고 초기 캐릭터를 놓는다.
-## 기획: design/GDD.md
+## 메인 씬: 헥사 맵 배치, 캐릭터 선택 → 정보 패널 → 행동 명령 흐름 관리.
+## 기획: design/GDD.md, design/systems/selection.md
+
+enum State {
+	IDLE,       ## 선택 없음
+	SELECTED,   ## 캐릭터 선택됨: 확대 + 정보 패널
+	TARGETING,  ## 행동 대상 칸 선택 중: 확대 해제 + 대상 칸 하이라이트
+	BUSY,       ## 행동 실행(애니메이션) 중: 입력 무시
+}
+
+## 선택 시 화면 확대 배율
+const SELECT_ZOOM := 1.5
+const CAMERA_DURATION := 0.35
 
 ## 시작 배치 (offset 좌표 col,row → 이름, 팀)
 const START_UNITS := [
@@ -11,19 +22,174 @@ const START_UNITS := [
 	{ "name": "오크", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
 ]
 
+var state: State = State.IDLE
+var selected: Character
+var pending_action: CharacterAction
+var target_tiles: Array[Vector2i] = []
+
+var _camera_tween: Tween
+
 @onready var map: HexMap = $HexMap
+@onready var camera: Camera2D = $Camera
+@onready var panel: CharacterPanel = $UI/CharacterPanel
 @onready var build_label: Label = $UI/BuildLabel
 @onready var info_label: Label = $UI/InfoLabel
+@onready var hint_label: Label = $UI/HintLabel
 
 
 func _ready() -> void:
 	build_label.text = BuildInfo.read()
+	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
 		map.place_character(ch, HexGrid.offset_to_axial(u.col, u.row))
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
-	get_viewport().size_changed.connect(_center_map)
+	map.tile_clicked.connect(_on_tile_clicked)
+	panel.action_pressed.connect(begin_action)
+	panel.close_pressed.connect(deselect)
+	get_viewport().size_changed.connect(_on_viewport_resized)
 	_center_map()
+	camera.position = _overview_camera_position()
+
+
+# --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
+
+func select_character(ch: Character) -> void:
+	if selected and selected != ch:
+		selected.selected = false
+	selected = ch
+	ch.selected = true
+	pending_action = null
+	target_tiles.clear()
+	map.clear_highlights()
+	hint_label.visible = false
+	state = State.SELECTED
+	_refresh_panel()
+	panel.slide_in()
+	_move_camera(focus_camera_position(ch.global_position, get_viewport_rect().size,
+			SELECT_ZOOM, CharacterPanel.WIDTH_RATIO), SELECT_ZOOM)
+
+
+func deselect() -> void:
+	if selected:
+		selected.selected = false
+	selected = null
+	pending_action = null
+	target_tiles.clear()
+	map.clear_highlights()
+	hint_label.visible = false
+	state = State.IDLE
+	panel.slide_out()
+	_move_camera(_overview_camera_position(), 1.0)
+
+
+## 행동 버튼: 확대 해제, 패널 닫기, 대상 칸 표시.
+func begin_action(action: CharacterAction) -> void:
+	if state != State.SELECTED or not _can_command(selected):
+		return
+	var tiles := action.get_target_tiles(map, selected)
+	if tiles.is_empty():
+		return
+	pending_action = action
+	target_tiles = tiles
+	state = State.TARGETING
+	map.set_highlights(tiles)
+	panel.slide_out()
+	hint_label.text = "%s: 대상 칸을 선택하세요   (우클릭 / ESC: 취소)" % action.display_name
+	hint_label.visible = true
+	_move_camera(_overview_camera_position(), 1.0)
+
+
+## 대상 지정 취소 → 선택 상태로 복귀.
+func cancel_targeting() -> void:
+	if state == State.TARGETING:
+		select_character(selected)
+
+
+## 대상 칸 확정 → 행동 실행 → 선택 해제.
+func choose_target(hex: Vector2i) -> void:
+	if state != State.TARGETING or not hex in target_tiles:
+		return
+	state = State.BUSY
+	map.clear_highlights()
+	hint_label.visible = false
+	var actor := selected
+	await pending_action.execute(map, actor, hex)
+	deselect()
+
+
+# --- 입력 ---------------------------------------------------------------
+
+func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
+	match state:
+		State.BUSY:
+			return
+		State.TARGETING:
+			if button == MOUSE_BUTTON_RIGHT:
+				cancel_targeting()
+			elif hex in target_tiles:
+				choose_target(hex)
+		_:
+			if button == MOUSE_BUTTON_RIGHT:
+				if state == State.SELECTED:
+					deselect()
+				return
+			var ch := map.get_character_at(hex)
+			if ch:
+				select_character(ch)
+			elif state == State.SELECTED:
+				deselect()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if state == State.TARGETING:
+			cancel_targeting()
+		elif state == State.SELECTED:
+			deselect()
+
+
+# --- 패널 / 카메라 -----------------------------------------------------
+
+func _can_command(ch: Character) -> bool:
+	return ch != null and ch.team == Character.Team.PLAYER
+
+
+func _refresh_panel() -> void:
+	var usable := {}
+	var note := ""
+	for action in selected.actions:
+		usable[action.id] = _can_command(selected) and action.can_use(map, selected)
+	if not _can_command(selected):
+		note = "적 캐릭터에게는 명령할 수 없습니다."
+	panel.show_character(selected, usable, note)
+
+
+## 선택 캐릭터가 '패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
+static func focus_camera_position(world: Vector2, view: Vector2, zoom: float, panel_ratio: float) -> Vector2:
+	return world + Vector2(view.x * panel_ratio / 2.0 / zoom, 0.0)
+
+
+func _overview_camera_position() -> Vector2:
+	return get_viewport_rect().size / 2.0
+
+
+func _move_camera(target: Vector2, zoom: float) -> void:
+	if _camera_tween:
+		_camera_tween.kill()
+	_camera_tween = create_tween().set_parallel()
+	_camera_tween.tween_property(camera, "position", target, CAMERA_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_camera_tween.tween_property(camera, "zoom", Vector2.ONE * zoom, CAMERA_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _on_viewport_resized() -> void:
+	_center_map()
+	if state == State.SELECTED:
+		select_character(selected)
+	else:
+		_move_camera(_overview_camera_position(), 1.0)
 
 
 func _center_map() -> void:
@@ -40,5 +206,5 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 	var text := "타일 (%d, %d)" % [off.x, off.y]
 	var ch := map.get_character_at(hex)
 	if ch:
-		text += " · %s (%s)" % [ch.display_name, "아군" if ch.team == Character.Team.PLAYER else "적"]
+		text += " · %s (%s)" % [ch.display_name, ch.team_name()]
 	info_label.text = text

@@ -16,6 +16,16 @@ const TEAM_COLORS := {
 ## 현재 서 있는 타일 (axial). HexMap 이 관리.
 var tile := Vector2i.ZERO
 var radius := 22.0
+## 이 캐릭터가 쓸 수 있는 행동 목록 (정보 패널의 행동 버튼).
+var actions: Array[CharacterAction] = [MoveAction.new()]
+## 선택 표시 (발밑 노란 링)
+var selected := false:
+	set(value):
+		selected = value
+		_ring_time = 0.0
+		queue_redraw()
+
+var _ring_time := 0.0
 
 var _label: Label
 
@@ -41,7 +51,20 @@ func _ready() -> void:
 	add_child(_label)
 
 
+func team_name() -> String:
+	return "아군" if team == Team.PLAYER else "적"
+
+
+func _process(delta: float) -> void:
+	if selected:
+		_ring_time += delta
+		queue_redraw()
+
+
 func _draw() -> void:
+	if selected:
+		var a := 0.6 + 0.4 * sin(_ring_time * 6.0)
+		draw_arc(Vector2.ZERO, radius + 7, 0, TAU, 40, Color(1.0, 0.85, 0.25, a), 4.0, true)
 	draw_circle(Vector2(0, 4), radius, Color(0, 0, 0, 0.3))  # 그림자
 	draw_circle(Vector2.ZERO, radius, TEAM_COLORS[team])
 	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1, 1, 1, 0.9), 2.5, true)

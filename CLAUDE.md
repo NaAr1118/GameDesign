@@ -25,7 +25,8 @@ Godot 4.8 웹 게임 프로젝트. 사용자가 기능을 요청하면 Claude �
 3. **구현**: `game/` 아래. GDScript 는 정적 타입 사용. 수치는 상수/export 로 빼서 조정하기 쉽게.
 4. **테스트**: `game/tests/test_*.gd` 에 테스트 추가 (메서드명 `test_*`, 실패 시 사유 문자열 반환, 성공 시 "").
    `tools/run_tests.sh` 통과 필수.
-5. **웹 빌드 + 검증**: `tools/build_web.sh` → `node tools/verify_web.js <scratchpad>/shot.png`
+5. **웹 빌드 + 검증**: `tools/build_web.sh` → `node tools/verify_web.js <scratchpad>/shots [steps.json]`
+   (steps.json 으로 클릭/키 입력 시나리오를 재생하며 단계별 스크린샷)
    (콘솔 에러 없음 확인, 스크린샷 직접 확인).
 6. **마무리**: REQUESTS.md 상태 ✅ 및 빌드 번호 기입 → 커밋 → push.
    사용자에게 변경 요약, 테스트 방법, Pages 주소, 미결 사항을 알린다.

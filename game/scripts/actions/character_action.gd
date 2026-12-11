@@ -1,0 +1,23 @@
+class_name CharacterAction
+extends RefCounted
+## 캐릭터가 수행할 수 있는 행동의 공통 형태.
+## 새 행동(공격, 스킬 등)은 이 클래스를 상속해 get_target_tiles / execute 를 구현한다.
+## 기획: design/systems/actions.md
+
+var id: String = ""
+var display_name: String = ""
+var description: String = ""
+
+
+## 이 행동으로 지정할 수 있는 대상 타일 목록.
+func get_target_tiles(_map: HexMap, _actor: Character) -> Array[Vector2i]:
+	return []
+
+
+func can_use(map: HexMap, actor: Character) -> bool:
+	return not get_target_tiles(map, actor).is_empty()
+
+
+## 행동 실행 (애니메이션이 끝날 때까지 await 가능).
+func execute(_map: HexMap, _actor: Character, _target: Vector2i) -> void:
+	pass

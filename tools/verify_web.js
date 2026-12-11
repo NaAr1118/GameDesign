@@ -1,21 +1,29 @@
-// 웹 빌드를 로컬 서버로 띄워 Chromium 에서 실행, 오류 확인 후 스크린샷을 남긴다.
-// 실행: node tools/verify_web.js [screenshot.png]
+// 웹 빌드를 로컬 서버로 띄워 Chromium 에서 실행하고, 콘솔 오류 확인 + 스크린샷을 남긴다.
+// 실행:
+//   node tools/verify_web.js <out_dir> [steps.json]
+// steps.json: 순서대로 실행할 입력 시나리오 (좌표는 1280x720 기준 화면 픽셀)
+//   [{"move":[x,y]}, {"click":[x,y]}, {"rclick":[x,y]}, {"key":"Escape"}, {"wait":500}, {"shot":"name"}]
+// steps 가 없으면 로드 후 화면 하나만 찍는다 (out_dir/initial.png).
 const { chromium } = require('playwright');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..', 'build', 'web');
+const outDir = process.argv[2] || '.';
+const steps = process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) : [];
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm',
   '.pck': 'application/octet-stream', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 const server = http.createServer((req, res) => {
-  const p = path.join(root, decodeURIComponent(req.url.split('?')[0]) === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
+  const rel = decodeURIComponent(req.url.split('?')[0]);
+  const p = path.join(root, rel === '/' ? 'index.html' : rel);
   if (!p.startsWith(root) || !fs.existsSync(p)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' });
   fs.createReadStream(p).pipe(res);
 });
 
 (async () => {
+  fs.mkdirSync(outDir, { recursive: true });
   await new Promise(r => server.listen(8765, r));
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -24,14 +32,19 @@ const server = http.createServer((req, res) => {
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto('http://localhost:8765/');
   await page.waitForTimeout(6000);
-  // 입력 확인용: 마우스를 화면 곳곳으로 움직인다 (HOVER_X,HOVER_Y 로 최종 위치 지정 가능)
-  for (const [x, y] of [[300, 300], [900, 400]]) { await page.mouse.move(x, y, { steps: 5 }); await page.waitForTimeout(200); }
-  await page.mouse.move(+(process.env.HOVER_X || 640), +(process.env.HOVER_Y || 360), { steps: 5 });
-  await page.waitForTimeout(500);
-  const shot = process.argv[2] || 'web_check.png';
-  await page.screenshot({ path: shot });
+  const shots = [];
+  const shot = async name => { const f = path.join(outDir, name + '.png'); await page.screenshot({ path: f }); shots.push(f); };
+  if (!steps.length) await shot('initial');
+  for (const s of steps) {
+    if (s.move) await page.mouse.move(s.move[0], s.move[1], { steps: 4 });
+    if (s.click) { await page.mouse.move(s.click[0], s.click[1], { steps: 4 }); await page.mouse.click(s.click[0], s.click[1]); }
+    if (s.rclick) await page.mouse.click(s.rclick[0], s.rclick[1], { button: 'right' });
+    if (s.key) await page.keyboard.press(s.key);
+    await page.waitForTimeout(s.wait ?? 600);
+    if (s.shot) await shot(s.shot);
+  }
   await browser.close(); server.close();
-  console.log('screenshot:', shot);
+  console.log('screenshots:\n  ' + shots.join('\n  '));
   if (errors.length) { console.log('ERRORS:\n' + errors.join('\n')); process.exit(1); }
   console.log('no console errors');
 })();
