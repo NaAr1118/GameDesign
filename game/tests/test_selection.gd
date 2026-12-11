@@ -108,11 +108,7 @@ func test_choose_target_registers_order_without_moving() -> String:
 	main.select_character(warrior)
 	main.begin_action(warrior.actions[0])
 	var target: Vector2i = main.target_tiles[2]
-	# 대상이 아닌 칸 클릭은 무시
-	main._on_tile_clicked(from + Vector2i(3, 0), MOUSE_BUTTON_LEFT)
 	var err := ""
-	if main.state != main.State.TARGETING:
-		err = "대상 아닌 칸 클릭에 반응함"
 	main._on_tile_clicked(target, MOUSE_BUTTON_LEFT)
 	await _wait()
 	if err == "":
@@ -133,18 +129,96 @@ func test_choose_target_registers_order_without_moving() -> String:
 	return err
 
 
-func test_cancel_targeting_returns_to_selected() -> String:
-	var main := _make_main()
+func _start_targeting(main: Node2D) -> Character:
 	var warrior := _unit(main, "전사")
 	main.select_character(warrior)
 	main.begin_action(warrior.actions[0])
-	main._on_tile_clicked(warrior.tile, MOUSE_BUTTON_RIGHT)
+	return warrior
+
+
+func _expect_deselected(main: Node2D, how: String) -> String:
+	if main.state != main.State.IDLE or main.selected != null:
+		return "%s 후 선택이 해제되지 않음 (상태 %d)" % [how, main.state]
+	if main.panel.is_open:
+		return "%s 후 패널이 열려 있음" % how
+	if not main.map.get_highlights().is_empty():
+		return "%s 후 하이라이트가 남아 있음" % how
+	if main.hint_label.visible:
+		return "%s 후 안내 문구가 남아 있음" % how
+	if not is_equal_approx(main.camera.zoom.x, 1.0):
+		return "%s 후 확대 상태" % how
+	if main.turns.order_count() != 0:
+		return "%s 후 명령이 접수됨" % how
+	return ""
+
+
+func test_targeting_right_click_cancels() -> String:
+	var main := _make_main()
+	var warrior := _start_targeting(main)
+	main._on_tile_clicked(main.target_tiles[0], MOUSE_BUTTON_RIGHT)  # 범위 안이어도 우클릭은 취소
+	await _wait()
+	var err := _expect_deselected(main, "우클릭")
+	if err == "" and warrior.selected:
+		err = "선택 링이 남아 있음"
+	main.queue_free()
+	return err
+
+
+func test_targeting_left_click_outside_range_cancels() -> String:
+	var main := _make_main()
+	var warrior := _start_targeting(main)
+	var outside := warrior.tile + Vector2i(3, 0)
+	var err := ""
+	if outside in main.target_tiles or not main.map.has_tile(outside):
+		err = "테스트 준비 실패"
+	main._on_tile_clicked(outside, MOUSE_BUTTON_LEFT)
+	await _wait()
+	if err == "":
+		err = _expect_deselected(main, "범위 밖 좌클릭")
+	main.queue_free()
+	return err
+
+
+func test_targeting_left_click_off_map_cancels() -> String:
+	var main := _make_main()
+	_start_targeting(main)
+	main._on_tile_clicked(Vector2i(-50, -50), MOUSE_BUTTON_LEFT)
+	await _wait()
+	var err := _expect_deselected(main, "맵 바깥 좌클릭")
+	main.queue_free()
+	return err
+
+
+func test_targeting_escape_cancels() -> String:
+	var main := _make_main()
+	_start_targeting(main)
+	var ev := InputEventAction.new()
+	ev.action = "ui_cancel"
+	ev.pressed = true
+	main._unhandled_input(ev)
+	await _wait()
+	var err := _expect_deselected(main, "ESC")
+	main.queue_free()
+	return err
+
+
+func test_targeting_click_other_character_selects_it() -> String:
+	var main := _make_main()
+	var warrior := _start_targeting(main)
+	var goblin := _unit(main, "고블린")
+	main._on_tile_clicked(goblin.tile, MOUSE_BUTTON_LEFT)
 	await _wait()
 	var err := ""
-	if main.state != main.State.SELECTED or not main.panel.is_open:
-		err = "우클릭 취소 후 선택 상태로 돌아오지 않음"
-	elif not main.map.get_highlights().is_empty():
-		err = "하이라이트가 남아 있음"
+	if main.state != main.State.SELECTED or main.selected != goblin:
+		err = "범위 밖 캐릭터 클릭 시 그 캐릭터가 선택되지 않음"
+	elif warrior.selected:
+		err = "이전 캐릭터 선택 링이 남아 있음"
+	elif not main.map.get_highlights().is_empty() or main.hint_label.visible:
+		err = "대상 지정 표시가 남아 있음"
+	elif main.panel.character != goblin or not main.panel.is_open:
+		err = "패널에 새 캐릭터가 표시되지 않음"
+	elif main.turns.order_count() != 0:
+		err = "명령이 접수됨"
 	main.queue_free()
 	return err
 
