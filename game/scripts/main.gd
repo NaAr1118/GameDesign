@@ -1,12 +1,12 @@
 extends Node2D
-## 메인 씬: 헥사 맵 배치, 캐릭터 선택 → 정보 패널 → 행동 명령 흐름 관리.
-## 기획: design/GDD.md, design/systems/selection.md
+## 메인 씬: 헥사 맵 배치, 캐릭터 선택 → 정보 패널 → 명령 접수 → 명령 실행(턴) 흐름 관리.
+## 기획: design/GDD.md, design/systems/selection.md, design/systems/turn.md
 
 enum State {
 	IDLE,       ## 선택 없음
 	SELECTED,   ## 캐릭터 선택됨: 확대 + 정보 패널
 	TARGETING,  ## 행동 대상 칸 선택 중: 확대 해제 + 대상 칸 하이라이트
-	BUSY,       ## 행동 실행(애니메이션) 중: 입력 무시
+	BUSY,       ## 명령 실행 / 턴 배너 중: 입력 무시
 }
 
 ## 선택 시 화면 확대 배율
@@ -35,6 +35,10 @@ var _camera_tween: Tween
 @onready var build_label: Label = $UI/BuildLabel
 @onready var info_label: Label = $UI/InfoLabel
 @onready var hint_label: Label = $UI/HintLabel
+@onready var turns: TurnManager = $TurnManager
+@onready var execute_button: Button = $UI/ExecuteButton
+@onready var turn_label: Label = $UI/TurnLabel
+@onready var turn_banner: TurnBanner = $UI/TurnBanner
 
 
 func _ready() -> void:
@@ -47,10 +51,16 @@ func _ready() -> void:
 	map.tile_clicked.connect(_on_tile_clicked)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
+	panel.cancel_order_pressed.connect(cancel_selected_order)
+	turns.orders_changed.connect(_on_orders_changed)
+	execute_button.pressed.connect(execute_orders)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_center_map()
 	camera.position = _overview_camera_position()
+	_on_orders_changed()
 	panel.prewarm(map.get_characters()[0])
+	turn_banner.prewarm()
+	_prewarm_execute_button()
 
 
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
@@ -82,6 +92,7 @@ func deselect() -> void:
 	state = State.IDLE
 	panel.slide_out()
 	_move_camera(_overview_camera_position(), 1.0)
+	_refresh_execute_button()
 
 
 ## 행동 버튼: 확대 해제, 패널 닫기, 대상 칸 표시.
@@ -97,7 +108,10 @@ func begin_action(action: CharacterAction) -> void:
 	map.set_highlights(tiles)
 	panel.slide_out()
 	hint_label.text = "%s: 대상 칸을 선택하세요   (우클릭 / ESC: 취소)" % action.display_name
+	if turns.get_order(selected):
+		hint_label.text += "\n선택하면 기존 명령이 새 명령으로 바뀝니다"
 	hint_label.visible = true
+	_refresh_execute_button()
 	_move_camera(_overview_camera_position(), 1.0)
 
 
@@ -107,16 +121,34 @@ func cancel_targeting() -> void:
 		select_character(selected)
 
 
-## 대상 칸 확정 → 행동 실행 → 선택 해제.
+## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서). 기존 명령은 교체된다.
 func choose_target(hex: Vector2i) -> void:
 	if state != State.TARGETING or not hex in target_tiles:
 		return
-	state = State.BUSY
-	map.clear_highlights()
-	hint_label.visible = false
-	var actor := selected
-	await pending_action.execute(map, actor, hex)
+	turns.set_order(Order.new(selected, pending_action, hex))
 	deselect()
+
+
+## 선택 캐릭터의 접수된 명령 취소 (패널의 '명령 취소').
+func cancel_selected_order() -> void:
+	if state == State.SELECTED and selected:
+		turns.cancel_order(selected)
+		_refresh_panel()
+
+
+## '명령 실행' 버튼: 접수된 명령을 일제히 실행 → 턴 변경 배너.
+func execute_orders() -> void:
+	if state == State.TARGETING or state == State.BUSY:
+		return
+	if state == State.SELECTED:
+		deselect()
+	state = State.BUSY
+	_refresh_execute_button()
+	await turns.execute_turn(map)
+	turn_label.text = "Turn %d" % turns.turn
+	await turn_banner.play(turns.turn)
+	state = State.IDLE
+	_refresh_execute_button()
 
 
 # --- 입력 ---------------------------------------------------------------
@@ -163,7 +195,33 @@ func _refresh_panel() -> void:
 		usable[action.id] = _can_command(selected) and action.can_use(map, selected)
 	if not _can_command(selected):
 		note = "적 캐릭터에게는 명령할 수 없습니다."
-	panel.show_character(selected, usable, note)
+	var order := turns.get_order(selected)
+	panel.show_character(selected, usable, note, order.describe() if order else "")
+
+
+func _on_orders_changed() -> void:
+	var moves := []
+	for order in turns.get_orders():
+		if order.action.preview == "arrow":
+			moves.append([order.actor.tile, order.target])
+	map.set_order_arrows(moves)
+	_refresh_execute_button()
+
+
+## 첫 명령 때 끊김 방지: 시작 시 실행 버튼의 숫자 글자들과 화살표를 미리 그려 둔다.
+func _prewarm_execute_button() -> void:
+	map.prewarm_arrows()
+	execute_button.modulate.a = 0.01
+	execute_button.text = "명령 실행 (0123456789)"
+	await get_tree().process_frame
+	await get_tree().process_frame
+	execute_button.modulate.a = 1.0
+	_refresh_execute_button()
+
+
+func _refresh_execute_button() -> void:
+	execute_button.text = "명령 실행 (%d)" % turns.order_count()
+	execute_button.disabled = state == State.TARGETING or state == State.BUSY
 
 
 ## 선택 캐릭터가 '패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
@@ -208,4 +266,7 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 	var ch := map.get_character_at(hex)
 	if ch:
 		text += " · %s (%s)" % [ch.display_name, ch.team_name()]
+		var order := turns.get_order(ch)
+		if order:
+			text += " · 명령: " + order.describe()
 	info_label.text = text

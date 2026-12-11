@@ -10,3 +10,4 @@
 | R-002 | 2026-12-11 | 헥사 타일 턴제 게임 시작: 적당한 크기의 헥사 타일맵, 타일 위에 놓이는 캐릭터 오브젝트 | ✅ | [hex_map](systems/hex_map.md), [character](systems/character.md) | #3 |
 | R-003 | 2026-12-11 | 캐릭터 선택(클릭 시 150% 확대 + 오른쪽에서 정보 패널 슬라이드 인), 패널 하단 행동 버튼(이동: 인접 1칸, 버튼 입력 시 확대 해제 + 대상 칸 하이라이트) | ✅ | [selection](systems/selection.md), [actions](systems/actions.md) | #4 |
 | R-004 | 2026-12-11 | 웹 테스트 중 프레임 끊김 → 코드 최적화 점검 (불필요한 반복 작업 제거) | ✅ | [debug_tools](systems/debug_tools.md), [hex_map](systems/hex_map.md) | #6 |
+| R-005 | 2026-12-11 | 턴 구조: 명령 즉시 실행 대신 '명령 접수'(이동은 화살표 표시), 재명령 시 기존 명령 교체, '명령 실행' 버튼으로 일제 실행(겹침 무시), 실행 후 턴 변경 + 'Turn N' 배너(좌→중앙 0.3초 정지→우) | ✅ | [turn](systems/turn.md) | #7 |

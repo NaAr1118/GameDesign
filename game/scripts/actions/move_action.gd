@@ -12,6 +12,7 @@ func _init() -> void:
 	id = "move"
 	display_name = "이동"
 	description = "인접한 빈 칸 1칸으로 이동"
+	preview = "arrow"
 
 
 func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:
@@ -23,6 +24,7 @@ func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:
 
 
 func execute(map: HexMap, actor: Character, target: Vector2i) -> void:
-	var tween := map.move_character(actor, target, MOVE_DURATION)
+	# 일제 실행 시 여러 캐릭터가 같은 칸으로 갈 수 있음 → 현재는 겹침 허용 (turn.md 미결 사항)
+	var tween := map.move_character(actor, target, MOVE_DURATION, true)
 	if tween:
 		await tween.finished

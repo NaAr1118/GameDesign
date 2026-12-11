@@ -26,10 +26,11 @@ const PHASES = [
   ['선택 유지(링 깜빡임)', async p => p.waitForTimeout(3000)],
   ['이동 버튼(축소+하이라이트)', async p => { await p.mouse.click(1066, 628); await p.waitForTimeout(1500); }],
   ['대상 지정 유지(하이라이트 맥동)', async p => { await p.mouse.move(700, 500); await p.waitForTimeout(3000); }],
-  ['이동 실행', async p => { await p.mouse.click(499, 316); await p.waitForTimeout(1500); }],
-  ['두 번째 선택(같은 캐릭터)', async p => { await p.mouse.click(499, 316); await p.waitForTimeout(1500); }],
+  ['명령 접수(화살표)', async p => { await p.mouse.click(499, 316); await p.waitForTimeout(1500); }],
+  ['두 번째 선택(같은 캐릭터)', async p => { await p.mouse.click(437, 316); await p.waitForTimeout(1500); }],
   ['선택 해제(ESC)', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(1500); }],
   ['다른 캐릭터 선택(궁수)', async p => { await p.mouse.click(375, 424); await p.waitForTimeout(1500); }],
+  ['명령 실행 + 턴 배너', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await p.mouse.click(640, 672); await p.waitForTimeout(2000); }],
 ];
 
 (async () => {

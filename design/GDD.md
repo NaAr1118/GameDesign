@@ -9,13 +9,13 @@
 | 장르 | 헥사 타일 턴제 (전략/전술) |
 | 플랫폼 | Web (GitHub Pages), 엔진: Godot 4.8 (GL Compatibility) |
 | 해상도 | 1280×720 기준, 창 크기에 맞춰 확장 |
-| 현재 단계 | 프로토타입 — 선택과 이동 명령 |
+| 현재 단계 | 프로토타입 — 턴 구조 |
 
 ## 1. 게임 개요
 
 육각형 타일로 이루어진 맵 위에서 아군과 적 캐릭터가 턴을 주고받으며 진행하는 턴제 게임.
 
-- 구현됨: 헥사 타일맵, 타일 위 캐릭터 배치, 캐릭터 선택·정보 패널, 이동 명령(인접 1칸)
+- 구현됨: 헥사 타일맵, 타일 위 캐릭터 배치, 캐릭터 선택·정보 패널, 이동 명령(인접 1칸), 턴 구조(명령 접수 → 일제 실행 → 턴 변경)
 - 미정: 승리 조건, 턴 구조, 이동/전투 규칙, 세계관
 
 ## 2. 시스템 목록
@@ -27,7 +27,8 @@
 | 헥사 타일맵 | [systems/hex_map.md](systems/hex_map.md) | ✅ 구현 | R-002, R-003 |
 | 캐릭터 | [systems/character.md](systems/character.md) | ✅ 구현 | R-002, R-003 |
 | 캐릭터 선택 / 정보 패널 | [systems/selection.md](systems/selection.md) | ✅ 구현 | R-003 |
-| 행동 (이동) | [systems/actions.md](systems/actions.md) | ✅ 구현 | R-003 |
+| 행동 (이동) | [systems/actions.md](systems/actions.md) | ✅ 구현 | R-003, R-005 |
+| 턴 / 명령 접수 | [systems/turn.md](systems/turn.md) | ✅ 구현 | R-005 |
 | 디버그 / 성능 도구 | [systems/debug_tools.md](systems/debug_tools.md) | ✅ 구현 | R-004 |
 | 빌드 정보 표시 (좌하단) | [systems/prototype.md](systems/prototype.md) | ✅ 구현 | R-001 |
 | ~~프로토타입 씬~~ | [systems/prototype.md](systems/prototype.md) | 🗑️ 폐기 | R-001, R-002 |
@@ -42,7 +43,9 @@
 | 캐릭터 좌클릭 | 선택: 150% 확대 + 정보 패널 |
 | 빈 칸 좌클릭 / 우클릭 / ESC | 선택 해제 (대상 지정 중이면 취소하고 선택으로 복귀) |
 | 패널의 행동 버튼 | 대상 지정 시작 (확대 해제 + 대상 칸 하이라이트) |
-| 하이라이트 칸 좌클릭 | 행동 실행 |
+| 하이라이트 칸 좌클릭 | 명령 접수 (화살표 표시) |
+| 패널의 `명령 취소` | 접수된 명령 취소 |
+| `명령 실행` 버튼 (화면 아래 가운데) | 접수된 명령 일제 실행 → 다음 턴 |
 | F3 (또는 주소 뒤 `?perf`) | 성능 표시 켜기/끄기 (테스트용) |
 
 ## 4. 아트 / 사운드

@@ -7,6 +7,8 @@ extends RefCounted
 var id: String = ""
 var display_name: String = ""
 var description: String = ""
+## 명령 접수 상태에서 맵에 표시할 미리보기 방식. "arrow": 캐릭터 → 대상 칸 화살표
+var preview: String = ""
 
 
 ## 이 행동으로 지정할 수 있는 대상 타일 목록.

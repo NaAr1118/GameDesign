@@ -101,7 +101,7 @@ func test_move_button_shows_targets_and_unzooms() -> String:
 	return err
 
 
-func test_choose_target_moves_character() -> String:
+func test_choose_target_registers_order_without_moving() -> String:
 	var main := _make_main()
 	var warrior := _unit(main, "전사")
 	var from := warrior.tile
@@ -116,16 +116,19 @@ func test_choose_target_moves_character() -> String:
 	main._on_tile_clicked(target, MOUSE_BUTTON_LEFT)
 	await _wait()
 	if err == "":
-		if warrior.tile != target or main.map.get_character_at(target) != warrior:
-			err = "목표 칸으로 이동하지 않음"
-		elif main.map.get_character_at(from) != null:
-			err = "이전 칸이 비지 않음"
-		elif warrior.position.distance_to(main.map.tile_to_local(target)) > 0.5:
-			err = "이동 애니메이션 후 위치 불일치"
+		var order: Order = main.turns.get_order(warrior)
+		if order == null or order.target != target:
+			err = "명령이 접수되지 않음"
+		elif warrior.tile != from or main.map.get_character_at(from) != warrior:
+			err = "명령 접수만 했는데 캐릭터가 움직임"
+		elif main.map.get_order_arrows() != [[from, target]]:
+			err = "이동 화살표 표시 불일치: %s" % [main.map.get_order_arrows()]
 		elif main.state != main.State.IDLE or main.selected != null:
-			err = "이동 후 선택이 해제되지 않음"
+			err = "명령 접수 후 선택이 해제되지 않음"
 		elif not main.map.get_highlights().is_empty():
 			err = "하이라이트가 남아 있음"
+		elif main.execute_button.text != "명령 실행 (1)":
+			err = "실행 버튼 표시: %s" % main.execute_button.text
 	main.queue_free()
 	return err
 

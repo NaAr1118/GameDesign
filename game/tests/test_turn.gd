@@ -1,0 +1,188 @@
+extends Node
+## 턴: 명령 접수 / 재명령 교체 / 일제 실행 / 턴 배너 테스트.
+
+func _make_main() -> Node2D:
+	var main: Node2D = load("res://scenes/main.tscn").instantiate()
+	add_child(main)
+	return main
+
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+func _unit(main: Node2D, unit_name: String) -> Character:
+	for ch in main.map.get_characters():
+		if ch.display_name == unit_name:
+			return ch
+	return null
+
+
+## UI 흐름 그대로 명령 접수: 선택 → 이동 버튼 → 대상 칸.
+func _order_move(main: Node2D, ch: Character, target: Vector2i) -> void:
+	main.select_character(ch)
+	main.begin_action(ch.actions[0])
+	main.choose_target(target)
+
+
+func test_reorder_replaces_previous_order() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	var n := HexGrid.neighbors(warrior.tile)
+	_order_move(main, warrior, n[0])
+	# 다시 선택하면 패널에 접수된 명령이 보이고 버튼은 '다시 명령'
+	main.select_character(warrior)
+	var err := ""
+	if main.panel.get_cancel_order_button() == null:
+		err = "패널에 접수된 명령/취소 버튼이 없음"
+	elif not main.panel.get_action_button("move").text.contains("다시"):
+		err = "행동 버튼에 '다시 명령' 표시 없음"
+	main.begin_action(warrior.actions[0])
+	main.choose_target(n[3])
+	if err == "":
+		if main.turns.order_count() != 1:
+			err = "명령이 교체되지 않고 %d개가 됨" % main.turns.order_count()
+		elif main.turns.get_order(warrior).target != n[3]:
+			err = "새 대상으로 바뀌지 않음"
+		elif main.map.get_order_arrows().size() != 1:
+			err = "화살표 %d개" % main.map.get_order_arrows().size()
+	main.queue_free()
+	return err
+
+
+func test_cancel_targeting_keeps_previous_order() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	var n := HexGrid.neighbors(warrior.tile)
+	_order_move(main, warrior, n[0])
+	main.select_character(warrior)
+	main.begin_action(warrior.actions[0])
+	main.cancel_targeting()
+	var order: Order = main.turns.get_order(warrior)
+	main.queue_free()
+	return "" if order and order.target == n[0] else "대상 지정 취소 시 기존 명령이 사라짐"
+
+
+func test_cancel_order_button() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	_order_move(main, warrior, HexGrid.neighbors(warrior.tile)[0])
+	main.select_character(warrior)
+	main.panel.get_cancel_order_button().pressed.emit()
+	var err := ""
+	if main.turns.order_count() != 0:
+		err = "명령이 취소되지 않음"
+	elif not main.map.get_order_arrows().is_empty():
+		err = "화살표가 남아 있음"
+	elif main.panel.get_cancel_order_button() != null:
+		err = "취소 후에도 취소 버튼이 보임"
+	main.queue_free()
+	return err
+
+
+func test_execute_moves_all_simultaneously_then_turn_changes() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	var archer := _unit(main, "궁수")
+	var mage := _unit(main, "마법사")
+	var w_to := HexGrid.neighbors(warrior.tile)[0]
+	var a_to := HexGrid.neighbors(archer.tile)[0]
+	var w_pos := warrior.position
+	var a_pos := archer.position
+	_order_move(main, warrior, w_to)
+	_order_move(main, archer, a_to)
+	var mage_tile := mage.tile
+	main.execute_button.pressed.emit()
+	await _wait(0.12)  # 이동(0.25초) 도중
+	var err := ""
+	if warrior.position == w_pos or archer.position == a_pos:
+		err = "명령받은 캐릭터들이 동시에 움직이지 않음"
+	elif not main.execute_button.disabled:
+		err = "실행 중 버튼이 비활성화되지 않음"
+	elif not main.map.get_order_arrows().is_empty():
+		err = "실행 시작 후 화살표가 남아 있음"
+	await _wait(0.3)  # 이동 완료, 배너 시작
+	if err == "":
+		if warrior.tile != w_to or archer.tile != a_to:
+			err = "목표 칸에 도착하지 않음"
+		elif mage.tile != mage_tile:
+			err = "명령 없는 캐릭터가 움직임"
+		elif main.turns.turn != 2 or main.turn_label.text != "Turn 2":
+			err = "턴이 바뀌지 않음: %d / %s" % [main.turns.turn, main.turn_label.text]
+		elif not main.turn_banner.is_playing:
+			err = "턴 배너가 재생되지 않음"
+		elif main.state != main.State.BUSY:
+			err = "배너 중 입력이 막히지 않음"
+	await _wait(1.3)
+	if err == "":
+		if main.turn_banner.is_playing or main.turn_banner.visible:
+			err = "배너가 끝나지 않음"
+		elif main.state != main.State.IDLE or main.execute_button.disabled:
+			err = "배너 후 입력 가능 상태로 돌아오지 않음"
+		elif main.turns.order_count() != 0 or main.execute_button.text != "명령 실행 (0)":
+			err = "실행 후 명령이 비워지지 않음"
+	main.queue_free()
+	return err
+
+
+func test_two_characters_to_same_tile_overlap() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	var archer := _unit(main, "궁수")
+	# 전사 (2,3) 와 궁수 (1,5) 의 공통 이웃 찾기 → 없으면 궁수를 옮겨서 만든다
+	main.map.place_character(archer, HexGrid.neighbors(warrior.tile)[0] + HexGrid.DIRECTIONS[0])
+	var common := Vector2i(999, 999)
+	for n in HexGrid.neighbors(warrior.tile):
+		if HexGrid.distance(n, archer.tile) == 1 and main.map.is_free(n):
+			common = n
+	var err := ""
+	if common == Vector2i(999, 999):
+		err = "테스트 준비 실패: 공통 이웃 없음"
+	else:
+		_order_move(main, warrior, common)
+		_order_move(main, archer, common)
+		main.execute_orders()
+		await _wait(0.5)
+		if warrior.tile != common or archer.tile != common:
+			err = "둘 다 같은 칸으로 이동하지 않음 (겹침 무시 규칙)"
+		elif main.map.get_characters_at(common).size() != 2:
+			err = "칸의 캐릭터 수 %d" % main.map.get_characters_at(common).size()
+		elif main.map.get_characters().size() != 5:
+			err = "전체 캐릭터 수 %d" % main.map.get_characters().size()
+	await _wait(1.3)
+	main.queue_free()
+	return err
+
+
+func test_execute_with_no_orders_still_advances_turn() -> String:
+	var main := _make_main()
+	main.execute_orders()
+	await _wait(1.5)
+	var err := "" if main.turns.turn == 2 and main.state == main.State.IDLE else "명령 없이 실행 시 턴이 넘어가지 않음"
+	main.queue_free()
+	return err
+
+
+func test_turn_banner_path() -> String:
+	var main := _make_main()
+	var banner: TurnBanner = main.turn_banner
+	var view: Vector2 = main.get_viewport_rect().size
+	banner.play(3)
+	var err := ""
+	if banner.position.x > 0.0:
+		err = "왼쪽 화면 밖에서 시작하지 않음: %f" % banner.position.x
+	await _wait(TurnBanner.MOVE_IN_SEC + 0.12)  # 정지 구간 중간
+	var center_x := (view.x - TurnBanner.BANNER_SIZE.x) / 2.0
+	var center_y := (view.y - TurnBanner.BANNER_SIZE.y) / 2.0
+	if err == "":
+		if absf(banner.position.x - center_x) > 1.0:
+			err = "0.3초 정지 중 중앙에 있지 않음: %f" % banner.position.x
+		elif absf(banner.position.y - center_y) > 1.0:
+			err = "세로 중앙 아님: %f" % banner.position.y
+		elif banner.get_child(0).text != "Turn 3":
+			err = "텍스트: %s" % banner.get_child(0).text
+	await _wait(TurnBanner.HOLD_SEC + TurnBanner.MOVE_OUT_SEC)
+	if err == "" and (banner.visible or banner.position.x < view.x):
+		err = "오른쪽 화면 밖으로 사라지지 않음"
+	main.queue_free()
+	return err

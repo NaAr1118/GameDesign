@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal action_pressed(action: CharacterAction)
 signal close_pressed
+signal cancel_order_pressed
 
 ## 화면 너비 대비 패널 너비
 const WIDTH_RATIO := 1.0 / 3.0
@@ -33,8 +34,9 @@ func _ready() -> void:
 	visible = false
 
 
-## 캐릭터 정보를 채운다. usable: action.id → 사용 가능 여부, note: 버튼이 비활성인 이유.
-func show_character(ch: Character, usable: Dictionary, note: String = "") -> void:
+## 캐릭터 정보를 채운다. usable: action.id → 사용 가능 여부, note: 버튼이 비활성인 이유,
+## order_text: 접수된 명령 설명 (없으면 "").
+func show_character(ch: Character, usable: Dictionary, note: String = "", order_text: String = "") -> void:
 	character = ch
 	_swatch.color = Character.TEAM_COLORS[ch.team]
 	_name.text = ch.display_name
@@ -44,9 +46,22 @@ func show_character(ch: Character, usable: Dictionary, note: String = "") -> voi
 	for child in _buttons.get_children():
 		_buttons.remove_child(child)  # 이름(Action_*)이 바로 비도록 즉시 떼어낸 뒤 해제
 		child.queue_free()
+	if order_text != "":
+		var ol := Label.new()
+		ol.name = "OrderLabel"
+		ol.text = "접수된 명령: " + order_text
+		ol.add_theme_font_size_override("font_size", 18)
+		ol.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+		_buttons.add_child(ol)
+		var cb := Button.new()
+		cb.name = "CancelOrder"
+		cb.text = "명령 취소"
+		cb.custom_minimum_size = Vector2(0, 36)
+		cb.pressed.connect(func() -> void: cancel_order_pressed.emit())
+		_buttons.add_child(cb)
 	for action in ch.actions:
 		var b := Button.new()
-		b.text = action.display_name
+		b.text = action.display_name if order_text == "" else action.display_name + " (다시 명령)"
 		b.tooltip_text = action.description
 		b.custom_minimum_size = Vector2(0, 48)
 		b.add_theme_font_size_override("font_size", 20)
@@ -66,10 +81,14 @@ func get_action_button(action_id: String) -> Button:
 	return _buttons.get_node_or_null("Action_" + action_id)
 
 
+func get_cancel_order_button() -> Button:
+	return _buttons.get_node_or_null("CancelOrder")
+
+
 ## 첫 선택 때 끊김 방지: 시작 시 패널을 거의 투명하게 화면 안에 한 번 그려서
 ## 글자(글리프)와 스타일을 미리 준비해 둔다. 이미 열렸으면 건드리지 않는다.
 func prewarm(ch: Character) -> void:
-	show_character(ch, {}, "")
+	show_character(ch, {}, "", "이동 → (0, 0)")
 	visible = true
 	modulate.a = 0.01
 	position.x = _open_x()

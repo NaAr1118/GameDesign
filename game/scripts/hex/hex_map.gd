@@ -6,6 +6,7 @@ extends Node2D
 ##   Tiles      — 모든 타일을 메시 하나로 (generate 때 1회 생성, 그리기 호출 1회)
 ##   Highlights — 행동 대상 칸 메시 (set_highlights 때만 재생성). 맥동은 투명도 트윈
 ##   Hover      — 육각형 하나(Polygon2D)를 마우스 아래 칸으로 옮기기만 함
+##   OrderArrows — 접수된 이동 명령 화살표 (명령이 바뀔 때만 다시 그림)
 ##   Characters — 캐릭터들 (씬에 있음)
 ## 기획: design/systems/hex_map.md
 
@@ -21,12 +22,16 @@ signal tile_clicked(hex: Vector2i, button: MouseButton)
 @export var tile_color_b := Color(0.31, 0.47, 0.33)
 @export var outline_color := Color(0.12, 0.18, 0.13)
 @export var hover_color := Color(1.0, 1.0, 1.0, 0.25)
+## 명령 화살표
+@export var arrow_color := Color(1.0, 0.85, 0.3)
+@export var arrow_outline_color := Color(0.1, 0.08, 0.02, 0.9)
 ## 행동 대상 칸 하이라이트
 @export var target_fill_color := Color(0.35, 0.85, 1.0, 0.35)
 @export var target_outline_color := Color(0.55, 0.95, 1.0, 1.0)
 
 var _tiles: Dictionary[Vector2i, bool] = {}
-var _occupants: Dictionary[Vector2i, Character] = {}
+var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭터들
+var _arrows: Array = []
 var _hovered := Vector2i(999999, 999999)
 var _highlights: Array[Vector2i] = []
 var _last_mouse := Vector2(INF, INF)
@@ -34,6 +39,7 @@ var _last_mouse := Vector2(INF, INF)
 var _tile_layer: MeshInstance2D
 var _highlight_layer: MeshInstance2D
 var _hover_layer: Polygon2D
+var _arrow_layer: Node2D
 var _pulse_tween: Tween
 
 @onready var characters_root: Node2D = $Characters
@@ -43,12 +49,15 @@ func _ready() -> void:
 	_tile_layer = MeshInstance2D.new()
 	_highlight_layer = MeshInstance2D.new()
 	_hover_layer = Polygon2D.new()
+	_arrow_layer = Node2D.new()
+	_arrow_layer.name = "OrderArrows"
+	_arrow_layer.draw.connect(_draw_arrows)
 	_tile_layer.name = "Tiles"
 	_highlight_layer.name = "Highlights"
 	_hover_layer.name = "Hover"
-	for layer: Node2D in [_hover_layer, _highlight_layer, _tile_layer]:
+	for layer: Node2D in [_arrow_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
-		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, Characters
+		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, OrderArrows, Characters
 	_hover_layer.visible = false
 	_highlight_layer.visible = false
 	generate()
@@ -108,9 +117,19 @@ func get_bounds() -> Rect2:
 
 
 # --- 캐릭터 배치 -------------------------------------------------------
+# 한 타일에는 원칙적으로 1명. 단, 명령 일제 실행 때 같은 칸으로 이동하는 경우는
+# 겹침을 허용한다 (move_character 의 allow_stack). → design/systems/turn.md 미결 사항
 
+## 타일 위 캐릭터 (겹쳐 있으면 가장 나중에 온 캐릭터). 없으면 null.
 func get_character_at(hex: Vector2i) -> Character:
-	return _occupants.get(hex)
+	var list: Array = _occupants.get(hex, [])
+	return list.back() if not list.is_empty() else null
+
+
+func get_characters_at(hex: Vector2i) -> Array[Character]:
+	var result: Array[Character] = []
+	result.assign(_occupants.get(hex, []))
+	return result
 
 
 func is_free(hex: Vector2i) -> bool:
@@ -125,29 +144,27 @@ func place_character(ch: Character, hex: Vector2i) -> bool:
 		if ch.get_parent():
 			ch.get_parent().remove_child(ch)
 		characters_root.add_child(ch)
-	if _occupants.get(ch.tile) == ch:
-		_occupants.erase(ch.tile)
-	_occupants[hex] = ch
-	ch.tile = hex
+	_vacate(ch)
+	_occupy(ch, hex)
 	ch.position = tile_to_local(hex)
 	return true
 
 
 func remove_character(ch: Character) -> void:
-	if _occupants.get(ch.tile) == ch:
-		_occupants.erase(ch.tile)
+	_vacate(ch)
 	if ch.get_parent() == characters_root:
 		characters_root.remove_child(ch)
 
 
 ## 캐릭터를 다른 타일로 옮기고 이동 애니메이션 Tween 을 돌려준다. 이동 불가면 null.
-## 점유 정보는 즉시 갱신된다.
-func move_character(ch: Character, hex: Vector2i, duration: float) -> Tween:
-	if not is_free(hex) or _occupants.get(ch.tile) != ch:
+## 점유 정보는 즉시 갱신된다. allow_stack 이면 다른 캐릭터가 있는 칸에도 겹쳐 선다.
+func move_character(ch: Character, hex: Vector2i, duration: float, allow_stack := false) -> Tween:
+	if not has_tile(hex) or not _is_at(ch, ch.tile):
 		return null
-	_occupants.erase(ch.tile)
-	_occupants[hex] = ch
-	ch.tile = hex
+	if not allow_stack and not is_free(hex):
+		return null
+	_vacate(ch)
+	_occupy(ch, hex)
 	var tween := ch.create_tween()
 	tween.tween_property(ch, "position", tile_to_local(hex), duration) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -156,8 +173,85 @@ func move_character(ch: Character, hex: Vector2i, duration: float) -> Tween:
 
 func get_characters() -> Array[Character]:
 	var result: Array[Character] = []
-	result.assign(_occupants.values())
+	for list in _occupants.values():
+		result.append_array(list)
 	return result
+
+
+func _is_at(ch: Character, hex: Vector2i) -> bool:
+	return ch in _occupants.get(hex, [])
+
+
+func _occupy(ch: Character, hex: Vector2i) -> void:
+	if not _occupants.has(hex):
+		_occupants[hex] = []
+	_occupants[hex].append(ch)
+	ch.tile = hex
+
+
+func _vacate(ch: Character) -> void:
+	var list: Array = _occupants.get(ch.tile, [])
+	list.erase(ch)
+	if list.is_empty():
+		_occupants.erase(ch.tile)
+
+
+# --- 명령 화살표 ---------------------------------------------------------
+
+## 이동 명령 화살표. moves: [[from: Vector2i, to: Vector2i], ...]
+## 명령이 바뀔 때만 다시 그린다.
+func set_order_arrows(moves: Array) -> void:
+	_arrows = moves.duplicate()
+	_arrow_layer.queue_redraw()
+
+
+## 첫 명령 때 끊김 방지: 시작 시 화살표를 거의 투명하게 한 번 그려 둔다.
+func prewarm_arrows() -> void:
+	if not _arrows.is_empty():
+		return
+	_arrow_layer.modulate.a = 0.01
+	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]])
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_arrow_layer.modulate.a = 1.0
+	if _arrows == [[Vector2i(0, 0), Vector2i(1, 0)]]:
+		set_order_arrows([])
+
+
+func get_order_arrows() -> Array:
+	return _arrows.duplicate()
+
+
+func _draw_arrows() -> void:
+	for m in _arrows:
+		var a := tile_to_local(m[0])
+		var b := tile_to_local(m[1])
+		var dir := (b - a).normalized()
+		var start := a + dir * 16.0
+		var tip := b - dir * 6.0
+		var head_base := tip - dir * 16.0
+		var side := Vector2(-dir.y, dir.x)
+		var head := PackedVector2Array([tip, head_base + side * 11.0, head_base - side * 11.0])
+		# 도착 칸 테두리
+		var ring := PackedVector2Array()
+		for p in HexGrid.corners(hex_size * 0.86):
+			ring.append(b + p)
+		ring.append(ring[0])
+		_arrow_layer.draw_polyline(ring, Color(arrow_color, 0.75), 2.5, true)
+		# 테두리 → 본체 순서로 그려 어떤 타일 색 위에서도 보이게
+		_arrow_layer.draw_line(start, head_base, arrow_outline_color, 10.0)
+		_arrow_layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
+		_arrow_layer.draw_line(start, head_base + dir, arrow_color, 5.0)
+		_arrow_layer.draw_colored_polygon(head, arrow_color)
+
+
+## 삼각형을 중심에서 바깥으로 d 만큼 키운다 (테두리용).
+static func _grow(tri: PackedVector2Array, d: float) -> PackedVector2Array:
+	var c := (tri[0] + tri[1] + tri[2]) / 3.0
+	var out := PackedVector2Array()
+	for p in tri:
+		out.append(p + (p - c).normalized() * d)
+	return out
 
 
 # --- 하이라이트 ---------------------------------------------------------
