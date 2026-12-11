@@ -1,8 +1,11 @@
 # GameDesign
 
-Godot 4.8 로 만드는 웹 게임. Claude 가 기능을 구현하고, 사람이 웹에서 테스트한다.
+Godot 4.8 로 만드는 헥사 타일 턴제 웹 게임. Claude 가 기능을 구현하고, 사람이 웹에서 테스트한다.
 
-- **플레이(테스트)**: GitHub Pages — `https://naar1118.github.io/GameDesign/`
+## ▶ [웹에서 플레이 (테스트 빌드)](https://naar1118.github.io/GameDesign/)
+
+> 화면 왼쪽 아래 `build #N` 으로 현재 빌드를 확인할 수 있습니다. 갱신이 안 보이면 새로고침(Ctrl+F5).
+
 - **기획서**: [design/GDD.md](design/GDD.md) · 요청 이력: [design/REQUESTS.md](design/REQUESTS.md)
 
 ## 흐름
