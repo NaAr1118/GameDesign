@@ -7,3 +7,4 @@
 | ID | 날짜 | 요청 내용 | 상태 | 관련 문서 | 빌드 |
 |---|---|---|---|---|---|
 | R-001 | 2026-12-11 | 개발 파이프라인 구축: Godot 프로젝트, 웹 빌드 + GitHub Pages 테스트, 기획서 자동 기록 | ✅ | [prototype](systems/prototype.md) | #2 |
+| R-002 | 2026-12-11 | 헥사 타일 턴제 게임 시작: 적당한 크기의 헥사 타일맵, 타일 위에 놓이는 캐릭터 오브젝트 | ✅ | [hex_map](systems/hex_map.md), [character](systems/character.md) | #3 |

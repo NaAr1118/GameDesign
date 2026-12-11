@@ -24,7 +24,9 @@ const server = http.createServer((req, res) => {
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto('http://localhost:8765/');
   await page.waitForTimeout(6000);
-  await page.keyboard.down('ArrowRight'); await page.waitForTimeout(800); await page.keyboard.up('ArrowRight');
+  // 입력 확인용: 마우스를 화면 곳곳으로 움직인다 (HOVER_X,HOVER_Y 로 최종 위치 지정 가능)
+  for (const [x, y] of [[300, 300], [900, 400]]) { await page.mouse.move(x, y, { steps: 5 }); await page.waitForTimeout(200); }
+  await page.mouse.move(+(process.env.HOVER_X || 640), +(process.env.HOVER_Y || 360), { steps: 5 });
   await page.waitForTimeout(500);
   const shot = process.argv[2] || 'web_check.png';
   await page.screenshot({ path: shot });

@@ -4,7 +4,14 @@ extends SceneTree
 ## tests/ 폴더의 test_*.gd 파일을 찾아, test_ 로 시작하는 메서드를 모두 실행한다.
 ## 각 테스트 메서드는 실패 시 문자열(실패 사유)을, 성공 시 빈 문자열을 반환한다.
 
+const TIMEOUT_SEC := 60.0
+
+
 func _initialize() -> void:
+	# 테스트가 멈춰도 CI/세션이 무한 대기하지 않도록 워치독
+	create_timer(TIMEOUT_SEC).timeout.connect(func() -> void:
+		print("\nTIMEOUT: %d초 안에 끝나지 않음" % TIMEOUT_SEC)
+		quit(2))
 	_run.call_deferred()
 
 
@@ -16,6 +23,10 @@ func _run() -> void:
 		if not (file.begins_with("test_") and file.ends_with(".gd")):
 			continue
 		var script: GDScript = load("res://tests/" + file)
+		if script == null or not script.can_instantiate():
+			failed += 1
+			print("  FAIL %s — 스크립트 로드 실패 (파싱 오류)" % file)
+			continue
 		var suite = script.new()
 		if suite is Node:
 			root.add_child(suite)
@@ -32,5 +43,6 @@ func _run() -> void:
 				print("  ok   %s::%s" % [file, name])
 		if suite is Node:
 			suite.queue_free()
+	await process_frame  # queue_free 된 노드 정리
 	print("\n%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

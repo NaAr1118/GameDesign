@@ -1,9 +1,8 @@
 # 프로토타입 씬
 
-- 상태: ✅ 구현
+- 상태: 🗑️ 폐기 (R-002 헥사 타일맵으로 교체. 빌드 정보 표시는 유지)
 - 관련 요청: R-001
-- 코드: `game/scenes/main.tscn`, `game/scripts/main.gd`, `game/scripts/build_info.gd`
-- 테스트: `game/tests/test_main.gd`
+- 코드: (삭제됨) — 빌드 정보 표시는 `game/scripts/build_info.gd` 로 유지
 
 ## 목적
 
@@ -24,3 +23,4 @@
 | 날짜 | 요청 | 내용 |
 |---|---|---|
 | 2026-12-11 | R-001 | 최초 구현 |
+| 2026-12-11 | R-002 | 폐기: 메인 씬을 헥사 타일맵으로 교체 |
