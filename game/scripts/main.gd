@@ -51,7 +51,6 @@ func _ready() -> void:
 	map.tile_clicked.connect(_on_tile_clicked)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
-	panel.cancel_order_pressed.connect(cancel_selected_order)
 	turns.orders_changed.connect(_on_orders_changed)
 	execute_button.pressed.connect(execute_orders)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -95,45 +94,41 @@ func deselect() -> void:
 	_refresh_execute_button()
 
 
-## 행동 버튼: 확대 해제, 패널 닫기, 대상 칸 표시.
+## 행동 버튼: 기존 명령 취소, 확대 해제, 패널 닫기, 대상 칸 표시.
 func begin_action(action: CharacterAction) -> void:
 	if state != State.SELECTED or not _can_command(selected):
 		return
 	var tiles := action.get_target_tiles(map, selected)
 	if tiles.is_empty():
 		return
+	# 명령은 '행동 버튼을 누른 시점'에 취소된다 (대상 지정을 취소해도 되살아나지 않음)
+	var had_order := turns.get_order(selected) != null
+	turns.cancel_order(selected)
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
 	map.set_highlights(tiles)
 	panel.slide_out()
-	hint_label.text = "%s: 대상 칸을 선택하세요   (우클릭 / ESC: 취소)" % action.display_name
-	if turns.get_order(selected):
-		hint_label.text += "\n선택하면 기존 명령이 새 명령으로 바뀝니다"
+	hint_label.text = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	if had_order:
+		hint_label.text += "\n기존 명령은 취소되었습니다"
 	hint_label.visible = true
 	_refresh_execute_button()
 	_move_camera(_overview_camera_position(), 1.0)
 
 
-## 대상 지정 취소 → 선택 상태로 복귀.
+## 대상 지정 취소 → 선택 완전 해제.
 func cancel_targeting() -> void:
 	if state == State.TARGETING:
-		select_character(selected)
+		deselect()
 
 
-## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서). 기존 명령은 교체된다.
+## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서).
 func choose_target(hex: Vector2i) -> void:
 	if state != State.TARGETING or not hex in target_tiles:
 		return
 	turns.set_order(Order.new(selected, pending_action, hex))
 	deselect()
-
-
-## 선택 캐릭터의 접수된 명령 취소 (패널의 '명령 취소').
-func cancel_selected_order() -> void:
-	if state == State.SELECTED and selected:
-		turns.cancel_order(selected)
-		_refresh_panel()
 
 
 ## '명령 실행' 버튼: 접수된 명령을 일제히 실행 → 턴 변경 배너.
@@ -158,10 +153,16 @@ func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 		State.BUSY:
 			return
 		State.TARGETING:
-			if button == MOUSE_BUTTON_RIGHT:
-				cancel_targeting()
-			elif hex in target_tiles:
+			# 범위 안 좌클릭 → 명령 접수 / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
+			# 그 밖의 좌클릭, 우클릭 → 취소 (선택 해제)
+			if button == MOUSE_BUTTON_LEFT and hex in target_tiles:
 				choose_target(hex)
+			elif button == MOUSE_BUTTON_LEFT and map.get_character_at(hex):
+				var other := map.get_character_at(hex)
+				cancel_targeting()
+				select_character(other)
+			else:
+				cancel_targeting()
 		_:
 			if button == MOUSE_BUTTON_RIGHT:
 				if state == State.SELECTED:

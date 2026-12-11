@@ -6,7 +6,6 @@ extends PanelContainer
 
 signal action_pressed(action: CharacterAction)
 signal close_pressed
-signal cancel_order_pressed
 
 ## 화면 너비 대비 패널 너비
 const WIDTH_RATIO := 1.0 / 3.0
@@ -53,12 +52,6 @@ func show_character(ch: Character, usable: Dictionary, note: String = "", order_
 		ol.add_theme_font_size_override("font_size", 18)
 		ol.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 		_buttons.add_child(ol)
-		var cb := Button.new()
-		cb.name = "CancelOrder"
-		cb.text = "명령 취소"
-		cb.custom_minimum_size = Vector2(0, 36)
-		cb.pressed.connect(func() -> void: cancel_order_pressed.emit())
-		_buttons.add_child(cb)
 	for action in ch.actions:
 		var b := Button.new()
 		b.text = action.display_name if order_text == "" else action.display_name + " (다시 명령)"
@@ -81,8 +74,8 @@ func get_action_button(action_id: String) -> Button:
 	return _buttons.get_node_or_null("Action_" + action_id)
 
 
-func get_cancel_order_button() -> Button:
-	return _buttons.get_node_or_null("CancelOrder")
+func get_order_label() -> Label:
+	return _buttons.get_node_or_null("OrderLabel")
 
 
 ## 첫 선택 때 끊김 방지: 시작 시 패널을 거의 투명하게 화면 안에 한 번 그려서
