@@ -49,6 +49,7 @@ func _ready() -> void:
 		map.place_character(ch, HexGrid.offset_to_axial(u.col, u.row))
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
 	map.tile_clicked.connect(_on_tile_clicked)
+	map.map_dragged.connect(pan_camera)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
 	turns.orders_changed.connect(_on_orders_changed)
@@ -175,6 +176,22 @@ func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 				deselect()
 
 
+## 확대(선택) 상태에서 좌클릭 드래그 → 확대 배율은 그대로 두고 화면만 이동.
+## 드래그는 카메라 offset 을 바꾸며(position/zoom 트윈과 독립), 화면 중앙은 맵 범위 밖으로 나가지 않는다.
+## offset 은 다른 캐릭터 선택·선택 해제 등 카메라가 다시 움직일 때 0 으로 돌아간다.
+func pan_camera(screen_delta: Vector2) -> void:
+	if state != State.SELECTED:
+		return
+	camera.offset = _clamp_pan(camera.offset - screen_delta / camera.zoom.x)
+
+
+func _clamp_pan(offset: Vector2) -> Vector2:
+	var bounds := map.get_bounds()
+	var rect := Rect2(map.global_position + bounds.position, bounds.size)
+	var center := (camera.position + offset).clamp(rect.position, rect.end)
+	return center - camera.position
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if state == State.TARGETING:
@@ -241,6 +258,8 @@ func _move_camera(target: Vector2, zoom: float) -> void:
 	_camera_tween.tween_property(camera, "position", target, CAMERA_DURATION) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_camera_tween.tween_property(camera, "zoom", Vector2.ONE * zoom, CAMERA_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_camera_tween.tween_property(camera, "offset", Vector2.ZERO, CAMERA_DURATION) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 

@@ -264,3 +264,115 @@ func test_panel_refresh_twice_in_one_frame_keeps_buttons() -> String:
 		err = "버튼이 중복됨: %d" % main.panel.get_node("%ActionButtons").get_child_count()
 	main.queue_free()
 	return err
+
+
+func _mouse_button(pos: Vector2, pressed: bool) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = pressed
+	ev.position = pos
+	return ev
+
+
+func _mouse_motion(pos: Vector2, relative: Vector2) -> InputEventMouseMotion:
+	var ev := InputEventMouseMotion.new()
+	ev.position = pos
+	ev.relative = relative
+	return ev
+
+
+func test_drag_pans_camera_and_keeps_zoom() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	main.select_character(warrior)
+	await _wait()
+	var cam: Camera2D = main.camera
+	var before: Vector2 = cam.get_screen_center_position()
+	main.pan_camera(Vector2(-60, 30))  # 마우스를 왼쪽·아래로 끌면 화면은 오른쪽·위를 보여 준다
+	await get_tree().process_frame
+	var err := ""
+	var moved: Vector2 = cam.get_screen_center_position() - before
+	if main.state != main.State.SELECTED or main.selected != warrior:
+		err = "드래그 후 선택이 풀림"
+	elif not is_equal_approx(cam.zoom.x, 1.5):
+		err = "드래그 후 확대 배율 %s" % cam.zoom
+	elif not moved.is_equal_approx(Vector2(40, -20)):
+		err = "화면 이동량 %s != (40, -20) (드래그량 / 배율)" % moved
+	elif not main.panel.is_open:
+		err = "드래그 후 패널이 닫힘"
+	main.queue_free()
+	return err
+
+
+func test_drag_is_ignored_when_not_zoomed() -> String:
+	var main := _make_main()
+	await _wait()
+	main.pan_camera(Vector2(-200, 0))
+	var err := "" if main.camera.offset == Vector2.ZERO else "대기 상태에서 화면이 움직임"
+	main.queue_free()
+	return err
+
+
+func test_drag_is_clamped_to_map_bounds() -> String:
+	var main := _make_main()
+	main.select_character(_unit(main, "전사"))
+	await _wait()
+	main.pan_camera(Vector2(100000, 100000))
+	var bounds: Rect2 = main.map.get_bounds()
+	var rect := Rect2(main.map.global_position + bounds.position, bounds.size)
+	var center: Vector2 = main.camera.position + main.camera.offset
+	var err := ""
+	if not center.is_equal_approx(rect.position):
+		err = "화면 중앙 %s 이 맵 왼쪽 위 %s 에서 멈추지 않음" % [center, rect.position]
+	main.queue_free()
+	return err
+
+
+func test_pan_resets_on_reselect_and_deselect() -> String:
+	var main := _make_main()
+	main.select_character(_unit(main, "전사"))
+	await _wait()
+	main.pan_camera(Vector2(-90, 0))
+	main.select_character(_unit(main, "궁수"))
+	await _wait()
+	var err := ""
+	if main.camera.offset.length() > 0.01:
+		err = "다른 캐릭터 선택 후 화면 이동이 남음 %s" % main.camera.offset
+	main.pan_camera(Vector2(-90, 0))
+	main.deselect()
+	await _wait()
+	if err == "" and (main.camera.offset.length() > 0.01 or not is_equal_approx(main.camera.zoom.x, 1.0)):
+		err = "선택 해제 후 화면 원위치 안 됨 offset %s zoom %s" % [main.camera.offset, main.camera.zoom]
+	main.queue_free()
+	return err
+
+
+func test_map_drag_does_not_click() -> String:
+	var main := _make_main()
+	var map: HexMap = main.map
+	var clicks: Array = []
+	var drags: Array = []
+	map.tile_clicked.connect(func(h: Vector2i, b: MouseButton) -> void: clicks.append(h))
+	map.map_dragged.connect(func(d: Vector2) -> void: drags.append(d))
+	var p := Vector2(400, 300)
+	# 짧은 클릭(임계값 미만 흔들림) → 뗄 때 클릭 1회
+	map._unhandled_input(_mouse_button(p, true))
+	map._input(_mouse_motion(p + Vector2(3, 0), Vector2(3, 0)))
+	var err := ""
+	if not clicks.is_empty():
+		err = "누르는 순간 클릭이 발생함"
+	map._input(_mouse_button(p + Vector2(3, 0), false))
+	if err == "" and (clicks.size() != 1 or not drags.is_empty()):
+		err = "짧은 클릭: 클릭 %d회, 드래그 %d회" % [clicks.size(), drags.size()]
+	# 드래그 → 클릭 없음, 이동량 전달
+	clicks.clear()
+	map._unhandled_input(_mouse_button(p, true))
+	map._input(_mouse_motion(p + Vector2(20, 0), Vector2(20, 0)))
+	map._input(_mouse_motion(p + Vector2(30, 5), Vector2(10, 5)))
+	map._input(_mouse_button(p + Vector2(30, 5), false))
+	if err == "" and not clicks.is_empty():
+		err = "드래그 후 클릭이 발생함"
+	elif err == "" and drags != [Vector2(20, 0), Vector2(10, 5)]:
+		err = "드래그 이동량 %s" % [drags]
+	main.queue_free()
+	return err

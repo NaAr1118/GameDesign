@@ -2,7 +2,7 @@
 // 실행:
 //   node tools/verify_web.js <out_dir> [steps.json]
 // steps.json: 순서대로 실행할 입력 시나리오 (좌표는 1280x720 기준 화면 픽셀)
-//   [{"move":[x,y]}, {"click":[x,y]}, {"rclick":[x,y]}, {"key":"Escape"}, {"wait":500}, {"shot":"name"}]
+//   [{"move":[x,y]}, {"click":[x,y]}, {"rclick":[x,y]}, {"drag":[x1,y1,x2,y2]}, {"key":"Escape"}, {"wait":500}, {"shot":"name"}]
 // steps 가 없으면 로드 후 화면 하나만 찍는다 (out_dir/initial.png).
 const { chromium } = require('playwright');
 const http = require('http');
@@ -38,6 +38,8 @@ const server = http.createServer((req, res) => {
   for (const s of steps) {
     if (s.move) await page.mouse.move(s.move[0], s.move[1], { steps: 4 });
     if (s.click) { await page.mouse.move(s.click[0], s.click[1], { steps: 4 }); await page.mouse.click(s.click[0], s.click[1]); }
+    if (s.drag) { const [x1, y1, x2, y2] = s.drag; await page.mouse.move(x1, y1, { steps: 4 }); await page.mouse.down();
+      await page.mouse.move(x2, y2, { steps: 12 }); await page.mouse.up(); }
     if (s.rclick) await page.mouse.click(s.rclick[0], s.rclick[1], { button: 'right' });
     if (s.key) await page.keyboard.press(s.key);
     await page.waitForTimeout(s.wait ?? 600);

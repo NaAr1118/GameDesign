@@ -13,3 +13,4 @@
 | R-005 | 2026-12-11 | 턴 구조: 명령 즉시 실행 대신 '명령 접수'(이동은 화살표 표시), 재명령 시 기존 명령 교체, '명령 실행' 버튼으로 일제 실행(겹침 무시), 실행 후 턴 변경 + 'Turn N' 배너(좌→중앙 0.3초 정지→우) | ✅ | [turn](systems/turn.md) | #7 |
 | R-006 | 2026-12-11 | 작업 구조 변경: 스킬 기반 세션(/brainstorm 아이디어 세션, /programming 구현 세션), ideas/todo·done 폴더, 지침을 .claude/ 로 분리 | ✅ | [.claude/CLAUDE.md](../.claude/CLAUDE.md), [ideas](../ideas/README.md) | — |
 | R-007 | 2026-12-11 | 명령 취소 수정: 기존 명령은 행동 버튼 클릭 시 취소, 대상 지정 취소를 '범위 밖 좌클릭 / 우클릭'(+ESC 유지)으로, 패널의 '명령 취소' 버튼 제거. 결정: 취소 후 선택 완전 해제, 범위 밖 캐릭터 좌클릭은 그 캐릭터 선택 | ✅ | [turn](systems/turn.md), [selection](systems/selection.md) | #10 |
+| R-008 | 2026-12-11 | 캐릭터 선택(확대) 상태에서 좌클릭 드래그로 화면 이동, 확대는 풀리지 않음 | ✅ | [selection](systems/selection.md), [hex_map](systems/hex_map.md) | #12 |

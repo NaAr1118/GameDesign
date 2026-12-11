@@ -12,7 +12,13 @@ extends Node2D
 
 signal hovered_tile_changed(hex: Vector2i, has_tile: bool)
 ## 맵 위(또는 맵 바깥)를 클릭. button 은 MOUSE_BUTTON_LEFT / RIGHT.
+## 좌클릭은 '뗄 때' 발생하며, 누른 채 DRAG_THRESHOLD 이상 움직이면(드래그) 발생하지 않는다.
 signal tile_clicked(hex: Vector2i, button: MouseButton)
+## 좌클릭 드래그 중 마우스 이동량(화면 픽셀). 첫 신호는 누른 지점부터의 누적 이동량.
+signal map_dragged(screen_delta: Vector2)
+
+## 좌클릭을 누른 채 이만큼(화면 px) 움직이면 클릭이 아니라 드래그로 본다.
+const DRAG_THRESHOLD := 8.0
 
 @export var columns: int = 12
 @export var rows: int = 9
@@ -35,6 +41,9 @@ var _arrows: Array = []
 var _hovered := Vector2i(999999, 999999)
 var _highlights: Array[Vector2i] = []
 var _last_mouse := Vector2(INF, INF)
+var _left_down := false
+var _dragging := false
+var _press_pos := Vector2.ZERO
 
 var _tile_layer: MeshInstance2D
 var _highlight_layer: MeshInstance2D
@@ -319,7 +328,39 @@ func _update_hover() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			# 클릭/드래그 판정은 뗄 때까지 미룬다 (_input 에서 이어서 처리)
+			_left_down = true
+			_dragging = false
+			_press_pos = mb.position
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			tile_clicked.emit(local_to_tile(get_local_mouse_position()), mb.button_index)
 			get_viewport().set_input_as_handled()
+
+
+## 맵에서 누른 좌클릭의 이동·떼기는 UI(패널 등) 위를 지나도 끝까지 따라간다.
+func _input(event: InputEvent) -> void:
+	if not _left_down:
+		return
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if _dragging:
+			map_dragged.emit(mm.relative)
+		elif mm.position.distance_to(_press_pos) >= DRAG_THRESHOLD:
+			_dragging = true
+			map_dragged.emit(mm.position - _press_pos)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and not event.pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var was_drag := _dragging
+		_left_down = false
+		_dragging = false
+		get_viewport().set_input_as_handled()
+		if not was_drag:
+			tile_clicked.emit(local_to_tile(get_local_mouse_position()), MOUSE_BUTTON_LEFT)
+
+
+func is_dragging() -> bool:
+	return _dragging
 
