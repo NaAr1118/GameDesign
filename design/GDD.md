@@ -60,4 +60,4 @@
 - 테스트 링크: [https://naar1118.github.io/GameDesign/](https://naar1118.github.io/GameDesign/)
 - 웹 빌드: 스레드 미사용(nothreads) 익스포트 → GitHub Pages 에서 별도 헤더 없이 실행
 - 화면 좌하단의 `build #N · 날짜 · 브랜치` 표기로 테스트 중인 빌드를 식별
-- 자세한 작업 흐름은 저장소 루트의 [`README.md`](../README.md) 참고
+- 자세한 작업 흐름은 저장소 루트의 [`README.md`](../README.md), Claude 작업 지침은 [`.claude/CLAUDE.md`](../.claude/CLAUDE.md) 참고
