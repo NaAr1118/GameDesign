@@ -1,0 +1,62 @@
+// 웹 빌드 프레임 시간 측정. 브라우저의 requestAnimationFrame 간격을 구간별로 기록한다.
+// 실행: node tools/perf_web.js
+// 주의: 헤드리스 Chromium 은 소프트웨어 렌더링(SwiftShader)이라 절대값은 실제 PC 보다 느리다.
+//       같은 환경에서 '수정 전후 비교'와 '튀는 프레임(hitch)' 확인 용도.
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..', 'build', 'web');
+const types = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm' };
+const query = process.argv[2] || '';
+const server = http.createServer((req, res) => {
+  const rel = decodeURIComponent(req.url.split('?')[0]);
+  const p = path.join(root, rel === '/' ? 'index.html' : rel);
+  if (!p.startsWith(root) || !fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' });
+  fs.createReadStream(p).pipe(res);
+});
+
+// 구간: [이름, 동작(page) ] — 각 구간 동안의 프레임 간격 통계
+const PHASES = [
+  ['대기', async p => p.waitForTimeout(3000)],
+  ['마우스 이동(호버)', async p => { for (let i = 0; i < 60; i++) { await p.mouse.move(260 + (i * 13) % 760, 140 + (i * 37) % 460); await p.waitForTimeout(50); } }],
+  ['선택(확대+패널)', async p => { await p.mouse.click(437, 316); await p.waitForTimeout(1500); }],
+  ['선택 유지(링 깜빡임)', async p => p.waitForTimeout(3000)],
+  ['이동 버튼(축소+하이라이트)', async p => { await p.mouse.click(1066, 628); await p.waitForTimeout(1500); }],
+  ['대상 지정 유지(하이라이트 맥동)', async p => { await p.mouse.move(700, 500); await p.waitForTimeout(3000); }],
+  ['명령 접수(화살표)', async p => { await p.mouse.click(499, 316); await p.waitForTimeout(1500); }],
+  ['두 번째 선택(같은 캐릭터)', async p => { await p.mouse.click(437, 316); await p.waitForTimeout(1500); }],
+  ['선택 해제(ESC)', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(1500); }],
+  ['다른 캐릭터 선택(궁수)', async p => { await p.mouse.click(375, 424); await p.waitForTimeout(1500); }],
+  ['명령 실행 + 턴 배너', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await p.mouse.click(640, 672); await p.waitForTimeout(2000); }],
+];
+
+(async () => {
+  await new Promise(r => server.listen(8766, r));
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.addInitScript(() => {
+    window.__frames = [];
+    let last = performance.now();
+    const tick = t => { window.__frames.push(t - last); last = t; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+  await page.goto('http://localhost:8766/' + query);
+  await page.waitForTimeout(7000);
+  const rows = [];
+  for (const [name, act] of PHASES) {
+    await page.evaluate(() => { window.__frames = []; });
+    await act(page);
+    const f = await page.evaluate(() => window.__frames.slice(1));
+    const g = await page.evaluate(() => window.godotPerf || {});
+    f.sort((a, b) => a - b);
+    const avg = f.reduce((a, b) => a + b, 0) / f.length;
+    rows.push({ 구간: name, 프레임수: f.length, 평균ms: avg.toFixed(1), p95ms: f[Math.floor(f.length * 0.95)].toFixed(1),
+      최대ms: f[f.length - 1].toFixed(1), '50ms초과': f.filter(x => x > 50).length,
+      '스크립트ms': (g.proc ?? 0).toFixed(2), '그리기호출': g.draws, '도형': g.prims });
+  }
+  console.table(rows);
+  await browser.close(); server.close();
+})();

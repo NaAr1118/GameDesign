@@ -1,0 +1,192 @@
+extends Node
+## 캐릭터 선택 → 정보 패널 → 이동 명령 흐름 테스트.
+
+const Main := preload("res://scripts/main.gd")
+
+
+func _make_main() -> Node2D:
+	var main: Node2D = load("res://scenes/main.tscn").instantiate()
+	add_child(main)
+	return main
+
+
+func _wait(sec: float = 0.5) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+func _unit(main: Node2D, unit_name: String) -> Character:
+	for ch in main.map.get_characters():
+		if ch.display_name == unit_name:
+			return ch
+	return null
+
+
+func test_move_action_targets_adjacent_free_tiles() -> String:
+	var main := _make_main()
+	var map: HexMap = main.map
+	var warrior := _unit(main, "전사")
+	var action := MoveAction.new()
+	var targets := action.get_target_tiles(map, warrior)
+	var err := ""
+	if targets.size() != 6:
+		err = "빈 공간 한가운데 대상 수 %d != 6" % targets.size()
+	# 이웃 한 칸을 막으면 5칸
+	var blocker := Character.create("막는이", Character.Team.ENEMY)
+	map.place_character(blocker, HexGrid.neighbors(warrior.tile)[0])
+	targets = action.get_target_tiles(map, warrior)
+	if err == "" and targets.size() != 5:
+		err = "점유 칸 제외 실패: %d" % targets.size()
+	# 맵 모서리 (0,0) 은 이웃이 2~3칸뿐
+	var corner := Character.create("구석", Character.Team.PLAYER)
+	map.place_character(corner, HexGrid.offset_to_axial(0, 0))
+	for t in action.get_target_tiles(map, corner):
+		if not map.has_tile(t):
+			err = "맵 밖 칸이 대상에 포함됨: %s" % t
+	main.queue_free()
+	return err
+
+
+func test_focus_position_puts_character_in_visible_area() -> String:
+	var view := Vector2(1280, 720)
+	var world := Vector2(300, 200)
+	var cam := Main.focus_camera_position(world, view, 1.5, 1.0 / 3.0)
+	var screen_x := (world.x - cam.x) * 1.5 + view.x / 2.0
+	var expected := view.x * (2.0 / 3.0) / 2.0  # 패널 제외 영역의 중앙
+	return "" if absf(screen_x - expected) < 0.01 else "화면 x %f != %f" % [screen_x, expected]
+
+
+func test_select_zooms_and_opens_panel() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	main._on_tile_clicked(warrior.tile, MOUSE_BUTTON_LEFT)
+	await _wait()
+	var err := ""
+	if main.state != main.State.SELECTED or main.selected != warrior:
+		err = "선택 상태 아님"
+	elif not is_equal_approx(main.camera.zoom.x, 1.5):
+		err = "확대 배율 %s" % main.camera.zoom
+	elif not main.panel.is_open or not main.panel.visible:
+		err = "패널이 열리지 않음"
+	elif absf(main.panel.position.x - 1280.0 * 2.0 / 3.0) > 1.0:
+		err = "패널 위치 %f" % main.panel.position.x
+	elif absf(main.panel.size.x - 1280.0 / 3.0) > 1.0:
+		err = "패널 너비 %f (화면 1/3 아님)" % main.panel.size.x
+	elif not warrior.selected:
+		err = "선택 표시 없음"
+	elif main.panel.get_action_button("move") == null or main.panel.get_action_button("move").disabled:
+		err = "이동 버튼 없음/비활성"
+	main.queue_free()
+	return err
+
+
+func test_move_button_shows_targets_and_unzooms() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	main.select_character(warrior)
+	await _wait()
+	main.panel.get_action_button("move").pressed.emit()
+	await _wait()
+	var err := ""
+	if main.state != main.State.TARGETING:
+		err = "대상 지정 상태 아님"
+	elif not is_equal_approx(main.camera.zoom.x, 1.0):
+		err = "확대가 풀리지 않음: %s" % main.camera.zoom
+	elif main.map.get_highlights().size() != 6:
+		err = "하이라이트 칸 수 %d" % main.map.get_highlights().size()
+	elif main.panel.is_open:
+		err = "패널이 닫히지 않음"
+	elif not main.hint_label.visible:
+		err = "안내 문구 없음"
+	main.queue_free()
+	return err
+
+
+func test_choose_target_registers_order_without_moving() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	var from := warrior.tile
+	main.select_character(warrior)
+	main.begin_action(warrior.actions[0])
+	var target: Vector2i = main.target_tiles[2]
+	# 대상이 아닌 칸 클릭은 무시
+	main._on_tile_clicked(from + Vector2i(3, 0), MOUSE_BUTTON_LEFT)
+	var err := ""
+	if main.state != main.State.TARGETING:
+		err = "대상 아닌 칸 클릭에 반응함"
+	main._on_tile_clicked(target, MOUSE_BUTTON_LEFT)
+	await _wait()
+	if err == "":
+		var order: Order = main.turns.get_order(warrior)
+		if order == null or order.target != target:
+			err = "명령이 접수되지 않음"
+		elif warrior.tile != from or main.map.get_character_at(from) != warrior:
+			err = "명령 접수만 했는데 캐릭터가 움직임"
+		elif main.map.get_order_arrows() != [[from, target]]:
+			err = "이동 화살표 표시 불일치: %s" % [main.map.get_order_arrows()]
+		elif main.state != main.State.IDLE or main.selected != null:
+			err = "명령 접수 후 선택이 해제되지 않음"
+		elif not main.map.get_highlights().is_empty():
+			err = "하이라이트가 남아 있음"
+		elif main.execute_button.text != "명령 실행 (1)":
+			err = "실행 버튼 표시: %s" % main.execute_button.text
+	main.queue_free()
+	return err
+
+
+func test_cancel_targeting_returns_to_selected() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	main.select_character(warrior)
+	main.begin_action(warrior.actions[0])
+	main._on_tile_clicked(warrior.tile, MOUSE_BUTTON_RIGHT)
+	await _wait()
+	var err := ""
+	if main.state != main.State.SELECTED or not main.panel.is_open:
+		err = "우클릭 취소 후 선택 상태로 돌아오지 않음"
+	elif not main.map.get_highlights().is_empty():
+		err = "하이라이트가 남아 있음"
+	main.queue_free()
+	return err
+
+
+func test_click_empty_deselects() -> String:
+	var main := _make_main()
+	main.select_character(_unit(main, "전사"))
+	main._on_tile_clicked(HexGrid.offset_to_axial(6, 8), MOUSE_BUTTON_LEFT)
+	await _wait()
+	var err := ""
+	if main.state != main.State.IDLE or main.panel.is_open or main.panel.visible:
+		err = "빈 칸 클릭으로 선택 해제되지 않음"
+	elif not is_equal_approx(main.camera.zoom.x, 1.0):
+		err = "확대가 풀리지 않음"
+	main.queue_free()
+	return err
+
+
+func test_enemy_cannot_be_commanded() -> String:
+	var main := _make_main()
+	var goblin := _unit(main, "고블린")
+	main.select_character(goblin)
+	var err := ""
+	if not main.panel.get_action_button("move").disabled:
+		err = "적 캐릭터 이동 버튼이 활성화됨"
+	main.begin_action(goblin.actions[0])
+	if err == "" and main.state != main.State.SELECTED:
+		err = "적에게 행동 명령이 들어감"
+	main.queue_free()
+	return err
+
+
+func test_panel_refresh_twice_in_one_frame_keeps_buttons() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	main.select_character(warrior)
+	main.select_character(_unit(main, "궁수"))  # 같은 프레임에 패널 두 번 갱신
+	var b: Button = main.panel.get_action_button("move")
+	var err := ""
+	if b == null:
+		err = "같은 프레임 재갱신 후 이동 버튼을 찾을 수 없음"
+	elif main.panel.get_node("%ActionButtons").get_child_count() != 1:
+		err = "버튼이 중복됨: %d" % main.panel.get_node("%ActionButtons").get_child_count()
+	main.queue_free()
+	return err

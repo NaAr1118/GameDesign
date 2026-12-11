@@ -1,0 +1,34 @@
+# build/web 폴더(커밋된 웹 빌드)가 바뀌면 gh-pages 브랜치로 복사해 GitHub Pages 에 배포한다.
+# 어느 브랜치에서 push 하든 마지막 push 의 빌드가 배포된다.
+name: Deploy web build to Pages
+
+on:
+  push:
+    paths:
+      - "build/web/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish build/web to gh-pages
+        run: |
+          set -e
+          cp -r build/web /tmp/site
+          touch /tmp/site/.nojekyll
+          cd /tmp/site
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
