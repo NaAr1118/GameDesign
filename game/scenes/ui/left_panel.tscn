@@ -1,0 +1,19 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/slide_panel.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="panel_style"]
+bg_color = Color(0.13, 0.15, 0.2, 1)
+border_width_right = 3
+border_color = Color(0.45, 0.55, 0.75, 1)
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+shadow_color = Color(0, 0, 0, 0.4)
+shadow_size = 12
+
+[node name="LeftPanel" type="PanelContainer"]
+offset_right = 426.0
+offset_bottom = 688.0
+theme_override_styles/panel = SubResource("panel_style")
+script = ExtResource("1")
+from_left = true

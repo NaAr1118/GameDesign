@@ -32,6 +32,8 @@ var _camera_tween: Tween
 @onready var map: HexMap = $HexMap
 @onready var camera: Camera2D = $Camera
 @onready var panel: CharacterPanel = $UI/CharacterPanel
+@onready var left_panel: SlidePanel = $UI/LeftPanel
+@onready var title_label: Label = $UI/Title
 @onready var build_label: Label = $UI/BuildLabel
 @onready var info_label: Label = $UI/InfoLabel
 @onready var hint_label: Label = $UI/HintLabel
@@ -59,6 +61,7 @@ func _ready() -> void:
 	camera.position = _overview_camera_position()
 	_on_orders_changed()
 	panel.prewarm(map.get_characters()[0])
+	left_panel.prewarm_draw()
 	turn_banner.prewarm()
 	_prewarm_execute_button()
 
@@ -76,9 +79,9 @@ func select_character(ch: Character) -> void:
 	hint_label.visible = false
 	state = State.SELECTED
 	_refresh_panel()
-	panel.slide_in()
+	_set_side_panels(true)
 	_move_camera(focus_camera_position(ch.global_position, get_viewport_rect().size,
-			SELECT_ZOOM, CharacterPanel.WIDTH_RATIO), SELECT_ZOOM)
+			SELECT_ZOOM, SlidePanel.WIDTH_RATIO, SlidePanel.WIDTH_RATIO), SELECT_ZOOM)
 
 
 func deselect() -> void:
@@ -90,7 +93,7 @@ func deselect() -> void:
 	map.clear_highlights()
 	hint_label.visible = false
 	state = State.IDLE
-	panel.slide_out()
+	_set_side_panels(false)
 	_move_camera(_overview_camera_position(), 1.0)
 	_refresh_execute_button()
 
@@ -109,7 +112,7 @@ func begin_action(action: CharacterAction) -> void:
 	target_tiles = tiles
 	state = State.TARGETING
 	map.set_highlights(tiles)
-	panel.slide_out()
+	_set_side_panels(false)
 	hint_label.text = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
 		hint_label.text += "\n기존 명령은 취소되었습니다"
@@ -242,9 +245,23 @@ func _refresh_execute_button() -> void:
 	execute_button.disabled = state == State.TARGETING or state == State.BUSY
 
 
-## 선택 캐릭터가 '패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
-static func focus_camera_position(world: Vector2, view: Vector2, zoom: float, panel_ratio: float) -> Vector2:
-	return world + Vector2(view.x * panel_ratio / 2.0 / zoom, 0.0)
+## 선택 캐릭터가 '양옆 패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
+## left_ratio / right_ratio: 왼쪽·오른쪽 패널이 가리는 화면 너비 비율. 둘이 같으면 화면 정중앙.
+static func focus_camera_position(world: Vector2, view: Vector2, zoom: float,
+		left_ratio: float, right_ratio: float) -> Vector2:
+	return world + Vector2(view.x * (right_ratio - left_ratio) / 2.0 / zoom, 0.0)
+
+
+## 선택 시 양옆 패널을 열고, 왼쪽 패널과 겹치는 왼쪽 글자(제목·타일 정보·빌드 번호)는 숨긴다.
+func _set_side_panels(open: bool) -> void:
+	if open:
+		panel.slide_in()
+		left_panel.slide_in()
+	else:
+		panel.slide_out()
+		left_panel.slide_out()
+	for label: Label in [title_label, info_label, build_label]:
+		label.visible = not open
 
 
 func _overview_camera_position() -> Vector2:

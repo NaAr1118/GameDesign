@@ -49,10 +49,17 @@ func test_move_action_targets_adjacent_free_tiles() -> String:
 func test_focus_position_puts_character_in_visible_area() -> String:
 	var view := Vector2(1280, 720)
 	var world := Vector2(300, 200)
-	var cam := Main.focus_camera_position(world, view, 1.5, 1.0 / 3.0)
+	var third := 1.0 / 3.0
+	# 양옆 패널(각 1/3) → 화면 정중앙
+	var cam := Main.focus_camera_position(world, view, 1.5, third, third)
 	var screen_x := (world.x - cam.x) * 1.5 + view.x / 2.0
-	var expected := view.x * (2.0 / 3.0) / 2.0  # 패널 제외 영역의 중앙
-	return "" if absf(screen_x - expected) < 0.01 else "화면 x %f != %f" % [screen_x, expected]
+	if absf(screen_x - view.x / 2.0) > 0.01:
+		return "양옆 패널: 화면 x %f != 중앙 %f" % [screen_x, view.x / 2.0]
+	# 오른쪽 패널만 → 왼쪽 2/3 영역의 중앙
+	cam = Main.focus_camera_position(world, view, 1.5, 0.0, third)
+	screen_x = (world.x - cam.x) * 1.5 + view.x / 2.0
+	var expected := view.x * (2.0 / 3.0) / 2.0
+	return "" if absf(screen_x - expected) < 0.01 else "오른쪽 패널만: 화면 x %f != %f" % [screen_x, expected]
 
 
 func test_select_zooms_and_opens_panel() -> String:
@@ -374,5 +381,51 @@ func test_map_drag_does_not_click() -> String:
 		err = "드래그 후 클릭이 발생함"
 	elif err == "" and drags != [Vector2(20, 0), Vector2(10, 5)]:
 		err = "드래그 이동량 %s" % [drags]
+	main.queue_free()
+	return err
+
+
+func test_select_opens_empty_left_panel_and_centers_character() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	main.select_character(warrior)
+	await _wait()
+	var left: SlidePanel = main.left_panel
+	var view: Vector2 = main.get_viewport_rect().size
+	var err := ""
+	var screen: Vector2 = main.get_viewport().get_canvas_transform() * warrior.global_position
+	if not left.is_open or not left.visible:
+		err = "왼쪽 패널이 열리지 않음"
+	elif absf(left.position.x) > 1.0:
+		err = "왼쪽 패널 위치 %f" % left.position.x
+	elif not left.size.is_equal_approx(main.panel.size):
+		err = "왼쪽 패널 크기 %s != 오른쪽 %s" % [left.size, main.panel.size]
+	elif left.get_child_count() != 0:
+		err = "왼쪽 패널에 내용이 있음 (%d개)" % left.get_child_count()
+	elif screen.distance_to(view / 2.0) > 1.0:
+		err = "캐릭터 화면 위치 %s 가 중앙 %s 아님" % [screen, view / 2.0]
+	elif main.info_label.visible or main.build_label.visible or main.title_label.visible:
+		err = "선택 중 왼쪽 글자가 보임"
+	main.deselect()
+	await _wait()
+	if err == "" and (left.is_open or left.visible):
+		err = "선택 해제 후 왼쪽 패널이 닫히지 않음"
+	elif err == "" and not (main.info_label.visible and main.build_label.visible and main.title_label.visible):
+		err = "선택 해제 후 왼쪽 글자가 다시 보이지 않음"
+	main.queue_free()
+	return err
+
+
+func test_action_button_closes_left_panel() -> String:
+	var main := _make_main()
+	main.select_character(_unit(main, "전사"))
+	await _wait()
+	main.begin_action(main.selected.actions[0])
+	await _wait()
+	var err := ""
+	if main.left_panel.is_open or main.left_panel.visible:
+		err = "대상 지정 중 왼쪽 패널이 열려 있음"
+	elif not main.build_label.visible:
+		err = "대상 지정 중 빌드 번호가 숨겨짐"
 	main.queue_free()
 	return err
