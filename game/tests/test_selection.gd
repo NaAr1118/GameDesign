@@ -172,3 +172,18 @@ func test_enemy_cannot_be_commanded() -> String:
 		err = "적에게 행동 명령이 들어감"
 	main.queue_free()
 	return err
+
+
+func test_panel_refresh_twice_in_one_frame_keeps_buttons() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	main.select_character(warrior)
+	main.select_character(_unit(main, "궁수"))  # 같은 프레임에 패널 두 번 갱신
+	var b: Button = main.panel.get_action_button("move")
+	var err := ""
+	if b == null:
+		err = "같은 프레임 재갱신 후 이동 버튼을 찾을 수 없음"
+	elif main.panel.get_node("%ActionButtons").get_child_count() != 1:
+		err = "버튼이 중복됨: %d" % main.panel.get_node("%ActionButtons").get_child_count()
+	main.queue_free()
+	return err

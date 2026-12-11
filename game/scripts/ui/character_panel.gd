@@ -42,6 +42,7 @@ func show_character(ch: Character, usable: Dictionary, note: String = "") -> voi
 	var off := HexGrid.axial_to_offset(ch.tile)
 	_info.text = "위치: (%d, %d)\n능력치: 미정" % [off.x, off.y]
 	for child in _buttons.get_children():
+		_buttons.remove_child(child)  # 이름(Action_*)이 바로 비도록 즉시 떼어낸 뒤 해제
 		child.queue_free()
 	for action in ch.actions:
 		var b := Button.new()
@@ -65,7 +66,23 @@ func get_action_button(action_id: String) -> Button:
 	return _buttons.get_node_or_null("Action_" + action_id)
 
 
+## 첫 선택 때 끊김 방지: 시작 시 패널을 거의 투명하게 화면 안에 한 번 그려서
+## 글자(글리프)와 스타일을 미리 준비해 둔다. 이미 열렸으면 건드리지 않는다.
+func prewarm(ch: Character) -> void:
+	show_character(ch, {}, "")
+	visible = true
+	modulate.a = 0.01
+	position.x = _open_x()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	modulate.a = 1.0
+	if not is_open:
+		visible = false
+		position.x = _closed_x()
+
+
 func slide_in() -> void:
+	modulate.a = 1.0
 	visible = true
 	is_open = true
 	_slide_to(_open_x())

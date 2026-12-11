@@ -35,7 +35,11 @@ func _run() -> void:
 			if not name.begins_with("test_"):
 				continue
 			var result = await suite.call(name)
-			if result is String and result != "":
+			if not result is String:
+				# 테스트는 항상 문자열을 반환한다. 아니면 도중에 스크립트 오류로 중단된 것
+				failed += 1
+				print("  FAIL %s::%s — 스크립트 오류로 중단됨 (위 SCRIPT ERROR 참고)" % [file, name])
+			elif result != "":
 				failed += 1
 				print("  FAIL %s::%s — %s" % [file, name, result])
 			else:

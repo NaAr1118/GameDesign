@@ -22,3 +22,7 @@ renderer/rendering_method.mobile="gl_compatibility"
 [gui]
 
 theme/custom_font="res://assets/fonts/NanumGothic-Regular.ttf"
+
+[autoload]
+
+PerfOverlay="*res://scripts/debug/perf_overlay.gd"

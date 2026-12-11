@@ -50,6 +50,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_center_map()
 	camera.position = _overview_camera_position()
+	panel.prewarm(map.get_characters()[0])
 
 
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------

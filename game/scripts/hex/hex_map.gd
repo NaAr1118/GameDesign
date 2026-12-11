@@ -1,6 +1,12 @@
 class_name HexMap
 extends Node2D
 ## 직사각형 헥사 타일맵. 타일 그리기, 좌표 변환, 캐릭터 배치(점유) 관리.
+##
+## 그리기 구조 (성능): 매 프레임 다시 그리는 것이 없도록 레이어를 나눈다.
+##   Tiles      — 모든 타일을 메시 하나로 (generate 때 1회 생성, 그리기 호출 1회)
+##   Highlights — 행동 대상 칸 메시 (set_highlights 때만 재생성). 맥동은 투명도 트윈
+##   Hover      — 육각형 하나(Polygon2D)를 마우스 아래 칸으로 옮기기만 함
+##   Characters — 캐릭터들 (씬에 있음)
 ## 기획: design/systems/hex_map.md
 
 signal hovered_tile_changed(hex: Vector2i, has_tile: bool)
@@ -18,29 +24,54 @@ signal tile_clicked(hex: Vector2i, button: MouseButton)
 ## 행동 대상 칸 하이라이트
 @export var target_fill_color := Color(0.35, 0.85, 1.0, 0.35)
 @export var target_outline_color := Color(0.55, 0.95, 1.0, 1.0)
-@export var target_hover_color := Color(0.6, 1.0, 1.0, 0.45)
 
 var _tiles: Dictionary[Vector2i, bool] = {}
 var _occupants: Dictionary[Vector2i, Character] = {}
 var _hovered := Vector2i(999999, 999999)
-var _corners: PackedVector2Array
 var _highlights: Array[Vector2i] = []
-var _pulse_time := 0.0
+var _last_mouse := Vector2(INF, INF)
+
+var _tile_layer: MeshInstance2D
+var _highlight_layer: MeshInstance2D
+var _hover_layer: Polygon2D
+var _pulse_tween: Tween
 
 @onready var characters_root: Node2D = $Characters
 
 
 func _ready() -> void:
+	_tile_layer = MeshInstance2D.new()
+	_highlight_layer = MeshInstance2D.new()
+	_hover_layer = Polygon2D.new()
+	_tile_layer.name = "Tiles"
+	_highlight_layer.name = "Highlights"
+	_hover_layer.name = "Hover"
+	for layer: Node2D in [_hover_layer, _highlight_layer, _tile_layer]:
+		add_child(layer)
+		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, Characters
+	_hover_layer.visible = false
+	_highlight_layer.visible = false
 	generate()
 
 
 func generate() -> void:
 	_tiles.clear()
-	_corners = HexGrid.corners(hex_size)
 	for row in rows:
 		for col in columns:
 			_tiles[HexGrid.offset_to_axial(col, row)] = true
-	queue_redraw()
+	var builder := HexMesh.new()
+	for hex in _tiles:
+		var c := tile_to_local(hex)
+		var shade := tile_color_a if (hex.x + hex.y * 2) % 3 == 0 else tile_color_b
+		builder.add_fill(c, hex_size - 1.0, shade)
+		builder.add_ring(c, hex_size, hex_size - 1.2, outline_color)  # 이웃과 합쳐 약 2px 테두리
+	_tile_layer.mesh = builder.build()
+	_hover_layer.polygon = HexGrid.corners(hex_size)
+	_hover_layer.color = hover_color
+
+
+func get_tile_mesh() -> ArrayMesh:
+	return _tile_layer.mesh
 
 
 func has_tile(hex: Vector2i) -> bool:
@@ -133,33 +164,60 @@ func get_characters() -> Array[Character]:
 
 func set_highlights(tiles: Array[Vector2i]) -> void:
 	_highlights = tiles.duplicate()
-	_pulse_time = 0.0
-	queue_redraw()
+	var builder := HexMesh.new()
+	for hex in _highlights:
+		var c := tile_to_local(hex)
+		builder.add_fill(c, hex_size * 0.92, target_fill_color)
+		builder.add_ring(c, hex_size * 0.92, hex_size * 0.92 - 3.0, target_outline_color)
+	_highlight_layer.mesh = builder.build()
+	_highlight_layer.visible = not _highlights.is_empty()
+	_restart_pulse()
 
 
 func clear_highlights() -> void:
-	_highlights.clear()
-	queue_redraw()
+	set_highlights([])
 
 
 func get_highlights() -> Array[Vector2i]:
 	return _highlights.duplicate()
 
 
-func _process(delta: float) -> void:
-	if not _highlights.is_empty():
-		_pulse_time += delta
-		queue_redraw()
-	# 카메라가 움직여도 마우스 아래 타일이 맞도록 매 프레임 확인
+## 하이라이트 맥동: 메시를 다시 그리지 않고 레이어 투명도만 바꾼다.
+func _restart_pulse() -> void:
+	if _pulse_tween:
+		_pulse_tween.kill()
+		_pulse_tween = null
+	_highlight_layer.modulate.a = 1.0
+	if _highlights.is_empty():
+		return
+	_pulse_tween = create_tween().set_loops()
+	_pulse_tween.tween_property(_highlight_layer, "modulate:a", 0.55, 0.6).set_trans(Tween.TRANS_SINE)
+	_pulse_tween.tween_property(_highlight_layer, "modulate:a", 1.0, 0.6).set_trans(Tween.TRANS_SINE)
+
+
+func is_highlight_pulsing() -> bool:
+	return _pulse_tween != null and _pulse_tween.is_running()
+
+
+# --- 호버 ---------------------------------------------------------------
+
+func _process(_delta: float) -> void:
+	# 카메라가 움직여도 마우스 아래 타일이 맞도록 확인. 마우스(화면 좌표)도 카메라도 그대로면 건너뜀
+	var mouse := get_local_mouse_position()
+	if mouse == _last_mouse:
+		return
+	_last_mouse = mouse
 	_update_hover()
 
 
 func _update_hover() -> void:
 	var hex := local_to_tile(get_local_mouse_position())
-	if hex != _hovered:
-		_hovered = hex
-		queue_redraw()
-		hovered_tile_changed.emit(hex, has_tile(hex))
+	if hex == _hovered:
+		return
+	_hovered = hex
+	_hover_layer.visible = has_tile(hex)
+	_hover_layer.position = tile_to_local(hex)
+	hovered_tile_changed.emit(hex, has_tile(hex))
 
 
 # --- 입력 / 그리기 -----------------------------------------------------
@@ -170,30 +228,4 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
 			tile_clicked.emit(local_to_tile(get_local_mouse_position()), mb.button_index)
 			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion:
-		_update_hover()
 
-
-func _draw() -> void:
-	for hex in _tiles:
-		var c := tile_to_local(hex)
-		var pts := PackedVector2Array()
-		for p in _corners:
-			pts.append(c + p)
-		var shade := tile_color_a if (hex.x + hex.y * 2) % 3 == 0 else tile_color_b
-		draw_colored_polygon(pts, shade)
-		if hex == _hovered:
-			draw_colored_polygon(pts, hover_color)
-		pts.append(pts[0])
-		draw_polyline(pts, outline_color, 2.0, true)
-	# 대상 칸 하이라이트는 테두리가 가려지지 않도록 마지막에 그린다
-	var pulse := 0.75 + 0.25 * sin(_pulse_time * 5.0)
-	for hex in _highlights:
-		var c := tile_to_local(hex)
-		var pts := PackedVector2Array()
-		for p in _corners:
-			pts.append(c + p * 0.92)
-		var fill := target_hover_color if hex == _hovered else target_fill_color
-		draw_colored_polygon(pts, Color(fill, fill.a * pulse))
-		pts.append(pts[0])
-		draw_polyline(pts, Color(target_outline_color, pulse), 3.0, true)

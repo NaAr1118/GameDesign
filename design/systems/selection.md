@@ -1,7 +1,7 @@
 # 캐릭터 선택 / 정보 패널
 
 - 상태: ✅ 구현
-- 관련 요청: R-003
+- 관련 요청: R-003, R-004
 - 코드: `game/scripts/main.gd` (상태 흐름, 카메라), `game/scripts/ui/character_panel.gd`, `game/scenes/ui/character_panel.tscn`
 - 테스트: `game/tests/test_selection.gd`
 
@@ -57,3 +57,4 @@
 | 날짜 | 요청 | 내용 |
 |---|---|---|
 | 2026-12-11 | R-003 | 최초 구현 |
+| 2026-12-11 | R-004 | 시작 시 패널 미리 그리기(첫 선택 끊김 제거), 같은 프레임 재갱신 시 행동 버튼이 사라지던 버그 수정 |

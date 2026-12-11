@@ -28,6 +28,7 @@
 | 캐릭터 | [systems/character.md](systems/character.md) | ✅ 구현 | R-002, R-003 |
 | 캐릭터 선택 / 정보 패널 | [systems/selection.md](systems/selection.md) | ✅ 구현 | R-003 |
 | 행동 (이동) | [systems/actions.md](systems/actions.md) | ✅ 구현 | R-003 |
+| 디버그 / 성능 도구 | [systems/debug_tools.md](systems/debug_tools.md) | ✅ 구현 | R-004 |
 | 빌드 정보 표시 (좌하단) | [systems/prototype.md](systems/prototype.md) | ✅ 구현 | R-001 |
 | ~~프로토타입 씬~~ | [systems/prototype.md](systems/prototype.md) | 🗑️ 폐기 | R-001, R-002 |
 
@@ -42,6 +43,7 @@
 | 빈 칸 좌클릭 / 우클릭 / ESC | 선택 해제 (대상 지정 중이면 취소하고 선택으로 복귀) |
 | 패널의 행동 버튼 | 대상 지정 시작 (확대 해제 + 대상 칸 하이라이트) |
 | 하이라이트 칸 좌클릭 | 행동 실행 |
+| F3 (또는 주소 뒤 `?perf`) | 성능 표시 켜기/끄기 (테스트용) |
 
 ## 4. 아트 / 사운드
 
