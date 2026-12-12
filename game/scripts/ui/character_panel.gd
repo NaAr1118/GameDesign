@@ -30,7 +30,7 @@ func show_character(ch: Character, usable: Dictionary, note: String = "", order_
 	_name.text = ch.display_name
 	_team.text = ch.team_name()
 	var off := HexGrid.axial_to_offset(ch.tile)
-	_info.text = "위치: (%d, %d)\n능력치: 미정" % [off.x, off.y]
+	_info.text = "위치: (%d, %d)\n충돌력 %d (이동 시 +%d)" % [off.x, off.y, ch.collision_power, CollisionResolver.ARRIVAL_BONUS]
 	for child in _buttons.get_children():
 		_buttons.remove_child(child)  # 이름(Action_*)이 바로 비도록 즉시 떼어낸 뒤 해제
 		child.queue_free()

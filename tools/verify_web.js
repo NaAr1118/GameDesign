@@ -4,6 +4,9 @@
 // steps.json: 순서대로 실행할 입력 시나리오 (좌표는 1280x720 기준 화면 픽셀)
 //   [{"move":[x,y]}, {"click":[x,y]}, {"rclick":[x,y]}, {"drag":[x1,y1,x2,y2]}, {"key":"Escape"}, {"wait":500}, {"shot":"name"}]
 // steps 가 없으면 로드 후 화면 하나만 찍는다 (out_dir/initial.png).
+// 빠른 연출 확인: 환경변수 VERIFY_VIDEO=1 이면 out_dir/video/ 에 전체 화면 녹화(webm)를 남긴다.
+//   (스크린샷 한 장이 수백 ms 걸려 짧은 애니메이션은 놓치므로, 영상에서 프레임을 뽑아 확인:
+//    ffmpeg -i <webm> -vf fps=10 out_dir/frames/%03d.png)
 const { chromium } = require('playwright');
 const http = require('http');
 const fs = require('fs');
@@ -26,7 +29,8 @@ const server = http.createServer((req, res) => {
   fs.mkdirSync(outDir, { recursive: true });
   await new Promise(r => server.listen(8765, r));
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const video = process.env.VERIFY_VIDEO ? { dir: path.join(outDir, 'video'), size: { width: 1280, height: 720 } } : undefined;
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, recordVideo: video });
   const errors = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => errors.push(String(e)));
@@ -45,6 +49,8 @@ const server = http.createServer((req, res) => {
     await page.waitForTimeout(s.wait ?? 600);
     if (s.shot) await shot(s.shot);
   }
+  await page.close();
+  if (video) console.log('video: ' + await page.video().path());
   await browser.close(); server.close();
   console.log('screenshots:\n  ' + shots.join('\n  '));
   if (errors.length) { console.log('ERRORS:\n' + errors.join('\n')); process.exit(1); }

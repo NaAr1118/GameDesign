@@ -130,11 +130,11 @@ func test_execute_moves_all_simultaneously_then_turn_changes() -> String:
 	return err
 
 
-func test_two_characters_to_same_tile_overlap() -> String:
+## I-001: 같은 칸으로 이동한 두 캐릭터는 실행 후 겹치지 않는다 (충돌로 해소).
+func test_two_characters_to_same_tile_no_overlap_after_execute() -> String:
 	var main := _make_main()
 	var warrior := _unit(main, "전사")
 	var archer := _unit(main, "궁수")
-	# 전사 (2,3) 와 궁수 (1,5) 의 공통 이웃 찾기 → 없으면 궁수를 옮겨서 만든다
 	main.map.place_character(archer, HexGrid.neighbors(warrior.tile)[0] + HexGrid.DIRECTIONS[0])
 	var common := Vector2i(999, 999)
 	for n in HexGrid.neighbors(warrior.tile):
@@ -147,10 +147,14 @@ func test_two_characters_to_same_tile_overlap() -> String:
 		_order_move(main, warrior, common)
 		_order_move(main, archer, common)
 		main.execute_orders()
-		await _wait(0.5)
-		if warrior.tile != common or archer.tile != common:
-			err = "둘 다 같은 칸으로 이동하지 않음 (겹침 무시 규칙)"
-		elif main.map.get_characters_at(common).size() != 2:
+		while main.turns.is_executing:
+			await get_tree().process_frame
+		# 전사 7 > 궁수 4 → 전사가 주인, 궁수는 전사의 진입 방향으로 밀림
+		if warrior.tile != common:
+			err = "전사가 칸 주인이 되지 않음"
+		elif archer.tile == common:
+			err = "궁수가 밀려나지 않음 (겹침 남음)"
+		elif main.map.get_characters_at(common).size() != 1:
 			err = "칸의 캐릭터 수 %d" % main.map.get_characters_at(common).size()
 		elif main.map.get_characters().size() != 5:
 			err = "전체 캐릭터 수 %d" % main.map.get_characters().size()

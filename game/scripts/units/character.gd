@@ -10,8 +10,20 @@ const TEAM_COLORS := {
 	Team.ENEMY: Color(0.90, 0.32, 0.30),
 }
 
+## 캐릭터별 기본 충돌력 (design/systems/collision.md). 표에 없는 이름은 DEFAULT_COLLISION_POWER.
+const COLLISION_POWER := {
+	"전사": 5,
+	"궁수": 2,
+	"마법사": 2,
+	"고블린": 3,
+	"오크": 6,
+}
+const DEFAULT_COLLISION_POWER := 3
+
 @export var display_name: String = "캐릭터"
 @export var team: Team = Team.PLAYER
+## 기본 충돌력. 이동 명령으로 도착한 칸에 있는 동안 +CollisionResolver.ARRIVAL_BONUS
+@export var collision_power: int = DEFAULT_COLLISION_POWER
 
 ## 현재 서 있는 타일 (axial). HexMap 이 관리.
 var tile := Vector2i.ZERO
@@ -34,6 +46,7 @@ static func create(p_name: String, p_team: Team) -> Character:
 	var ch := Character.new()
 	ch.display_name = p_name
 	ch.team = p_team
+	ch.collision_power = COLLISION_POWER.get(p_name, DEFAULT_COLLISION_POWER)
 	ch.name = p_name
 	return ch
 

@@ -15,3 +15,4 @@
 | R-007 | 2026-12-11 | 명령 취소 수정: 기존 명령은 행동 버튼 클릭 시 취소, 대상 지정 취소를 '범위 밖 좌클릭 / 우클릭'(+ESC 유지)으로, 패널의 '명령 취소' 버튼 제거. 결정: 취소 후 선택 완전 해제, 범위 밖 캐릭터 좌클릭은 그 캐릭터 선택 | ✅ | [turn](systems/turn.md), [selection](systems/selection.md) | #10 |
 | R-008 | 2026-12-11 | 캐릭터 선택(확대) 상태에서 좌클릭 드래그로 화면 이동, 확대는 풀리지 않음 | ✅ | [selection](systems/selection.md), [hex_map](systems/hex_map.md) | #12 |
 | R-009 | 2026-12-11 | 캐릭터 선택 시 왼쪽에서도 오른쪽 패널과 같은 크기의 새 패널 등장(내용 없음), 캐릭터를 화면 중앙으로 확대. 결정: 선택 중 왼쪽 글자(제목·타일 정보·빌드 번호) 숨김 | ✅ | [selection](systems/selection.md) | #14 |
+| R-010 | 2026-12-12 | 아이디어 I-001 캐릭터 충돌(충돌력) 구현: 캐릭터별 충돌력, 캐릭터가 있는 칸으로 이동, 실행 후 겹침 해소(밀림·비켜남·연쇄·5회 제거), `!` 마커, 충돌 연출 | ✅ | [collision](systems/collision.md), [turn](systems/turn.md), [actions](systems/actions.md), [character](systems/character.md), [hex_map](systems/hex_map.md), [selection](systems/selection.md) | #23 |
