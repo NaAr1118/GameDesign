@@ -15,6 +15,8 @@ const MISS_FONT_SIZE := 15
 const DAMAGE_COLOR := Color(1.0, 0.25, 0.2)
 const MISS_COLOR := Color(0.75, 0.75, 0.78)
 const MISS_TEXT := "빗나감"
+## 실행 중 사거리를 벗어나 공격이 취소될 때 공격자 위에 (CollisionPlayer 가 사용)
+const CANCEL_TEXT := "취소"
 ## 같은 캐릭터가 여러 번 맞으면 숫자를 이만큼씩 비켜 띄움
 const STACK_OFFSET := Vector2(18, -24)
 
@@ -34,9 +36,9 @@ func play(result: Dictionary) -> void:
 		count[tile] = n + 1
 		var at := _map.tile_to_local(tile) + STACK_OFFSET * n
 		if h.target == null:
-			_float(_make_text(MISS_TEXT, MISS_FONT_SIZE, MISS_COLOR), at)
+			float_text(_map, MISS_TEXT, MISS_FONT_SIZE, MISS_COLOR, at)
 		else:
-			_float(_make_text("-%d" % h.amount, DAMAGE_FONT_SIZE, DAMAGE_COLOR), at + Vector2(0, -24))
+			float_text(_map, "-%d" % h.amount, DAMAGE_FONT_SIZE, DAMAGE_COLOR, at + Vector2(0, -24))
 	for ch: Character in result.hp:
 		if is_instance_valid(ch):
 			ch.hp = maxi(0, result.hp[ch])
@@ -48,7 +50,7 @@ func play(result: Dictionary) -> void:
 ## 첫 공격 끊김 방지: 피해 숫자·빗나감 글자를 거의 투명하게 한 번 그려 둔다.
 static func prewarm(map: HexMap) -> void:
 	for label in [_make_text("-0123456789", DAMAGE_FONT_SIZE, DAMAGE_COLOR),
-			_make_text(MISS_TEXT, MISS_FONT_SIZE, MISS_COLOR)]:
+			_make_text(MISS_TEXT + CANCEL_TEXT, MISS_FONT_SIZE, MISS_COLOR)]:
 		label.modulate.a = 0.01
 		map.effects_root.add_child(label)
 		label.create_tween().tween_callback(label.queue_free).set_delay(0.1)
@@ -72,9 +74,11 @@ func _remove_all(list: Array) -> void:
 		ch.queue_free()
 
 
-func _float(label: Label, at: Vector2) -> void:
+## 떠오르며 사라지는 글자 하나 (0.6초, 노드 1개 → 트윈 후 제거).
+static func float_text(map: HexMap, text: String, font_size: int, color: Color, at: Vector2) -> void:
+	var label := _make_text(text, font_size, color)
 	label.position = at - label.size / 2.0
-	_map.effects_root.add_child(label)
+	map.effects_root.add_child(label)
 	var tw := label.create_tween().set_parallel()
 	tw.tween_property(label, "position:y", label.position.y - TEXT_RISE, TEXT_SEC) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

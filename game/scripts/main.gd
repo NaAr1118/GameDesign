@@ -107,6 +107,7 @@ func deselect() -> void:
 	pending_action = null
 	target_tiles.clear()
 	map.clear_highlights()
+	map.hide_area_preview()
 	hint_label.visible = false
 	state = State.IDLE
 	_set_side_panels(false)
@@ -149,7 +150,10 @@ func cancel_targeting() -> void:
 func choose_target(hex: Vector2i) -> void:
 	if state != State.TARGETING or not hex in target_tiles:
 		return
-	turns.set_order(Order.new(selected, pending_action, hex))
+	var target_char: Character = null
+	if pending_action is AttackAction and (pending_action as AttackAction).is_object():
+		target_char = map.get_character_at(hex)
+	turns.set_order(Order.new(selected, pending_action, hex, target_char))
 	deselect()
 
 
@@ -187,7 +191,7 @@ func _show_enemy_plans(fade := false) -> void:
 		if o.action.preview == "arrow":
 			moves.append([o.actor.tile, o.target])
 		elif o.action.preview == "attack":
-			attacks.append([o.actor.tile, o.target])
+			attacks.append(attack_line(o))
 	var lines := { "moves": moves, "attacks": attacks }
 	if not fade and lines == map.get_enemy_order_lines():
 		return
@@ -200,6 +204,12 @@ func _show_enemy_plans(fade := false) -> void:
 		else:
 			var o := turns.get_enemy_plan(ch)
 			ch.set_intent(o.action.display_name if o else "대기", fade)
+
+
+## 맵에 그릴 공격 명령: [공격자 칸, 대상 칸(오브젝트면 대상 캐릭터의 칸), 유형, 범위].
+static func attack_line(o: Order) -> Array:
+	var a := o.action as AttackAction
+	return [o.actor.tile, o.target_tile(), "object" if a.is_object() else "tile", a.area]
 
 
 ## 적 예정 행동 설명: `베기 → (열, 행) 피해 3`, `이동 → (열, 행)`, `대기`.
@@ -301,7 +311,7 @@ func _on_orders_changed() -> void:
 		if order.action.preview == "arrow":
 			moves.append([order.actor.tile, order.target])
 		elif order.action.preview == "attack":
-			attacks.append([order.actor.tile, order.target])
+			attacks.append(attack_line(order))
 	map.set_order_arrows(moves, turns.predict_collisions(map), attacks)
 	_show_enemy_plans()
 	map.refresh_hover()
@@ -403,9 +413,15 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 		text += " · 충돌 예상 (%d명)" % warnings[hex]
 	var threats: Array[String] = []
 	for o in turns.get_enemy_orders():
-		if o.action is AttackAction and o.target == hex:
-			threats.append("%s %s (피해 %d)" % [o.actor.display_name, o.action.display_name,
-					(o.action as AttackAction).damage])
+		if not o.action is AttackAction:
+			continue
+		var a := o.action as AttackAction
+		var center := o.target_tile()
+		if a.is_object() or a.area == 0:
+			if center == hex:
+				threats.append("%s %s (피해 %d)" % [o.actor.display_name, a.display_name, a.damage])
+		elif hex in a.area_tiles(center):
+			threats.append("%s %s (피해 %d) (범위)" % [o.actor.display_name, a.display_name, a.damage])
 	if not threats.is_empty():
 		text += " · 적 공격 예정: " + ", ".join(threats)
 	info_label.text = text
@@ -413,11 +429,23 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 
 
 ## 공격 대상 지정 중 사거리 안 아군 칸에 마우스 → 안내 문구에 경고 한 줄.
+## 범위형이면 마우스 아래 칸 중심으로 범위 미리보기(주황) + 범위 안 아군 검사.
 func _update_friendly_fire_hint(hex: Vector2i) -> void:
 	if state != State.TARGETING:
+		map.hide_area_preview()
 		return
 	var text := _hint_base
-	var ch := map.get_character_at(hex)
-	if pending_action is AttackAction and hex in target_tiles and ch and ch.team == Character.Team.PLAYER:
-		text += "\n" + FRIENDLY_FIRE_HINT
+	var atk := pending_action as AttackAction
+	var tiles: Array[Vector2i] = [hex]
+	if atk and atk.area > 0 and hex in target_tiles:
+		tiles = atk.area_tiles(hex)
+		map.show_area_preview(hex)
+	else:
+		map.hide_area_preview()
+	if atk and hex in target_tiles:
+		for t in tiles:
+			var ch := map.get_character_at(t)
+			if ch and ch.team == Character.Team.PLAYER:
+				text += "\n" + FRIENDLY_FIRE_HINT
+				break
 	hint_label.text = text

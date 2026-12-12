@@ -6,6 +6,7 @@ extends Node2D
 ##   Tiles      — 모든 타일을 메시 하나로 (generate 때 1회 생성, 그리기 호출 1회)
 ##   Highlights — 행동 대상 칸 메시 (set_highlights 때만 재생성). 맥동은 투명도 트윈
 ##   Hover      — 육각형 하나(Polygon2D)를 마우스 아래 칸으로 옮기기만 함
+##   AreaPreview — 범위형 대상 지정 중 범위 7칸 (메시 1개, 시작 시 1회 생성 → 위치만 이동)
 ##   EnemyOrders — 적 예정 행동: 보라 화살표·선 (턴 시작 시 1회 그림, 나타날 때 투명도 트윈)
 ##   OrderArrows — 접수된 이동 명령 화살표 + 공격 명령 빨간 선 + 충돌 예상 `!` 마커 (명령이 바뀔 때만 다시 그림)
 ##   Characters — 캐릭터들 (씬에 있음)
@@ -43,6 +44,11 @@ const DRAG_THRESHOLD := 8.0
 ## 적 예정 행동 (보라)
 @export var enemy_color := Color(0.72, 0.45, 1.0)
 const ENEMY_FADE_SEC := 0.2
+## 범위형 공격 미리보기 (주황) / 접수된 범위 공격 채움
+@export var area_preview_color := Color(1.0, 0.6, 0.15, 0.35)
+@export var area_fill_alpha := 0.22
+## 오브젝트 지정형 공격의 조준 링 반지름
+@export var aim_ring_radius := 30.0
 ## 충돌 예상 `!` 마커
 @export var warning_color := Color(1.0, 0.55, 0.1)
 @export var warning_radius := 10.0
@@ -68,6 +74,8 @@ var _tile_layer: MeshInstance2D
 var _highlight_layer: MeshInstance2D
 var _hover_layer: Polygon2D
 var _arrow_layer: Node2D
+var _area_layer: MeshInstance2D
+var _area_center: Variant = null
 var _pulse_tween: Tween
 
 @onready var characters_root: Node2D = $Characters
@@ -87,9 +95,12 @@ func _ready() -> void:
 	_tile_layer.name = "Tiles"
 	_highlight_layer.name = "Highlights"
 	_hover_layer.name = "Hover"
-	for layer: Node2D in [_arrow_layer, _enemy_layer, _hover_layer, _highlight_layer, _tile_layer]:
+	_area_layer = MeshInstance2D.new()
+	_area_layer.name = "AreaPreview"
+	_area_layer.visible = false
+	for layer: Node2D in [_arrow_layer, _enemy_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
-		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, EnemyOrders, OrderArrows, Characters
+		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, AreaPreview, EnemyOrders, OrderArrows, Characters
 	effects_root = Node2D.new()
 	effects_root.name = "Effects"
 	add_child(effects_root)  # Characters 위
@@ -112,6 +123,29 @@ func generate() -> void:
 	_tile_layer.mesh = builder.build()
 	_hover_layer.polygon = HexGrid.corners(hex_size)
 	_hover_layer.color = hover_color
+	var area := HexMesh.new()
+	for hex: Vector2i in [Vector2i.ZERO] + HexGrid.neighbors(Vector2i.ZERO):
+		var c := tile_to_local(hex)
+		area.add_fill(c, hex_size * 0.92, area_preview_color)
+		area.add_ring(c, hex_size * 0.92, hex_size * 0.92 - 2.0, Color(area_preview_color, 0.9))
+	_area_layer.mesh = area.build()
+
+
+## 범위 1 미리보기를 center 칸 중심으로 보여 줌 (위치만 이동).
+func show_area_preview(center: Vector2i) -> void:
+	_area_center = center
+	_area_layer.position = tile_to_local(center)
+	_area_layer.visible = true
+
+
+func hide_area_preview() -> void:
+	_area_center = null
+	_area_layer.visible = false
+
+
+## 미리보기 중심 칸 (안 보이면 null).
+func get_area_preview() -> Variant:
+	return _area_center
 
 
 func get_tile_mesh() -> ArrayMesh:
@@ -248,7 +282,8 @@ func _vacate(ch: Character) -> void:
 
 ## 이동 명령 화살표. moves: [[from: Vector2i, to: Vector2i], ...]
 ## warnings: 충돌 예상 칸 → 예상 인원 (`!` 마커). 명령이 바뀔 때만 다시 그린다.
-## attacks: [[from, to], ...] 공격 명령 (빨간 선 + 대상 칸 빨간 테두리).
+## attacks: [[from, to, "object"/"tile", 범위], ...] 공격 명령 (빨간 선 + 오브젝트는 조준 링, 칸은 테두리,
+## 범위형은 범위 칸 채움). 앞의 두 값만 있으면 칸 지정·범위 0.
 func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = []) -> void:
 	_arrows = moves.duplicate()
 	_warnings = warnings.duplicate()
@@ -265,7 +300,8 @@ func prewarm_arrows() -> void:
 	if not _arrows.is_empty():
 		return
 	_arrow_layer.modulate.a = 0.01
-	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]], { Vector2i(1, 0): 2 }, [[Vector2i(0, 0), Vector2i(2, 0)]])
+	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]], { Vector2i(1, 0): 2 },
+			[[Vector2i(0, 0), Vector2i(2, 0)], [Vector2i(0, 1), Vector2i(1, 1), "object", 0], [Vector2i(0, 2), Vector2i(2, 2), "tile", 1]])
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_arrow_layer.modulate.a = 1.0
@@ -303,14 +339,14 @@ func _draw_enemy_orders() -> void:
 	for m in _enemy_moves:
 		_draw_move_arrow(_enemy_layer, m[0], m[1], enemy_color)
 	for m in _enemy_attacks:
-		_draw_attack_line(_enemy_layer, m[0], m[1], enemy_color)
+		_draw_attack_line(_enemy_layer, m, enemy_color)
 
 
 func _draw_arrows() -> void:
 	for m in _arrows:
 		_draw_move_arrow(_arrow_layer, m[0], m[1], arrow_color)
 	for m in _attacks:
-		_draw_attack_line(_arrow_layer, m[0], m[1], attack_line_color)
+		_draw_attack_line(_arrow_layer, m, attack_line_color)
 	for hex: Vector2i in _warnings:
 		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
 
@@ -338,18 +374,66 @@ func _draw_move_arrow(layer: Node2D, from: Vector2i, to: Vector2i, color: Color)
 	layer.draw_colored_polygon(head, color)
 
 
-## 공격 선 + 대상 칸 테두리.
-func _draw_attack_line(layer: Node2D, from: Vector2i, to: Vector2i, color: Color) -> void:
+## 공격 선 + 대상 표시. m = [from, to, kind, area]:
+## 오브젝트 지정형 = 대상 캐릭터 둘레 조준 링, 타일 지정형 = 칸 테두리, 범위형 = 범위 칸 채움 + 테두리.
+func _draw_attack_line(layer: Node2D, m: Array, color: Color) -> void:
+	var from: Vector2i = m[0]
+	var to: Vector2i = m[1]
+	var kind: String = m[2] if m.size() > 2 else "tile"
+	var area: int = m[3] if m.size() > 3 else 0
 	var a := tile_to_local(from)
 	var b := tile_to_local(to)
 	var dir := (b - a).normalized()
-	var ring := PackedVector2Array()
-	for p in HexGrid.corners(hex_size * 0.86):
-		ring.append(b + p)
-	ring.append(ring[0])
-	layer.draw_polyline(ring, color, 3.0, true)
-	layer.draw_line(a + dir * 16.0, b - dir * 12.0, arrow_outline_color, 7.0)
-	layer.draw_line(a + dir * 16.0, b - dir * 12.0, color, 3.5)
+	var end_gap := 12.0
+	if kind == "object":
+		end_gap = aim_ring_radius
+		layer.draw_arc(b, aim_ring_radius, 0, TAU, 32, arrow_outline_color, 6.0, true)
+		layer.draw_arc(b, aim_ring_radius, 0, TAU, 32, color, 3.0, true)
+		var ticks := PackedVector2Array()  # 조준 눈금 4개를 한 번에
+		for k in 4:
+			var v := Vector2.RIGHT.rotated(TAU * k / 4.0)
+			ticks.append(b + v * (aim_ring_radius - 6.0))
+			ticks.append(b + v * (aim_ring_radius + 6.0))
+		layer.draw_multiline(ticks, color, 3.0)
+	else:
+		# 범위 칸: 채움은 삼각형 배열 하나, 테두리는 선분 묶음 하나 (그리기 호출 수 고정)
+		var tiles: Array[Vector2i] = [to]
+		if area >= 1:
+			tiles.append_array(HexGrid.neighbors(to))
+		var corners := HexGrid.corners(hex_size * 0.86)
+		var points := PackedVector2Array()
+		var indices := PackedInt32Array()
+		var edges := PackedVector2Array()
+		for t in tiles:
+			if not has_tile(t) or t == to:
+				continue
+			var c := tile_to_local(t)
+			var base := points.size()
+			for i in corners.size():
+				points.append(c + corners[i])
+				edges.append(c + corners[i])
+				edges.append(c + corners[(i + 1) % corners.size()])
+				if i >= 2:
+					indices.append_array([base, base + i - 1, base + i])
+		if area >= 1:
+			var cb := points.size()  # 중심 칸 채움도 같은 배열에
+			for i in corners.size():
+				points.append(b + corners[i])
+				if i >= 2:
+					indices.append_array([cb, cb + i - 1, cb + i])
+			var colors := PackedColorArray()
+			colors.resize(points.size())
+			colors.fill(Color(color, area_fill_alpha))
+			RenderingServer.canvas_item_add_triangle_array(layer.get_canvas_item(), indices, points, colors)
+		if not edges.is_empty():
+			layer.draw_multiline(edges, color, 2.0)
+		var ring := PackedVector2Array()
+		for q in corners:
+			ring.append(b + q)
+		ring.append(ring[0])
+		layer.draw_polyline(ring, color, 3.0, true)
+	layer.draw_line(a + dir * 16.0, b - dir * end_gap, arrow_outline_color, 7.0)
+	layer.draw_line(a + dir * 16.0, b - dir * end_gap, color, 3.5)
 
 
 ## 충돌 예상 `!` 마커: 주황 원 + 느낌표 (글꼴 없이 도형으로).
