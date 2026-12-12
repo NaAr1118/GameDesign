@@ -234,9 +234,11 @@ func test_execute_object_follow_and_cancel_text() -> String:
 	var u := _setup(main, [["돌격수", P, O], ["유적 파수기", X, O + E, ["boots", "sword"]], ["사수", P, O + W * 4]])
 	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("slash"), O + E, u["유적 파수기"]))
 	main.turns.set_order(Order.new(u["유적 파수기"], u["유적 파수기"].get_action("move"), O + NE))
-	await _execute(main)
+	await _execute(main)  # 페이즈 1: 베기 준비, 유적 파수기 이동 (따라감)
+	main.turns.clear_enemy_plans()
+	await _execute(main)  # 페이즈 2: 베기 효과 (피해 4)
 	var err := ""
-	if u["유적 파수기"].hp != 2:
+	if u["유적 파수기"].hp != 1:
 		err = "따라가서 명중하지 않음: 유적 파수기 HP %d" % u["유적 파수기"].hp
 	while main.turn_banner.is_playing:
 		await get_tree().process_frame
@@ -258,20 +260,20 @@ func test_execute_object_follow_and_cancel_text() -> String:
 func test_enemy_ai_object_target_and_area_avoids_allies() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E]])
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	var o: Order = main.turns.get_enemy_plan(u["검적"])
 	var err := ""
 	if o == null or o.target_character != u["사수"]:
 		err = "오브젝트 기술 대상 캐릭터 없음: %s" % main.plan_text(o)
 	# 소이탄 투척기 적: 아군이 거리 2 에 있지만 그 아군 옆에 다른 적 → 범위에 적 포함 → 소이탄 안 씀 (다가감)
 	u = _setup(main, [["법적", X, O, ["boots", "staff"]], ["사수", P, O + E * 2], ["옆적", X, O + E * 3, []]])
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	o = main.turns.get_enemy_plan(u["법적"])
 	if err == "" and (o == null or o.action.id != "move"):
 		err = "범위에 적이 있는데 소이탄: %s" % main.plan_text(o)
 	# 옆에 적이 없으면 소이탄
 	u = _setup(main, [["법적", X, O, ["boots", "staff"]], ["사수", P, O + E * 2]])
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	o = main.turns.get_enemy_plan(u["법적"])
 	if err == "" and (o == null or o.action.id != "fireball" or o.target != O + E * 2):
 		err = "소이탄 계획: %s" % main.plan_text(o)
@@ -311,7 +313,7 @@ func test_ui_aim_ring_area_preview_and_hover() -> String:
 	main.turns._enemy_plans[enemy] = Order.new(enemy, enemy.get_action("fireball"), O + W)
 	main._on_orders_changed()
 	main._on_hovered_tile_changed(O, true)
-	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 유적 파수기 소이탄 (피해 2) (범위)"):
+	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 유적 파수기 소이탄 (피해 4) (범위)"):
 		err = "범위 호버: %s" % main.info_label.text
 	main.queue_free()
 	return err

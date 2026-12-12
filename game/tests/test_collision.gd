@@ -459,8 +459,8 @@ func test_execute_pushes_and_turn_advances_after_effects() -> String:
 			err = "결과 위치: 돌격수 %s 유적 파수기 %s" % [warrior.tile, goblin.tile]
 		elif goblin.position != main.map.tile_to_local(goblin.tile):
 			err = "유적 파수기 화면 위치가 칸과 다름"
-		elif main.turns.turn != 2:
-			err = "턴이 넘어가지 않음"
+		elif main.turns.turn != 1 or main.turns.phase != 2:
+			err = "페이즈가 넘어가지 않음"
 	main.queue_free()
 	return err
 

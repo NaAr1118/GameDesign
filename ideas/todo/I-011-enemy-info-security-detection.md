@@ -3,7 +3,7 @@
 - 상태: 📝 todo
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [적 행동](../../design/systems/enemy_ai.md), [장비 / 공격](../../design/systems/combat.md), [캐릭터](../../design/systems/character.md), [선택 / 정보 패널](../../design/systems/selection.md)
-- 관련 아이디어: [I-010](I-010-steps-and-charge-actions.md) (**선행** — 페이즈·충전·남은 페이즈를 씀), I-012 역할군 (예정 — 관측수의 역할군을 거기서 확정)
+- 관련 아이디어: [I-010](../done/I-010-steps-and-charge-actions.md) (**선행** — 페이즈·충전·남은 페이즈를 씀), I-012 역할군 (예정 — 관측수의 역할군을 거기서 확정)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도

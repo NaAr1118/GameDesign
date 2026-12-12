@@ -128,9 +128,14 @@ func _flash(at: Vector2) -> void:
 
 
 func _cancel_text(ch: Character) -> void:
+	cancel_text(_map, ch)
+
+
+## 회색 `취소` 글자를 캐릭터 위에 띄움 (사거리 이탈, 충전 취소 I-010).
+static func cancel_text(map: HexMap, ch: Character) -> void:
 	if not is_instance_valid(ch) or not ch.is_inside_tree():
 		return
-	AttackPlayer.float_text(_map, AttackPlayer.CANCEL_TEXT, AttackPlayer.MISS_FONT_SIZE,
+	AttackPlayer.float_text(map, AttackPlayer.CANCEL_TEXT, AttackPlayer.MISS_FONT_SIZE,
 			AttackPlayer.MISS_COLOR, ch.position + Vector2(0, -34))
 
 

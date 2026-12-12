@@ -144,7 +144,7 @@ func test_last_enemy_removed_victory_and_input_blocked() -> String:
 		err = "결과 %s" % TurnManager.Outcome.keys()[turns.outcome]
 	elif turns.turn != 1 or turn_signals[0] != 0:
 		err = "게임 종료 후 턴이 넘어감"
-	elif main.turn_label.text != "Turn 1":
+	elif main.turn_label.text != "턴 1 · 페이즈 1/9":
 		err = "턴 표시 변경: %s" % main.turn_label.text
 	if err == "":
 		await get_tree().create_timer(TurnBanner.MOVE_IN_SEC + 0.1).timeout
@@ -216,7 +216,7 @@ func test_no_decision_turn_continues() -> String:
 	var err := ""
 	if main.turns.outcome != TurnManager.Outcome.NONE or main.state != main.State.IDLE:
 		err = "승부 없는 턴이 종료됨"
-	elif main.turns.turn != 2 or not main.map.is_input_enabled():
-		err = "다음 턴 진행 안 됨"
+	elif main.turns.phase != 2 or not main.map.is_input_enabled():
+		err = "다음 페이즈 진행 안 됨"
 	main.queue_free()
 	return err

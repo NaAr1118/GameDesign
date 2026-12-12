@@ -40,8 +40,8 @@ func test_no_old_names_in_equipment_or_actions() -> String:
 
 
 func test_enemy_parts_same_effects_as_ally_gear() -> String:
-	var pairs := { "walker_legs": "boots", "legs": "boots", "cutter_arm": "sword", "claw": "sword",
-			"rock_shell": "iron" }
+	# 집게(집게질)는 I-010 에서 따로 조정 (3페이즈, 피해 7) → 아래에서 따로 확인
+	var pairs := { "walker_legs": "boots", "legs": "boots", "cutter_arm": "sword", "rock_shell": "iron" }
 	for id: String in pairs:
 		var e := Equipment.make(id)
 		var base := Equipment.make(pairs[id])
@@ -58,4 +58,6 @@ func test_enemy_parts_same_effects_as_ally_gear() -> String:
 	var arm := Equipment.make("cutter_arm").action as AttackAction
 	if claw.display_name != "집게질" or arm.display_name != "베기":
 		return "적 행동 이름 %s / %s" % [claw.display_name, arm.display_name]
+	if [claw.min_range, claw.max_range, claw.damage, claw.charge_steps] != [1, 1, 7, 3] or arm.charge_steps != 2:
+		return "집게질/절단 팔 수치: 집게질 %d~%d 피해 %d 충전 %d" % [claw.min_range, claw.max_range, claw.damage, claw.charge_steps]
 	return ""

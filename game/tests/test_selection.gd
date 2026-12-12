@@ -465,7 +465,7 @@ func test_panels_split_status_and_controls() -> String:
 		var archer := _unit(main, "사수")
 		archer.set_total_hp(0)
 		main.select_character(archer)
-		if not status.get_state_text().contains("무력화 (3턴 뒤 제거)"):
+		if not status.get_state_text().contains("무력화 (9페이즈 뒤 제거)"):
 			err = "왼쪽 무력화 상태: '%s'" % status.get_state_text()
 		elif not control.get_note_text().contains("무력화됨") or control.get_action_button("move") != null:
 			err = "오른쪽 무력화 안내/버튼"

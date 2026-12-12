@@ -36,8 +36,8 @@ const DEFAULT_EQUIPMENT := ["boots"]
 const MAX_SLOTS := 4
 ## 받는 피해의 최솟값 (가죽 비행복 등으로 줄어도)
 const MIN_DAMAGE := 1
-## 무력화(모든 장비 파괴) 후 이 턴 수 안에 수리받지 못하면 제거 (I-007)
-const INCAP_TURNS := 3
+## 무력화(모든 장비 파괴) 후 이 페이즈 수 안에 수리받지 못하면 제거 (I-007, I-010 임시값: 무력화된 순간부터 9페이즈)
+const INCAP_PHASES := 9
 ## 무력화 표시: 원 색을 회색 쪽으로 섞는 비율·투명도, 머리 위 표지 배경
 const INCAP_GRAY := Color(0.42, 0.42, 0.45)
 const INCAP_ALPHA := 0.7
@@ -54,6 +54,9 @@ const HP_BAR_BG := Color(0.08, 0.08, 0.08, 0.85)
 const INTENT_BG := Color(0.42, 0.22, 0.68, 0.95)
 const INTENT_FONT_SIZE := 12
 const INTENT_FADE_SEC := 0.2
+## 충전 표지 `충전 1/2` (머리 위, 예정 행동 표지보다 위) — I-010
+const CHARGE_BG := Color(0.55, 0.38, 0.08, 0.95)
+const CHARGE_COLOR := Color(1.0, 0.92, 0.7)
 
 @export var display_name: String = "캐릭터"
 @export var team: Team = Team.PLAYER
@@ -74,7 +77,7 @@ var hp: int:
 		for e in equipment:
 			t += maxi(0, e.durability)
 		return t
-## 무력화 남은 턴 (무력화가 아니면 0). 턴 종료마다 1 감소, 0 이 되면 제거 (TurnManager)
+## 무력화 남은 페이즈 (무력화가 아니면 0). 페이즈 종료마다 1 감소, 0 이 되면 제거 (TurnManager)
 var incap_left := 0
 ## 장비 슬롯 (최대 MAX_SLOTS, 슬롯 순). 빈 슬롯은 목록에 없음
 var equipment: Array[Equipment] = []
@@ -96,6 +99,7 @@ var _ring_tween: Tween
 var _label: Label
 var _intent: Label
 var _status: Label
+var _charge: Label
 
 
 static func create(p_name: String, p_team: Team) -> Character:
@@ -143,7 +147,7 @@ func refresh_state() -> void:
 	collision_power = base_collision_power + bonus
 	if is_incapacitated():
 		if incap_left <= 0:
-			incap_left = INCAP_TURNS
+			incap_left = INCAP_PHASES
 	else:
 		incap_left = 0
 	_update_status()
@@ -268,6 +272,37 @@ func set_intent(text: String, fade := false) -> void:
 
 func get_intent() -> String:
 	return _intent.text if _intent and _intent.visible else ""
+
+
+## 머리 위 충전 표지 `충전 1/2` (I-010). 빈 문자열이면 숨김. 예정 행동 표지가 보이면 그 위에 놓는다.
+func set_charge(text: String) -> void:
+	if _charge == null:
+		if text == "":
+			return
+		_charge = Label.new()
+		_charge.name = "Charge"
+		_charge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_charge.add_theme_font_size_override("font_size", INTENT_FONT_SIZE)
+		_charge.add_theme_color_override("font_color", CHARGE_COLOR)
+		var style := StyleBoxFlat.new()
+		style.bg_color = CHARGE_BG
+		style.set_corner_radius_all(4)
+		style.content_margin_left = 4
+		style.content_margin_right = 4
+		_charge.add_theme_stylebox_override("normal", style)
+		_charge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_charge)
+	_charge.text = text
+	_charge.visible = text != ""
+	_charge.reset_size()
+	var top := -radius - 2.0
+	if _intent and _intent.visible:
+		top = _intent.position.y - 2.0
+	_charge.position = Vector2(-_charge.size.x / 2.0, top - _charge.size.y)
+
+
+func get_charge() -> String:
+	return _charge.text if _charge and _charge.visible else ""
 
 
 ## 무력화 표지 `무력화 N` (머리 위 회색 상자). 적 예정 행동 표지와는 동시에 보이지 않음 (무력화 적은 계획 없음).

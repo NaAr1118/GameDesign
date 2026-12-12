@@ -1,10 +1,10 @@
 # I-010 턴 · 페이즈 구조 (한 턴 9페이즈) · 충전 행동
 
-- 상태: 📝 todo
+- 상태: ✅ done
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [턴 / 명령 접수](../../design/systems/turn.md), [장비 / 공격](../../design/systems/combat.md), [적 행동](../../design/systems/enemy_ai.md), [선택 / 정보 패널](../../design/systems/selection.md)
 - 관련 아이디어: [I-006](../done/I-006-targeting-types.md) (사거리 재계산), [I-007](../done/I-007-equipment-durability.md) (무력화 기한), [I-008](../done/I-008-mechanic-repair.md) (수리), [I-009](../done/I-009-steampunk-concept.md) (명칭) — 모두 구현 완료
-- 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
+- 구현: R-023, 빌드 #72, 2026-12-12
 
 ## 의도
 
@@ -168,18 +168,18 @@
 
 ## 완료 기준
 
-- [ ] 화면 위에 `턴 N · 페이즈 s/9 · 명령 단계/수행 단계`. 페이즈 9 수행 뒤 턴 N+1 · 페이즈 1 과 턴 배너가 나온다 (테스트)
-- [ ] 태엽 다이얼이 페이즈마다 한 칸 풀리고, 턴이 바뀔 때 감기 연출로 9칸이 다시 켜진다 (clip 확인)
-- [ ] 페이즈마다 적 명령 결정·공개, 아군 명령 접수, 실행이 반복된다 (테스트)
-- [ ] 베기(2페이즈): 명령한 페이즈는 준비, 다음 페이즈 수행에서 피해 4. 사격(2페이즈)은 피해 3 (테스트)
-- [ ] 이동·방패 밀치기·수리는 1페이즈로 그 페이즈에 바로 수행된다 (테스트)
-- [ ] 소이탄(3페이즈): 세 번째 페이즈에서 범위 피해 4 (테스트)
-- [ ] 충전 중 캐릭터는 행동 버튼이 비활성이고 `충전 n/N` 표지가 나온다 (테스트·화면)
-- [ ] 남은 페이즈보다 긴 행동은 고를 수 없다 (페이즈 8 에서 소이탄 불가). 적 AI 도 고르지 않는다 (테스트)
-- [ ] 바위 갑각수가 집게질(3페이즈, 피해 7)을 예고하고, 대상이 준비 페이즈 사이에 사거리 밖으로 나가면 취소된다 (테스트)
-- [ ] 충전 중 장비 파괴·무력화·제거 시 행동이 취소된다 (테스트)
-- [ ] 무력화 기한이 페이즈 단위로 줄고 9페이즈 뒤 제거된다 (테스트)
-- [ ] verify_web 시나리오로 한 턴(9페이즈) 진행 확인, 콘솔 에러 없음
+- [x] 화면 위에 `턴 N · 페이즈 s/9 · 명령 단계/수행 단계`. 페이즈 9 수행 뒤 턴 N+1 · 페이즈 1 과 턴 배너가 나온다 (테스트) → test_phases::test_nine_phases_then_next_turn_banner_and_dial, test_turn
+- [x] 태엽 다이얼이 페이즈마다 한 칸 풀리고, 턴이 바뀔 때 감기 연출로 9칸이 다시 켜진다 (clip 확인) → verify_web clip `unwind`(페이즈 1→2)·`wind`(턴 2 배너 + 감기), test_phases 다이얼 lit 검사
+- [x] 페이즈마다 적 명령 결정·공개, 아군 명령 접수, 실행이 반복된다 (테스트) → test_turn, test_enemy_ai, test_phases (`plan_enemy_phase` 매 페이즈)
+- [x] 베기(2페이즈): 명령한 페이즈는 준비, 다음 페이즈 수행에서 피해 4. 사격(2페이즈)은 피해 3 (테스트) → test_phases::test_slash_charges_two_phases_and_locks_actor, test_shoot_two_phases_damage_three_and_fireball_three_phases
+- [x] 이동·방패 밀치기·수리는 1페이즈로 그 페이즈에 바로 수행된다 (테스트) → test_turn(이동), test_combat(방패 밀치기), test_repair(수리) — 한 번 실행에 효과
+- [x] 소이탄(3페이즈): 세 번째 페이즈에서 범위 피해 4 (테스트) → test_phases::test_shoot_two_phases_damage_three_and_fireball_three_phases (HP [[9,9],[6,9],[6,5]])
+- [x] 충전 중 캐릭터는 행동 버튼이 비활성이고 `충전 n/N` 표지가 나온다 (테스트·화면) → test_phases 잠금 안내·`충전 1/2`→`2/2`, verify_web phase8 화면(유적 파수기 `충전 2/2`)
+- [x] 남은 페이즈보다 긴 행동은 고를 수 없다 (페이즈 8 에서 소이탄 불가). 적 AI 도 고르지 않는다 (테스트) → test_phases::test_remaining_phases_limit_buttons_and_enemy_ai
+- [x] 바위 갑각수가 집게질(3페이즈, 피해 7)을 예고하고, 대상이 준비 페이즈 사이에 사거리 밖으로 나가면 취소된다 (테스트) → test_phases::test_crab_pinch_telegraphed_and_dodged_or_hits
+- [x] 충전 중 장비 파괴·무력화·제거 시 행동이 취소된다 (테스트) → test_phases::test_charge_cancelled_by_broken_gear_incapacitation_or_removal
+- [x] 무력화 기한이 페이즈 단위로 줄고 9페이즈 뒤 제거된다 (테스트) → test_durability::test_incapacitated_removed_after_nine_phases
+- [x] verify_web 시나리오로 한 턴(9페이즈) 진행 확인, 콘솔 에러 없음 → verify_web 9페이즈 → 턴 2 · 페이즈 1 expect, no console errors
 
 ## 열린 질문
 
@@ -192,7 +192,14 @@
 
 ## 구현 결과
 
-(구현 세션이 done 으로 옮길 때 채움)
+- 기획서: [turn.md](../../design/systems/turn.md) (주 문서), combat.md · enemy_ai.md · selection.md · character.md · game_end.md · GDD.md 해당 줄.
+- 상수 이름은 `STEPS_PER_TURN` 대신 `TurnManager.PHASES_PER_TURN` (용어 '페이즈'에 맞춤). `execute_turn` → `execute_phase`, `_start_enemy_turn` → `_start_enemy_phase`.
+- 충전 상태는 `Order.charge_total / charge_step` 으로 들고, 효과 페이즈가 아닌 명령은 사거리 재계산(AttackTracker)만 받고 다음 페이즈로 이월된다 (출발 칸을 현재 칸으로 갱신).
+- 충전 취소 검사: 페이즈 종료 시(이번 페이즈에 파괴·무력화) + 수행 단계 시작 시(페이즈 사이에 바뀐 경우 대비). 충전 2/N 이상인 명령은 다시 명령·취소 불가.
+- 표지: 머리 위 갈색 상자 `충전 k/N` (적은 보라 예고 표지 위에 겹침). 패널·호버의 충전 명령 글자에 `(N페이즈 중 k)`.
+- 태엽 다이얼: 화면 위 표시 오른쪽 톱니 원판 + 눈금 9칸. 눈금 수가 바뀔 때만 다시 그리고 회전은 트윈 (그리기 호출 +6, perf 기준값 갱신, perf_web.js 에 '페이즈 진행'·'턴 변경(배너+태엽 감기)' 등 구간 추가).
+- 게임 종료 후 화면 위 표시는 `턴 N · 페이즈 s/9`.
+- verify_web expect 에 `phase` 키 추가.
 
 ## 변경 이력
 
@@ -202,3 +209,4 @@
 | 2026-12-12 | 아이디어 | I-006~I-009 구현 완료 반영: 명칭·사거리 재계산·무력화 규칙을 현재 기획서 기준으로 정리. 9칸 단위 용어를 '단계' → '절차'로 변경 (기획서의 실행 단계와 구분) |
 | 2026-12-12 | 아이디어 | 용어 확정: 턴 / 페이즈 / 명령 단계 · 수행 단계 / 처리 순서. 기본 의도(기승전결, 결정 피로 감소, 연계, 턴 = 자원·효과 기간 단위) 추가, 태엽 연출(감기·다이얼) 추가 |
 | 2026-12-12 | 아이디어 | 행동 자원 두지 않기로 결정. 기술 구성 원칙(1페이즈 = 이동·보조, 공격 2페이즈 이상, 길수록 효율↑) 추가, 수치 변경: 베기 2/4, 집게질 3/7 |
+| 2026-12-12 | 구현 | R-023 구현 완료 (빌드 #72), done 으로 이동 |

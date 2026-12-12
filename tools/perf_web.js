@@ -63,16 +63,21 @@ const PHASES = [
   ['두 번째 선택(같은 캐릭터)', async p => { await click(p, { unit: '돌격수' }); await p.waitForTimeout(1500); }],
   ['선택 해제(ESC)', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(1500); }],
   ['다른 캐릭터 선택(사수)', async p => { await click(p, { unit: '사수' }); await p.waitForTimeout(1500); }],
-  ['명령 실행 + 턴 배너', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await click(p, { button: '명령 실행' }); await p.waitForTimeout(2000); }],
+  ['명령 실행 + 페이즈 진행(다이얼)', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await click(p, { button: '명령 실행' }); await p.waitForTimeout(2000); }],
   // I-001: 척탄수 → 사수 칸 이동 명령 (`!` 마커) 후 실행 → 겹침·번쩍임·'충돌!'·밀림 연출
   ['충돌 명령(! 마커)', async p => { await click(p, { unit: '척탄수' }); await p.waitForTimeout(700); await click(p, { button: '이동' });
     await p.waitForTimeout(700); await click(p, { unit: '사수' }); await p.waitForTimeout(1000); }],
-  ['충돌 실행(연출+배너)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(3000); }],
+  ['충돌 실행(연출+다이얼)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(3000); }],
   // I-004: 소이탄 대상 지정(빨간 하이라이트) → 명령(빨간 선) → 실행(피해 숫자·HP 바)
   ['공격 대상 지정(빨간 하이라이트)', async p => { await click(p, { unit: '척탄수' }); await p.waitForTimeout(700);
     await click(p, { button: '소이탄' }); await p.waitForTimeout(1500); }],
   ['공격 명령(빨간 선)', async p => { await click(p, { tile: await pickFireballTarget(p) }); await p.waitForTimeout(1000); }],
-  ['공격 실행(피해 숫자+배너)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); }],
+  ['공격 실행(충전 1/3)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); }],
+  // I-010: 소이탄은 3페이즈 충전 → 2번 더 실행하면 피해 숫자. 이어서 페이즈 9 → 다음 턴 (배너 + 태엽 감기)
+  ['충전 진행 → 피해 숫자', async p => { for (let i = 0; i < 2; i++) { await click(p, { button: '명령 실행' }); await p.waitForTimeout(1800); } }],
+  ['페이즈 진행(다이얼 ×2)', async p => { for (let i = 0; i < 2; i++) { await click(p, { button: '명령 실행' }); await p.waitForTimeout(1500); } }],
+  ['턴 변경(배너+태엽 감기)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(1500);
+    await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); }],
 ];
 
 (async () => {

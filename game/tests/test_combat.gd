@@ -46,6 +46,15 @@ func _execute(main: Node2D) -> void:
 		await get_tree().process_frame
 
 
+## n 페이즈 진행 (충전 행동이 효과를 낼 때까지, I-010). 페이즈마다 적 계획을 지워 적은 그 자리에 둔다.
+func _execute_phases(main: Node2D, n: int) -> void:
+	for k in n:
+		if main.turns.is_game_over():
+			return
+		main.turns.clear_enemy_plans()
+		await _execute(main)
+
+
 func _tiles() -> Dictionary:
 	var t := {}
 	for r in TILES_H:
@@ -338,15 +347,15 @@ func test_attack_after_move_hits_tile_occupant() -> String:
 	turns.set_order(Order.new(u["척탄수"], u["척탄수"].get_action("fireball"), x))
 	turns.set_order(Order.new(u["사수"], u["사수"].get_action("move"), x))
 	turns.set_order(Order.new(u["척탄수2"], u["척탄수2"].get_action("fireball"), far + E * 2))
-	await _execute(main)
+	await _execute_phases(main, 3)  # 소이탄 3페이즈
 	var err := ""
 	var hits: Array = turns.last_attack.attack.hits
-	if u["사수"].hp != 7 - 1:
+	if u["사수"].hp != 7 - 3:
 		err = "이동해 온 아군 사수가 맞지 않음: HP %d" % u["사수"].hp
 	elif not hits.any(func(h: Dictionary) -> bool: return h.target == null):
 		err = "빈 칸 공격이 빗나감이 아님"
-	elif turns.turn != 2:
-		err = "턴이 넘어가지 않음"
+	elif turns.turn != 1 or turns.phase != 4:
+		err = "페이즈가 넘어가지 않음: 턴 %d 페이즈 %d" % [turns.turn, turns.phase]
 	main.queue_free()
 	return err
 
@@ -358,11 +367,11 @@ func test_all_broken_incapacitated_and_victory() -> String:
 	u["유적 파수기"].set_total_hp(3)
 	var turns: TurnManager = main.turns
 	turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("slash"), O + E, u["유적 파수기"]))
-	await _execute(main)
+	await _execute_phases(main, 2)  # 베기 2페이즈
 	var err := ""
 	if not main.map.get_characters().has(u["유적 파수기"]):
 		err = "무력화된 유적 파수기이 제거됨 (필드에 남아야 함)"
-	elif not u["유적 파수기"].is_incapacitated() or u["유적 파수기"].get_status_text() != "무력화 3":
+	elif not u["유적 파수기"].is_incapacitated() or u["유적 파수기"].get_status_text() != "무력화 9":
 		err = "무력화 표시: %s" % u["유적 파수기"].get_status_text()
 	elif turns.outcome != TurnManager.Outcome.VICTORY:
 		err = "무력화가 승패 판정에 반영되지 않음: %s" % TurnManager.Outcome.keys()[turns.outcome]
@@ -397,11 +406,11 @@ func test_pushed_attacker_still_hits_target_tile() -> String:
 	var turns: TurnManager = main.turns
 	turns.set_order(Order.new(u["척탄수"], u["척탄수"].get_action("fireball"), t))
 	turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("move"), O))
-	await _execute(main)
+	await _execute_phases(main, 3)  # 소이탄 3페이즈
 	var err := ""
 	if u["척탄수"].tile == O:
 		err = "척탄수가 밀리지 않음 (시나리오 오류)"
-	elif u["유적 파수기"].hp != 3:
+	elif u["유적 파수기"].hp != 1:
 		err = "밀린 공격자의 공격이 지정 칸에 맞지 않음: 유적 파수기 HP %d" % u["유적 파수기"].hp
 	main.queue_free()
 	return err

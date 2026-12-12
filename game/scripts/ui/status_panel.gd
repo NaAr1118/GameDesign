@@ -13,7 +13,7 @@ const EMPTY_COLOR := Color(0.55, 0.55, 0.6)
 const PASSIVE_COLOR := Color(0.75, 0.9, 1.0)
 const ACTION_COLOR := Color(0.92, 0.92, 0.92)
 const INCAP_COLOR := Color(1.0, 0.6, 0.45)
-const INCAP_TEXT := "상태: 무력화 (%d턴 뒤 제거)"
+const INCAP_TEXT := "상태: 무력화 (%d페이즈 뒤 제거)"
 
 var character: Character
 

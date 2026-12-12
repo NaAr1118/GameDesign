@@ -1,6 +1,7 @@
 class_name EnemyAI
 extends RefCounted
-## 적 행동 결정 (예고형) — 턴 시작 시 적마다 명령 1개 또는 대기. 결정적 (난수 없음).
+## 적 행동 결정 (예고형) — 페이즈 시작 시, 충전 중이 아닌 적마다 명령 1개 또는 대기. 결정적 (난수 없음).
+## 남은 페이즈에 들어가지 않는 충전 기술은 후보에서 뺀다 (I-010).
 ## ① 공격: 공격 기술 사거리 안에 아군이 있으면 — 대상 아군: 가까운 → HP 낮은 → (행, 열),
 ##    기술: 그 아군에게 닿는 것 중 피해 큰 → 슬롯 순. 오브젝트 지정형은 그 아군 캐릭터, 타일 지정형은 그 아군의 칸.
 ##    범위형은 범위에 자신·다른 적이 들어가는 중심이면 쓰지 않음
@@ -11,8 +12,9 @@ extends RefCounted
 ## 결정 순서: 적이 선 칸 (행, 열) 순. 기획: design/systems/enemy_ai.md
 
 
-## 반환: 적 → Order (대기면 null). 무력화되지 않은 모든 적이 키로 들어감.
-static func decide(map: HexMap) -> Dictionary:
+## remaining: 남은 페이즈 수 (이번 페이즈 포함), busy: 충전 중이라 새로 정하지 않는 적 (키).
+## 반환: 적 → Order (대기면 null). 무력화되지 않고 busy 가 아닌 모든 적이 키로 들어감.
+static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, busy: Dictionary = {}) -> Dictionary:
 	var players: Array[Character] = []
 	var enemies: Array[Character] = []
 	var all_enemies: Array[Character] = []
@@ -22,7 +24,7 @@ static func decide(map: HexMap) -> Dictionary:
 				players.append(ch)
 		else:
 			all_enemies.append(ch)
-			if not ch.is_incapacitated():
+			if not ch.is_incapacitated() and not busy.has(ch):
 				enemies.append(ch)
 	enemies.sort_custom(func(a: Character, b: Character) -> bool:
 		return CollisionResolver._hex_before(a.tile, b.tile))
@@ -32,7 +34,7 @@ static func decide(map: HexMap) -> Dictionary:
 	var taken := {}
 	var plans := {}
 	for e in enemies:
-		var order := _attack_order(e, players, enemy_tiles)
+		var order := _attack_order(e, players, enemy_tiles, remaining)
 		if order == null:
 			order = _move_order(map, e, players, enemy_tiles, taken)
 			if order:
@@ -41,7 +43,8 @@ static func decide(map: HexMap) -> Dictionary:
 	return plans
 
 
-static func _attack_order(e: Character, players: Array[Character], enemy_tiles: Dictionary) -> Order:
+static func _attack_order(e: Character, players: Array[Character], enemy_tiles: Dictionary,
+		remaining: int = TurnManager.PHASES_PER_TURN) -> Order:
 	var sorted := players.duplicate()
 	sorted.sort_custom(func(a: Character, b: Character) -> bool:
 		var da := HexGrid.distance(e.tile, a.tile)
@@ -56,6 +59,8 @@ static func _attack_order(e: Character, players: Array[Character], enemy_tiles: 
 		for a in e.usable_actions():  # 슬롯 순 → 같은 피해면 앞 슬롯 유지
 			if a is AttackAction:
 				var atk := a as AttackAction
+				if atk.charge_steps > remaining:
+					continue  # 턴 안에 끝나지 않음
 				if not atk.in_range(e.tile, p.tile) or (best != null and atk.damage <= best.damage):
 					continue
 				if atk.area > 0 and atk.area_tiles(p.tile).any(func(t: Vector2i) -> bool: return enemy_tiles.has(t)):

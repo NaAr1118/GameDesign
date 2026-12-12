@@ -31,7 +31,7 @@ func _setup(main: Node2D, units: Array) -> Dictionary:
 			ch.set_equipment(u[3])
 		map.place_character(ch, u[2])
 		by_name[u[0]] = ch
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	return by_name
 
 
@@ -73,7 +73,7 @@ func test_attack_nearest_then_lowest_hp_strongest_skill() -> String:
 	# 적(톱날검 3·소이탄 투척기 2) 옆에 돌격수(HP 10)와 사수(HP 3): 같은 거리 → HP 낮은 사수, 둘 다 닿음 → 피해 큰 베기
 	var u := _setup(main, [["적", X, O, ["boots", "staff", "sword"]], ["돌격수", P, O + E], ["사수", P, O + W]])
 	u["사수"].set_total_hp(3)
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	var o := _plan(main, u["적"])
 	var err := ""
 	if o == null or o.action.id != "slash" or o.target != O + W:
@@ -81,7 +81,7 @@ func test_attack_nearest_then_lowest_hp_strongest_skill() -> String:
 	# 거리 2 에만 아군 → 검은 안 닿음 → 소이탄
 	main.map.place_character(u["돌격수"], O + E * 2)
 	main.map.place_character(u["사수"], O + W * 4)
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	o = _plan(main, u["적"])
 	if err == "" and (o == null or o.action.id != "fireball" or o.target != O + E * 2):
 		err = "거리 2 공격: %s" % main.plan_text(o)
@@ -166,7 +166,7 @@ func test_warning_includes_enemy_move_and_hover_panel() -> String:
 	# 적 공격 대상 칸 호버
 	u = _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E]])
 	main._on_hovered_tile_changed(O + E, true)
-	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 검적 베기 (피해 3)"):
+	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 검적 베기 (피해 4)"):
 		err = "공격 칸 호버: %s" % main.info_label.text
 	if err == "" and main.map.get_enemy_order_lines().attacks != [[O, O + E, "object", 0]]:
 		err = "보라 공격 선: %s" % main.map.get_enemy_order_lines()
@@ -207,13 +207,16 @@ func test_enemy_attack_hits_or_misses_after_dodge() -> String:
 			err = "피한 사수가 맞음: HP %d" % u["사수"].hp
 		elif main.turns.last_result.cancelled.size() != 1:
 			err = "사거리 이탈 취소 없음: %s" % main.turns.last_result.cancelled
-	# 피하지 않으면 맞음 (가죽 비행복 -1 → 2)
+	# 피하지 않으면 맞음: 베기 2페이즈 — 두 번째 페이즈에 피해 4 (가죽 비행복 -1 → 3)
 	if err == "":
 		while main.turn_banner.is_playing:
 			await get_tree().process_frame
 		u = _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E]])
 		await _execute(main)
-		if u["사수"].hp != 7 - 2:
+		if err == "" and u["사수"].hp != 7:
+			err = "준비 페이즈에 맞음: HP %d" % u["사수"].hp
+		await _execute(main)
+		if err == "" and u["사수"].hp != 7 - 3:
 			err = "예고된 공격이 맞지 않음: HP %d" % u["사수"].hp
 	main.queue_free()
 	return err

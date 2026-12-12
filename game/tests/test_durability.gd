@@ -38,6 +38,15 @@ func _execute(main: Node2D) -> void:
 		await get_tree().process_frame
 
 
+## n 페이즈 진행 (I-010). 페이즈마다 적 계획을 지워 적은 그 자리에 둔다.
+func _execute_phases(main: Node2D, n: int) -> void:
+	for k in n:
+		if main.turns.is_game_over():
+			return
+		main.turns.clear_enemy_plans()
+		await _execute(main)
+
+
 func _g(durs: Array, reds: Array = []) -> Array:
 	var list: Array = []
 	for i in durs.size():
@@ -171,7 +180,7 @@ func test_broken_equipment_disables_action_and_passive() -> String:
 	u = _setup(main, [["유적 파수기", X, O, ["boots", "sword"]], ["사수", P, O + E], ["돌격수", P, O + W * 4]])
 	u["유적 파수기"].equipment[1].durability = 0
 	u["유적 파수기"].refresh_state()
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	var plan: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	if err == "" and plan != null and plan.action.id == "slash":
 		err = "검이 파괴됐는데 베기 계획"
@@ -209,7 +218,7 @@ func test_incapacitated_state_display_and_no_command() -> String:
 	var archer: Character = u["사수"]
 	archer.set_total_hp(0)
 	var err := ""
-	if not archer.is_incapacitated() or archer.get_status_text() != "무력화 3" or archer.incap_left != 3:
+	if not archer.is_incapacitated() or archer.get_status_text() != "무력화 9" or archer.incap_left != 9:
 		err = "무력화 표지: '%s'" % archer.get_status_text()
 	main.select_character(archer)
 	var buttons: Array = main.panel.get_node("%ActionButtons").get_children().filter(
@@ -217,7 +226,7 @@ func test_incapacitated_state_display_and_no_command() -> String:
 	if err == "" and not buttons.is_empty():
 		err = "무력화인데 행동 버튼 있음"
 	elif err == "" and not main.panel.get_node("%ActionButtons").get_children().any(
-			func(n: Node) -> bool: return n is Label and n.text == "무력화됨 — 3턴 안에 수리하지 않으면 제거"):
+			func(n: Node) -> bool: return n is Label and n.text == "무력화됨 — 9페이즈 안에 수리하지 않으면 제거"):
 		err = "무력화 안내 없음"
 	# 오브젝트 지정 대상에서 제외 (I-006)
 	main.select_character(u["돌격수"])
@@ -263,17 +272,18 @@ func test_incapacitated_is_obstacle_and_takes_no_damage() -> String:
 	return err
 
 
-func test_incapacitated_removed_after_three_turns() -> String:
+func test_incapacitated_removed_after_nine_phases() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["돌격수", P, _far(0, 8)], ["사수", P, _far(1, 8)], ["유적 파수기", X, _far(11, 0), ["boots", "sword"]]])
 	var archer: Character = u["사수"]
 	archer.set_total_hp(0)
 	var seen: Array = []
-	for i in 3:
+	for i in 9:
+		main.turns.clear_enemy_plans()
 		await _execute(main)
 		seen.append(archer.get_status_text() if is_instance_valid(archer) and main.map.get_characters().has(archer) else "제거")
 	var err := ""
-	if seen != ["무력화 2", "무력화 1", "제거"]:
+	if seen != ["무력화 8", "무력화 7", "무력화 6", "무력화 5", "무력화 4", "무력화 3", "무력화 2", "무력화 1", "제거"]:
 		err = "카운트·제거: %s" % [seen]
 	elif main.turns.is_game_over():
 		err = "무력화 제거로 승부가 남 (돌격수가 남아 있음)"
@@ -285,14 +295,14 @@ func test_enemy_ai_ignores_incapacitated_allies() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["유적 파수기", X, O, ["boots", "sword"]], ["사수", P, O + E], ["돌격수", P, O + W * 3]])
 	(u["사수"] as Character).set_total_hp(0)
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	var plan: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	var err := ""
 	if plan == null or plan.action.id != "move" or plan.target != O + W:
 		err = "무력화 사수 대신 돌격수에게 다가가야 함: %s" % main.plan_text(plan)
 	# 무력화된 적은 계획 없음
 	(u["유적 파수기"] as Character).set_total_hp(0)
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	if err == "" and main.turns.has_enemy_plan(u["유적 파수기"]):
 		err = "무력화된 적에게 계획이 있음"
 	main.queue_free()
@@ -304,9 +314,9 @@ func test_execute_breaks_text_and_hp_bar() -> String:
 	var main := _make_main()
 	main.turns.set_seed(11)
 	var u := _setup(main, [["돌격수", P, O], ["유적 파수기", X, O + E, ["boots", "sword"]], ["사수", P, _far(0, 8)]])
-	(u["유적 파수기"] as Character).set_total_hp(4)  # 톱날검 3 → 2
+	# 베기 2페이즈, 피해 4 → HP 5 → 1
 	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("slash"), O + E, u["유적 파수기"]))
-	await _execute(main)
+	await _execute_phases(main, 2)
 	var err := ""
 	var hit: Dictionary = main.turns.last_attack.attack.hits[0]
 	if u["유적 파수기"].hp != 1:
