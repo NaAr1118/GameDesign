@@ -21,7 +21,8 @@ func _unit(main: Node2D, unit_name: String) -> Character:
 	return null
 
 
-func test_move_action_targets_adjacent_free_tiles() -> String:
+## I-001: 캐릭터가 있는 인접 칸도 이동 대상 (맵 밖만 제외).
+func test_move_action_targets_adjacent_tiles_including_occupied() -> String:
 	var main := _make_main()
 	var map: HexMap = main.map
 	var warrior := _unit(main, "전사")
@@ -30,12 +31,12 @@ func test_move_action_targets_adjacent_free_tiles() -> String:
 	var err := ""
 	if targets.size() != 6:
 		err = "빈 공간 한가운데 대상 수 %d != 6" % targets.size()
-	# 이웃 한 칸을 막으면 5칸
+	# 이웃 한 칸에 적이 있어도 6칸 (그 칸 포함)
 	var blocker := Character.create("막는이", Character.Team.ENEMY)
 	map.place_character(blocker, HexGrid.neighbors(warrior.tile)[0])
 	targets = action.get_target_tiles(map, warrior)
-	if err == "" and targets.size() != 5:
-		err = "점유 칸 제외 실패: %d" % targets.size()
+	if err == "" and (targets.size() != 6 or not blocker.tile in targets):
+		err = "캐릭터가 있는 칸이 대상에서 빠짐: %d" % targets.size()
 	# 맵 모서리 (0,0) 은 이웃이 2~3칸뿐
 	var corner := Character.create("구석", Character.Team.PLAYER)
 	map.place_character(corner, HexGrid.offset_to_axial(0, 0))

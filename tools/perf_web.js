@@ -31,6 +31,10 @@ const PHASES = [
   ['선택 해제(ESC)', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(1500); }],
   ['다른 캐릭터 선택(궁수)', async p => { await p.mouse.click(375, 424); await p.waitForTimeout(1500); }],
   ['명령 실행 + 턴 배너', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await p.mouse.click(640, 672); await p.waitForTimeout(2000); }],
+  // I-001: 마법사 → 궁수 칸 이동 명령 (`!` 마커) 후 실행 → 겹침·번쩍임·'충돌!'·밀림 연출
+  ['충돌 명령(! 마커)', async p => { await p.mouse.click(406, 478); await p.waitForTimeout(700); await p.mouse.click(1066, 628);
+    await p.waitForTimeout(700); await p.mouse.click(375, 424); await p.waitForTimeout(1000); }],
+  ['충돌 실행(연출+배너)', async p => { await p.mouse.click(640, 672); await p.waitForTimeout(3000); }],
 ];
 
 (async () => {

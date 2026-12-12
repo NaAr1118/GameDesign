@@ -55,6 +55,7 @@ func _ready() -> void:
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
 	turns.orders_changed.connect(_on_orders_changed)
+	turns.character_removed.connect(_on_character_removed)
 	execute_button.pressed.connect(execute_orders)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_center_map()
@@ -63,6 +64,7 @@ func _ready() -> void:
 	panel.prewarm(map.get_characters()[0])
 	left_panel.prewarm_draw()
 	turn_banner.prewarm()
+	CollisionPlayer.prewarm(map)
 	_prewarm_execute_button()
 
 
@@ -144,6 +146,7 @@ func execute_orders() -> void:
 	state = State.BUSY
 	_refresh_execute_button()
 	await turns.execute_turn(map)
+	map.refresh_hover()
 	turn_label.text = "Turn %d" % turns.turn
 	await turn_banner.play(turns.turn)
 	state = State.IDLE
@@ -157,7 +160,7 @@ func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 		State.BUSY:
 			return
 		State.TARGETING:
-			# 범위 안 좌클릭 → 명령 접수 / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
+			# 범위 안 좌클릭 → 명령 접수 (캐릭터가 있는 칸이어도) / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
 			# 그 밖의 좌클릭, 우클릭 → 취소 (선택 해제)
 			if button == MOUSE_BUTTON_LEFT and hex in target_tiles:
 				choose_target(hex)
@@ -225,8 +228,17 @@ func _on_orders_changed() -> void:
 	for order in turns.get_orders():
 		if order.action.preview == "arrow":
 			moves.append([order.actor.tile, order.target])
-	map.set_order_arrows(moves)
+	map.set_order_arrows(moves, turns.predict_collisions(map))
+	map.refresh_hover()
 	_refresh_execute_button()
+
+
+## 충돌로 제거된 캐릭터: 선택 중이었으면 해제 (명령은 TurnManager 가 지움).
+func _on_character_removed(ch: Character) -> void:
+	if selected == ch:
+		selected = null
+		if state != State.BUSY:
+			deselect()
 
 
 ## 첫 명령 때 끊김 방지: 시작 시 실행 버튼의 숫자 글자들과 화살표를 미리 그려 둔다.
@@ -302,8 +314,11 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 	var text := "타일 (%d, %d)" % [off.x, off.y]
 	var ch := map.get_character_at(hex)
 	if ch:
-		text += " · %s (%s)" % [ch.display_name, ch.team_name()]
+		text += " · %s (%s) · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.collision_power]
 		var order := turns.get_order(ch)
 		if order:
 			text += " · 명령: " + order.describe()
+	var warnings := map.get_collision_warnings()
+	if warnings.has(hex):
+		text += " · 충돌 예상 (%d명)" % warnings[hex]
 	info_label.text = text

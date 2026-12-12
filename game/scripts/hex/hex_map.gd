@@ -6,8 +6,9 @@ extends Node2D
 ##   Tiles      — 모든 타일을 메시 하나로 (generate 때 1회 생성, 그리기 호출 1회)
 ##   Highlights — 행동 대상 칸 메시 (set_highlights 때만 재생성). 맥동은 투명도 트윈
 ##   Hover      — 육각형 하나(Polygon2D)를 마우스 아래 칸으로 옮기기만 함
-##   OrderArrows — 접수된 이동 명령 화살표 (명령이 바뀔 때만 다시 그림)
+##   OrderArrows — 접수된 이동 명령 화살표 + 충돌 예상 `!` 마커 (명령이 바뀔 때만 다시 그림)
 ##   Characters — 캐릭터들 (씬에 있음)
+##   Effects    — 충돌 번쩍임·'충돌!' 글자 (CollisionPlayer 가 만들고 트윈 후 제거)
 ## 기획: design/systems/hex_map.md
 
 signal hovered_tile_changed(hex: Vector2i, has_tile: bool)
@@ -34,10 +35,14 @@ const DRAG_THRESHOLD := 8.0
 ## 행동 대상 칸 하이라이트
 @export var target_fill_color := Color(0.35, 0.85, 1.0, 0.35)
 @export var target_outline_color := Color(0.55, 0.95, 1.0, 1.0)
+## 충돌 예상 `!` 마커
+@export var warning_color := Color(1.0, 0.55, 0.1)
+@export var warning_radius := 10.0
 
 var _tiles: Dictionary[Vector2i, bool] = {}
 var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭터들
 var _arrows: Array = []
+var _warnings: Dictionary = {}  # 칸 → 예상 인원 (충돌 예상 `!` 마커)
 var _hovered := Vector2i(999999, 999999)
 var _highlights: Array[Vector2i] = []
 var _last_mouse := Vector2(INF, INF)
@@ -52,6 +57,7 @@ var _arrow_layer: Node2D
 var _pulse_tween: Tween
 
 @onready var characters_root: Node2D = $Characters
+var effects_root: Node2D
 
 
 func _ready() -> void:
@@ -67,6 +73,9 @@ func _ready() -> void:
 	for layer: Node2D in [_arrow_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
 		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, OrderArrows, Characters
+	effects_root = Node2D.new()
+	effects_root.name = "Effects"
+	add_child(effects_root)  # Characters 위
 	_hover_layer.visible = false
 	_highlight_layer.visible = false
 	generate()
@@ -104,6 +113,11 @@ func get_tiles() -> Array[Vector2i]:
 	return _tiles.keys()
 
 
+## 타일 집합 (Vector2i → true). 충돌 계산 입력용 — 수정하지 말 것.
+func get_tile_set() -> Dictionary:
+	return _tiles
+
+
 func tile_to_local(hex: Vector2i) -> Vector2:
 	return HexGrid.axial_to_pixel(hex, hex_size)
 
@@ -126,8 +140,8 @@ func get_bounds() -> Rect2:
 
 
 # --- 캐릭터 배치 -------------------------------------------------------
-# 한 타일에는 원칙적으로 1명. 단, 명령 일제 실행 때 같은 칸으로 이동하는 경우는
-# 겹침을 허용한다 (move_character 의 allow_stack). → design/systems/turn.md 미결 사항
+# 한 타일에는 1명. 명령 실행 중에만 잠깐 겹치고(이동 단계), 충돌 해소가 끝나면
+# 항상 1칸 1명이 된다. → design/systems/collision.md
 
 ## 타일 위 캐릭터 (겹쳐 있으면 가장 나중에 온 캐릭터). 없으면 null.
 func get_character_at(hex: Vector2i) -> Character:
@@ -180,6 +194,14 @@ func move_character(ch: Character, hex: Vector2i, duration: float, allow_stack :
 	return tween
 
 
+## 점유 정보만 옮긴다 (위치 애니메이션은 호출한 쪽에서). 겹침 허용 — 충돌 연출용.
+func set_character_tile(ch: Character, hex: Vector2i) -> void:
+	if not _is_at(ch, ch.tile):
+		return
+	_vacate(ch)
+	_occupy(ch, hex)
+
+
 func get_characters() -> Array[Character]:
 	var result: Array[Character] = []
 	for list in _occupants.values():
@@ -208,10 +230,15 @@ func _vacate(ch: Character) -> void:
 # --- 명령 화살표 ---------------------------------------------------------
 
 ## 이동 명령 화살표. moves: [[from: Vector2i, to: Vector2i], ...]
-## 명령이 바뀔 때만 다시 그린다.
-func set_order_arrows(moves: Array) -> void:
+## warnings: 충돌 예상 칸 → 예상 인원 (`!` 마커). 명령이 바뀔 때만 다시 그린다.
+func set_order_arrows(moves: Array, warnings: Dictionary = {}) -> void:
 	_arrows = moves.duplicate()
+	_warnings = warnings.duplicate()
 	_arrow_layer.queue_redraw()
+
+
+func get_collision_warnings() -> Dictionary:
+	return _warnings.duplicate()
 
 
 ## 첫 명령 때 끊김 방지: 시작 시 화살표를 거의 투명하게 한 번 그려 둔다.
@@ -219,7 +246,7 @@ func prewarm_arrows() -> void:
 	if not _arrows.is_empty():
 		return
 	_arrow_layer.modulate.a = 0.01
-	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]])
+	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]], { Vector2i(1, 0): 2 })
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_arrow_layer.modulate.a = 1.0
@@ -252,6 +279,17 @@ func _draw_arrows() -> void:
 		_arrow_layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
 		_arrow_layer.draw_line(start, head_base + dir, arrow_color, 5.0)
 		_arrow_layer.draw_colored_polygon(head, arrow_color)
+	for hex: Vector2i in _warnings:
+		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
+
+
+## 충돌 예상 `!` 마커: 주황 원 + 느낌표 (글꼴 없이 도형으로).
+func _draw_warning(c: Vector2) -> void:
+	var r := warning_radius
+	_arrow_layer.draw_circle(c, r + 2.0, arrow_outline_color)
+	_arrow_layer.draw_circle(c, r, warning_color)
+	_arrow_layer.draw_rect(Rect2(c + Vector2(-1.5, -r * 0.62), Vector2(3.0, r * 0.8)), Color.WHITE)
+	_arrow_layer.draw_rect(Rect2(c + Vector2(-1.5, r * 0.32), Vector2(3.0, 3.0)), Color.WHITE)
 
 
 ## 삼각형을 중심에서 바깥으로 d 만큼 키운다 (테두리용).
@@ -311,6 +349,11 @@ func _process(_delta: float) -> void:
 		return
 	_last_mouse = mouse
 	_update_hover()
+
+
+## 호버 정보 다시 알림 (마우스 아래 칸의 내용이 바뀌었을 때: 명령 변경, 캐릭터 제거 등).
+func refresh_hover() -> void:
+	hovered_tile_changed.emit(_hovered, has_tile(_hovered))
 
 
 func _update_hover() -> void:
