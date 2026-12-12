@@ -64,8 +64,8 @@ func test_equipment_durability_table_and_hp_sum() -> String:
 		var e := Equipment.make(id)
 		if e.max_durability != expect[id] or e.durability != expect[id]:
 			return "%s 체력 %d/%d" % [id, e.durability, e.max_durability]
-	var ch := Character.create("전사", P)
-	ch.equipment[1].durability = 0  # 검 파괴
+	var ch := Character.create("돌격수", P)
+	ch.equipment[1].durability = 0  # 톱날검 파괴
 	var err := ""
 	if ch.hp != 10 or ch.max_hp != 13 or ch.hp_text() != "HP 10/13":
 		err = "HP 합: %s" % ch.hp_text()
@@ -132,10 +132,10 @@ func test_same_seed_same_result_and_url_seed() -> String:
 
 
 func test_leather_reduction_only_while_alive() -> String:
-	var pos := { "공": O + W, "궁수": O }
-	var atk := { "attacker": "공", "origin": O + W, "tile": O, "damage": 3, "kind": "object", "target": "궁수" }
-	var alive := AttackResolver.resolve(pos, [atk], { "공": _g([2]), "궁수": _g([2, 2, 3], [0, 0, 1]) }, 1)
-	var broken := AttackResolver.resolve(pos, [atk], { "공": _g([2]), "궁수": _g([2, 2, 0], [0, 0, 1]) }, 1)
+	var pos := { "공": O + W, "사수": O }
+	var atk := { "attacker": "공", "origin": O + W, "tile": O, "damage": 3, "kind": "object", "target": "사수" }
+	var alive := AttackResolver.resolve(pos, [atk], { "공": _g([2]), "사수": _g([2, 2, 3], [0, 0, 1]) }, 1)
+	var broken := AttackResolver.resolve(pos, [atk], { "공": _g([2]), "사수": _g([2, 2, 0], [0, 0, 1]) }, 1)
 	if alive.hits[0].amount != 2 or broken.hits[0].amount != 3:
 		return "가죽 감소: 살아 있음 %d / 파괴 %d" % [alive.hits[0].amount, broken.hits[0].amount]
 	return ""
@@ -145,34 +145,34 @@ func test_leather_reduction_only_while_alive() -> String:
 
 func test_broken_equipment_disables_action_and_passive() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["궁수", P, O], ["전사", P, O + W * 3], ["고블린", X, O + E * 2]])
-	var archer: Character = u["궁수"]
-	archer.equipment[1].durability = 0  # 활 파괴
-	archer.equipment[2].durability = 0  # 가죽 갑옷 파괴
+	var u := _setup(main, [["사수", P, O], ["돌격수", P, O + W * 3], ["유적 파수기", X, O + E * 2]])
+	var archer: Character = u["사수"]
+	archer.equipment[1].durability = 0  # 증기 소총 파괴
+	archer.equipment[2].durability = 0  # 가죽 비행복 파괴
 	archer.refresh_state()
 	main.select_character(archer)
 	var b: Button = main.panel.get_action_button("shoot")
 	var err := ""
 	if b == null or not b.disabled or b.tooltip_text != "장비 파괴됨":
-		err = "파괴된 활 버튼: %s" % ("없음" if b == null else "%s %s" % [b.disabled, b.tooltip_text])
-	elif not main.panel.get_slot_texts()[1].contains("활 — 파괴"):
+		err = "파괴된 증기 소총 버튼: %s" % ("없음" if b == null else "%s %s" % [b.disabled, b.tooltip_text])
+	elif not main.panel.get_slot_texts()[1].contains("증기 소총 — 파괴"):
 		err = "슬롯 파괴 표시: %s" % [main.panel.get_slot_texts()]
 	elif archer.damage_reduction() != 0:
-		err = "파괴된 가죽 갑옷 감소가 남음"
+		err = "파괴된 가죽 비행복 감소가 남음"
 	main.begin_action(archer.get_action("shoot"))
 	if err == "" and main.state == main.State.TARGETING:
 		err = "파괴된 장비의 행동으로 대상 지정 시작"
-	var warrior: Character = u["전사"]
-	warrior.equipment[3].durability = 0  # 철갑 파괴
+	var warrior: Character = u["돌격수"]
+	warrior.equipment[3].durability = 0  # 황동 흉갑 파괴
 	warrior.refresh_state()
 	if err == "" and warrior.collision_power != 5:
-		err = "철갑 파괴 후 충돌력 %d" % warrior.collision_power
-	# 적 AI: 검이 파괴된 고블린은 옆 아군을 베지 않음 (장화로 이동 또는 대기)
-	u = _setup(main, [["고블린", X, O, ["boots", "sword"]], ["궁수", P, O + E], ["전사", P, O + W * 4]])
-	u["고블린"].equipment[1].durability = 0
-	u["고블린"].refresh_state()
+		err = "황동 흉갑 파괴 후 충돌력 %d" % warrior.collision_power
+	# 적 AI: 검이 파괴된 유적 파수기은 옆 아군을 베지 않음 (증기 부츠로 이동 또는 대기)
+	u = _setup(main, [["유적 파수기", X, O, ["boots", "sword"]], ["사수", P, O + E], ["돌격수", P, O + W * 4]])
+	u["유적 파수기"].equipment[1].durability = 0
+	u["유적 파수기"].refresh_state()
 	main._start_enemy_turn()
-	var plan: Order = main.turns.get_enemy_plan(u["고블린"])
+	var plan: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	if err == "" and plan != null and plan.action.id == "slash":
 		err = "검이 파괴됐는데 베기 계획"
 	main.queue_free()
@@ -180,10 +180,10 @@ func test_broken_equipment_disables_action_and_passive() -> String:
 
 
 func test_iron_broken_same_turn_lowers_push_power() -> String:
-	# 방패 밀치기 대상 T(기본 3 + 철갑 1 = 4, 살아 있는 장비는 철갑 체력 1뿐) → 철갑 파괴 → 같은 턴 밀침은 3
-	# 뒤 칸 고블린(3): 철갑이 살아 있으면 4 > 3 으로 밀어내지만, 3 대 3 이면 원래 캐릭터(고블린)가 이김
+	# 방패 밀치기 대상 T(기본 3 + 황동 흉갑 1 = 4, 살아 있는 장비는 황동 흉갑 체력 1뿐) → 황동 흉갑 파괴 → 같은 턴 밀침은 3
+	# 뒤 칸 유적 파수기(3): 황동 흉갑이 살아 있으면 4 > 3 으로 밀어내지만, 3 대 3 이면 원래 캐릭터(유적 파수기)가 이김
 	var main := _make_main()
-	var u := _setup(main, [["전사", P, O + W], ["대상", X, O, ["boots", "iron"]], ["고블린", X, O + E, ["boots", "sword"]]])
+	var u := _setup(main, [["돌격수", P, O + W], ["대상", X, O, ["boots", "iron"]], ["유적 파수기", X, O + E, ["boots", "sword"]]])
 	var t: Character = u["대상"]
 	t.equipment[0].durability = 0
 	t.equipment[1].durability = 1
@@ -191,12 +191,12 @@ func test_iron_broken_same_turn_lowers_push_power() -> String:
 	var err := ""
 	if t.collision_power != 4:
 		err = "시나리오: 대상 충돌력 %d" % t.collision_power
-	var atk := TurnManager.attack_orders([Order.new(u["전사"], u["전사"].get_action("shield_bash"), O, t)] as Array[Order])
+	var atk := TurnManager.attack_orders([Order.new(u["돌격수"], u["돌격수"].get_action("shield_bash"), O, t)] as Array[Order])
 	var r := TurnManager.compute_attacks(main.map, atk, {}, 3)
-	if err == "" and r.push.positions[u["고블린"]] != O + E:
-		err = "철갑 파괴 후에도 고블린을 밀어냄 (밀침 충돌력이 파괴 전 기준)"
+	if err == "" and r.push.positions[u["유적 파수기"]] != O + E:
+		err = "황동 흉갑 파괴 후에도 유적 파수기을 밀어냄 (밀침 충돌력이 파괴 전 기준)"
 	elif err == "" and r.attack.disabled != [t]:
-		err = "철갑만 남은 대상이 무력화되지 않음: %s" % [r.attack.disabled]
+		err = "황동 흉갑만 남은 대상이 무력화되지 않음: %s" % [r.attack.disabled]
 	main.queue_free()
 	return err
 
@@ -205,8 +205,8 @@ func test_iron_broken_same_turn_lowers_push_power() -> String:
 
 func test_incapacitated_state_display_and_no_command() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["궁수", P, O], ["전사", P, O + W * 3], ["고블린", X, O + E]])
-	var archer: Character = u["궁수"]
+	var u := _setup(main, [["사수", P, O], ["돌격수", P, O + W * 3], ["유적 파수기", X, O + E]])
+	var archer: Character = u["사수"]
 	archer.set_total_hp(0)
 	var err := ""
 	if not archer.is_incapacitated() or archer.get_status_text() != "무력화 3" or archer.incap_left != 3:
@@ -220,19 +220,19 @@ func test_incapacitated_state_display_and_no_command() -> String:
 			func(n: Node) -> bool: return n is Label and n.text == "무력화됨 — 3턴 안에 수리하지 않으면 제거"):
 		err = "무력화 안내 없음"
 	# 오브젝트 지정 대상에서 제외 (I-006)
-	main.select_character(u["전사"])
-	main.begin_action(u["전사"].get_action("move"))
+	main.select_character(u["돌격수"])
+	main.begin_action(u["돌격수"].get_action("move"))
 	main.cancel_targeting()
-	var slash := (u["고블린"] as Character).get_action("slash") as AttackAction
-	if err == "" and slash.get_target_tiles(main.map, u["고블린"]).has(O):
+	var slash := (u["유적 파수기"] as Character).get_action("slash") as AttackAction
+	if err == "" and slash.get_target_tiles(main.map, u["유적 파수기"]).has(O):
 		err = "무력화 캐릭터가 오브젝트 대상에 포함"
-	# 승패 판정에서 빠짐: 행동 가능한 아군 = 전사 1명
+	# 승패 판정에서 빠짐: 행동 가능한 아군 = 돌격수 1명
 	if err == "" and TurnManager.judge(main.map.get_characters()) != TurnManager.Outcome.NONE:
 		err = "판정 시나리오 오류"
-	(u["전사"] as Character).set_total_hp(0)
+	(u["돌격수"] as Character).set_total_hp(0)
 	if err == "" and TurnManager.judge(main.map.get_characters()) != TurnManager.Outcome.DEFEAT:
 		err = "행동 가능한 아군 0명인데 패배 아님"
-	(u["고블린"] as Character).set_total_hp(0)
+	(u["유적 파수기"] as Character).set_total_hp(0)
 	if err == "" and TurnManager.judge(main.map.get_characters()) != TurnManager.Outcome.DRAW:
 		err = "양쪽 0명인데 무승부 아님"
 	main.queue_free()
@@ -241,32 +241,32 @@ func test_incapacitated_state_display_and_no_command() -> String:
 
 func test_incapacitated_is_obstacle_and_takes_no_damage() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["전사", P, O + W], ["잔해", X, O, ["boots", "iron"]], ["궁수", P, O + W * 4],
-			["고블린", X, _far(11, 0), ["boots", "sword"]]])
+	var u := _setup(main, [["돌격수", P, O + W], ["잔해", X, O, ["boots", "iron"]], ["사수", P, O + W * 4],
+			["유적 파수기", X, _far(11, 0), ["boots", "sword"]]])
 	var wreck: Character = u["잔해"]
 	wreck.set_total_hp(0)
 	var err := ""
 	if wreck.collision_power != 3:
 		err = "무력화 충돌력 %d (기본만이어야 함)" % wreck.collision_power
 	# 공격해도 피해 없음 → 빗나감
-	var pos := { "전사": O + W, "잔해": O }
-	var atk := { "attacker": "전사", "origin": O + W, "tile": O, "damage": 3, "kind": "tile", "area": 0 }
-	var r := AttackResolver.resolve(pos, [atk], { "전사": _g([2]), "잔해": _g([0, 0]) }, 1)
+	var pos := { "돌격수": O + W, "잔해": O }
+	var atk := { "attacker": "돌격수", "origin": O + W, "tile": O, "damage": 3, "kind": "tile", "area": 0 }
+	var r := AttackResolver.resolve(pos, [atk], { "돌격수": _g([2]), "잔해": _g([0, 0]) }, 1)
 	if err == "" and (r.hits[0].target != null or not r.gear.is_empty()):
 		err = "무력화 캐릭터가 맞음: %s" % [r.hits]
-	# 전사가 잔해 칸으로 이동 → 충돌로 밀어냄
-	main.turns.set_order(Order.new(u["전사"], u["전사"].get_action("move"), O))
+	# 돌격수가 잔해 칸으로 이동 → 충돌로 밀어냄
+	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("move"), O))
 	await _execute(main)
-	if err == "" and (u["전사"].tile != O or wreck.tile == O):
-		err = "무력화 캐릭터를 밀어내지 못함: 전사 %s 잔해 %s" % [u["전사"].tile, wreck.tile]
+	if err == "" and (u["돌격수"].tile != O or wreck.tile == O):
+		err = "무력화 캐릭터를 밀어내지 못함: 돌격수 %s 잔해 %s" % [u["돌격수"].tile, wreck.tile]
 	main.queue_free()
 	return err
 
 
 func test_incapacitated_removed_after_three_turns() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["전사", P, _far(0, 8)], ["궁수", P, _far(1, 8)], ["고블린", X, _far(11, 0), ["boots", "sword"]]])
-	var archer: Character = u["궁수"]
+	var u := _setup(main, [["돌격수", P, _far(0, 8)], ["사수", P, _far(1, 8)], ["유적 파수기", X, _far(11, 0), ["boots", "sword"]]])
+	var archer: Character = u["사수"]
 	archer.set_total_hp(0)
 	var seen: Array = []
 	for i in 3:
@@ -276,24 +276,24 @@ func test_incapacitated_removed_after_three_turns() -> String:
 	if seen != ["무력화 2", "무력화 1", "제거"]:
 		err = "카운트·제거: %s" % [seen]
 	elif main.turns.is_game_over():
-		err = "무력화 제거로 승부가 남 (전사가 남아 있음)"
+		err = "무력화 제거로 승부가 남 (돌격수가 남아 있음)"
 	main.queue_free()
 	return err
 
 
 func test_enemy_ai_ignores_incapacitated_allies() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["고블린", X, O, ["boots", "sword"]], ["궁수", P, O + E], ["전사", P, O + W * 3]])
-	(u["궁수"] as Character).set_total_hp(0)
+	var u := _setup(main, [["유적 파수기", X, O, ["boots", "sword"]], ["사수", P, O + E], ["돌격수", P, O + W * 3]])
+	(u["사수"] as Character).set_total_hp(0)
 	main._start_enemy_turn()
-	var plan: Order = main.turns.get_enemy_plan(u["고블린"])
+	var plan: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	var err := ""
 	if plan == null or plan.action.id != "move" or plan.target != O + W:
-		err = "무력화 궁수 대신 전사에게 다가가야 함: %s" % main.plan_text(plan)
+		err = "무력화 사수 대신 돌격수에게 다가가야 함: %s" % main.plan_text(plan)
 	# 무력화된 적은 계획 없음
-	(u["고블린"] as Character).set_total_hp(0)
+	(u["유적 파수기"] as Character).set_total_hp(0)
 	main._start_enemy_turn()
-	if err == "" and main.turns.has_enemy_plan(u["고블린"]):
+	if err == "" and main.turns.has_enemy_plan(u["유적 파수기"]):
 		err = "무력화된 적에게 계획이 있음"
 	main.queue_free()
 	return err
@@ -303,14 +303,14 @@ func test_execute_breaks_text_and_hp_bar() -> String:
 	# 실제 실행: 피해 후 장비 체력이 캐릭터에 반영 (HP 합 감소), 마지막 결과의 파괴 목록이 슬롯 이름
 	var main := _make_main()
 	main.turns.set_seed(11)
-	var u := _setup(main, [["전사", P, O], ["고블린", X, O + E, ["boots", "sword"]], ["궁수", P, _far(0, 8)]])
-	(u["고블린"] as Character).set_total_hp(4)  # 검 3 → 2
-	main.turns.set_order(Order.new(u["전사"], u["전사"].get_action("slash"), O + E, u["고블린"]))
+	var u := _setup(main, [["돌격수", P, O], ["유적 파수기", X, O + E, ["boots", "sword"]], ["사수", P, _far(0, 8)]])
+	(u["유적 파수기"] as Character).set_total_hp(4)  # 톱날검 3 → 2
+	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("slash"), O + E, u["유적 파수기"]))
 	await _execute(main)
 	var err := ""
 	var hit: Dictionary = main.turns.last_attack.attack.hits[0]
-	if u["고블린"].hp != 1:
-		err = "피해 반영: HP %d" % u["고블린"].hp
+	if u["유적 파수기"].hp != 1:
+		err = "피해 반영: HP %d" % u["유적 파수기"].hp
 	elif (hit.broken as Array).is_empty() or not (hit.broken[0] in ["boots", "sword"]):
 		err = "파괴 목록: %s" % [hit.broken]
 	main.queue_free()

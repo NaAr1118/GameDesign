@@ -61,7 +61,7 @@ func test_mechanic_start_and_stats() -> String:
 		err = "정비공 없음"
 	elif HexGrid.axial_to_offset(mech.tile) != Vector2i(1, 4) or mech.team != P:
 		err = "위치/소속: %s" % HexGrid.axial_to_offset(mech.tile)
-	elif mech.equipment.map(func(e: Equipment) -> String: return e.display_name) != ["장화", "수리 도구", "가죽 갑옷"]:
+	elif mech.equipment.map(func(e: Equipment) -> String: return e.display_name) != ["증기 부츠", "수리 도구", "가죽 비행복"]:
 		err = "장비: %s" % [mech.equipment.map(func(e: Equipment) -> String: return e.display_name)]
 	elif mech.collision_power != 2 or mech.hp != 7 or mech.max_hp != 7:
 		err = "충돌력 %d / %s" % [mech.collision_power, mech.hp_text()]
@@ -75,9 +75,9 @@ func test_mechanic_start_and_stats() -> String:
 
 func test_repair_targets_allies_including_self_and_incapacitated() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["정비공", P, O], ["전사", P, O + E * 2], ["궁수", P, O + E * 3],
-			["마법사", P, O + NE], ["고블린", X, O + W]])
-	(u["마법사"] as Character).set_total_hp(0)
+	var u := _setup(main, [["정비공", P, O], ["돌격수", P, O + E * 2], ["사수", P, O + E * 3],
+			["척탄수", P, O + NE], ["유적 파수기", X, O + W]])
+	(u["척탄수"] as Character).set_total_hp(0)
 	main.select_character(u["정비공"])
 	main.begin_action(u["정비공"].get_action("repair"))
 	var got: Array = main.map.get_highlights()
@@ -86,7 +86,7 @@ func test_repair_targets_allies_including_self_and_incapacitated() -> String:
 	want.sort()
 	var err := ""
 	if got != want:
-		err = "수리 대상: %s (기대 %s — 자신·거리 2 전사·무력화 마법사, 거리 3 궁수·적 제외)" % [got, want]
+		err = "수리 대상: %s (기대 %s — 자신·거리 2 돌격수·무력화 척탄수, 거리 3 사수·적 제외)" % [got, want]
 	elif not main.map.is_repair_highlight():
 		err = "하이라이트가 초록(수리)이 아님"
 	main.queue_free()
@@ -95,10 +95,10 @@ func test_repair_targets_allies_including_self_and_incapacitated() -> String:
 
 func test_gear_picker_flow_and_order_texts() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["정비공", P, O], ["전사", P, O + E * 2], ["고블린", X, _far(11, 0)]])
-	var warrior: Character = u["전사"]
-	warrior.equipment[1].durability = 0  # 검 파괴
-	warrior.equipment[2].durability = 3  # 방패 3/4
+	var u := _setup(main, [["정비공", P, O], ["돌격수", P, O + E * 2], ["유적 파수기", X, _far(11, 0)]])
+	var warrior: Character = u["돌격수"]
+	warrior.equipment[1].durability = 0  # 톱날검 파괴
+	warrior.equipment[2].durability = 3  # 황동 방패 3/4
 	warrior.refresh_state()
 	main.select_character(u["정비공"])
 	main.begin_action(u["정비공"].get_action("repair"))
@@ -107,7 +107,7 @@ func test_gear_picker_flow_and_order_texts() -> String:
 	var lines: Array[String] = main.gear_picker.get_lines()
 	if main.state != main.State.CHOOSING_SLOT or not main.gear_picker.is_open():
 		err = "장비 선택 창이 열리지 않음"
-	elif lines != ["1. 장화  2/2 (가득)", "2. 검  파괴", "3. 방패  3/4", "4. 철갑  4/4 (가득)"]:
+	elif lines != ["1. 증기 부츠  2/2 (가득)", "2. 톱날검  파괴", "3. 황동 방패  3/4", "4. 황동 흉갑  4/4 (가득)"]:
 		err = "창 목록: %s" % [lines]
 	# 우클릭 → 대상 지정으로 돌아감 (선택은 유지)
 	main._on_tile_clicked(_far(0, 0), MOUSE_BUTTON_RIGHT)
@@ -127,14 +127,14 @@ func test_gear_picker_flow_and_order_texts() -> String:
 	var o: Order = main.turns.get_order(u["정비공"])
 	if err == "" and (o == null or o.slot != 1 or o.target_character != warrior):
 		err = "수리 명령 접수 안 됨"
-	elif err == "" and o.describe() != "수리 → 전사 (검)":
+	elif err == "" and o.describe() != "수리 → 돌격수 (톱날검)":
 		err = "설명: %s" % o.describe()
 	elif err == "" and main.map.get_repair_lines() != [[O, O + E * 2]]:
 		err = "초록 선: %s" % [main.map.get_repair_lines()]
 	elif err == "" and main.state != main.State.IDLE:
 		err = "접수 후 선택 해제 안 됨"
 	main._on_hovered_tile_changed(O + E * 2, true)
-	if err == "" and not main.info_label.text.contains("· 수리 예정: 검 +2"):
+	if err == "" and not main.info_label.text.contains("· 수리 예정: 톱날검 +2"):
 		err = "호버: %s" % main.info_label.text
 	main.queue_free()
 	return err
@@ -147,7 +147,7 @@ func test_resolver_repair_after_damage_sum_and_cap() -> String:
 	var atk := { "attacker": "공", "origin": O + W, "tile": O, "damage": 3, "kind": "object", "target": "맞" }
 	var gear := { "공": [{ "id": "boots", "dur": 2, "max": 2 }], "정": [{ "id": "boots", "dur": 2, "max": 2 }],
 			"정2": [{ "id": "boots", "dur": 2, "max": 2 }], "맞": [{ "id": "sword", "dur": 3, "max": 3 }] }
-	# 피해 3 으로 검 파괴 → 같은 턴 수리 +2 → 2, 무력화되지 않음, 복구
+	# 피해 3 으로 톱날검 파괴 → 같은 턴 수리 +2 → 2, 무력화되지 않음, 복구
 	var r := AttackResolver.resolve(pos, [atk], gear, 1, 1, [{ "actor": "정", "target": "맞", "slot": 0, "amount": 2 }])
 	if r.gear["맞"] != [2] or not r.disabled.is_empty():
 		return "피해 뒤 수리: %s 무력화 %s" % [r.gear, r.disabled]
@@ -172,16 +172,16 @@ func test_resolver_repair_after_damage_sum_and_cap() -> String:
 
 
 func test_repair_cancelled_by_range_or_removal() -> String:
-	var rep := { "attacker": "정", "kind": "object", "target": "전사", "tile": O + E, "min": 1, "max": 2 }
-	var r := AttackTracker.track({ "정": O, "전사": O + E }, { "전사": O + E * 3 }, [], [rep])
+	var rep := { "attacker": "정", "kind": "object", "target": "돌격수", "tile": O + E, "min": 1, "max": 2 }
+	var r := AttackTracker.track({ "정": O, "돌격수": O + E }, { "돌격수": O + E * 3 }, [], [rep])
 	if r.cancelled.size() != 1:
 		return "사거리 이탈인데 수리 유지"
-	r = AttackTracker.track({ "정": O, "전사": O + E }, {}, [{ "type": "remove", "char": "전사", "chain": 1 }], [rep])
+	r = AttackTracker.track({ "정": O, "돌격수": O + E }, {}, [{ "type": "remove", "char": "돌격수", "chain": 1 }], [rep])
 	if r.cancelled.size() != 1 or r.events.filter(func(e: Dictionary) -> bool: return e.type == "cancel").size() != 1:
 		return "대상 제거인데 수리 유지: %s" % [r.events]
 	# 자기 수리는 최소 사거리 0 (repair_orders)
 	var main := _make_main()
-	var u := _setup(main, [["정비공", P, O], ["고블린", X, _far(11, 0)]])
+	var u := _setup(main, [["정비공", P, O], ["유적 파수기", X, _far(11, 0)]])
 	var o := Order.new(u["정비공"], u["정비공"].get_action("repair"), O, u["정비공"])
 	o.slot = 0
 	var list := TurnManager.repair_orders([o] as Array[Order])
@@ -194,10 +194,10 @@ func test_repair_cancelled_by_range_or_removal() -> String:
 # --- 게임 연결 -------------------------------------------------------------
 
 func test_execute_repair_revives_and_restores_passive() -> String:
-	# 무력화된 전사(모든 장비 파괴)의 철갑을 수리 → 무력화 해제, 충돌력 기본 5 + 1
+	# 무력화된 돌격수(모든 장비 파괴)의 황동 흉갑을 수리 → 무력화 해제, 충돌력 기본 5 + 1
 	var main := _make_main()
-	var u := _setup(main, [["정비공", P, O], ["전사", P, O + E], ["고블린", X, _far(11, 0), ["boots", "sword"]]])
-	var warrior: Character = u["전사"]
+	var u := _setup(main, [["정비공", P, O], ["돌격수", P, O + E], ["유적 파수기", X, _far(11, 0), ["boots", "sword"]]])
+	var warrior: Character = u["돌격수"]
 	warrior.set_total_hp(0)
 	_repair(main, u["정비공"], warrior, 3)
 	await _execute(main)
@@ -205,7 +205,7 @@ func test_execute_repair_revives_and_restores_passive() -> String:
 	if warrior.is_incapacitated() or warrior.incap_left != 0 or warrior.get_status_text() != "":
 		err = "무력화가 풀리지 않음: %s" % warrior.get_status_text()
 	elif warrior.equipment[3].durability != 2 or warrior.collision_power != 6:
-		err = "철갑 복구: 체력 %d 충돌력 %d" % [warrior.equipment[3].durability, warrior.collision_power]
+		err = "황동 흉갑 복구: 체력 %d 충돌력 %d" % [warrior.equipment[3].durability, warrior.collision_power]
 	elif main.turns.last_attack.attack.repairs[0].restored != true:
 		err = "복구 결과 없음"
 	main.queue_free()
@@ -213,25 +213,25 @@ func test_execute_repair_revives_and_restores_passive() -> String:
 
 
 func test_restored_iron_counts_in_same_turn_push() -> String:
-	# 방패 밀치기 대상 T(기본 3, 철갑 파괴 → 3). 같은 턴 수리로 철갑 복구 → 4 > 뒤 고블린 3 → 고블린을 밀어냄
+	# 방패 밀치기 대상 T(기본 3, 황동 흉갑 파괴 → 3). 같은 턴 수리로 황동 흉갑 복구 → 4 > 뒤 유적 파수기 3 → 유적 파수기을 밀어냄
 	var main := _make_main()
-	var u := _setup(main, [["전사", X, O + W], ["대상", P, O, ["boots", "iron"]], ["고블린", P, O + E, ["boots", "sword"]],
+	var u := _setup(main, [["돌격수", X, O + W], ["대상", P, O, ["boots", "iron"]], ["유적 파수기", P, O + E, ["boots", "sword"]],
 			["정비공", P, O + NE + W]])
 	var t: Character = u["대상"]
 	t.equipment[1].durability = 0
 	t.refresh_state()
-	var bash := TurnManager.attack_orders([Order.new(u["전사"], u["전사"].get_action("shield_bash"), O, t)] as Array[Order])
+	var bash := TurnManager.attack_orders([Order.new(u["돌격수"], u["돌격수"].get_action("shield_bash"), O, t)] as Array[Order])
 	var fix := Order.new(u["정비공"], u["정비공"].get_action("repair"), O, t)
 	fix.slot = 1
 	var r := TurnManager.compute_attacks(main.map, bash, {}, 3, null, TurnManager.repair_orders([fix] as Array[Order]))
 	var err := ""
 	if r.attack.gear[t][1] != 2:
-		err = "철갑 수리 안 됨: %s" % [r.attack.gear[t]]
-	elif r.push.positions[u["고블린"]] == O + E:
-		err = "복구된 철갑이 같은 턴 밀침 충돌력에 반영되지 않음"
-	# 수리가 없으면 3 대 3 → 고블린이 그대로
+		err = "황동 흉갑 수리 안 됨: %s" % [r.attack.gear[t]]
+	elif r.push.positions[u["유적 파수기"]] == O + E:
+		err = "복구된 황동 흉갑이 같은 턴 밀침 충돌력에 반영되지 않음"
+	# 수리가 없으면 3 대 3 → 유적 파수기이 그대로
 	var r2 := TurnManager.compute_attacks(main.map, bash, {}, 3)
-	if err == "" and r2.push.positions[u["고블린"]] != O + E:
-		err = "시나리오 오류: 수리 없이도 고블린이 밀림"
+	if err == "" and r2.push.positions[u["유적 파수기"]] != O + E:
+		err = "시나리오 오류: 수리 없이도 유적 파수기이 밀림"
 	main.queue_free()
 	return err

@@ -70,22 +70,22 @@ func test_turn_one_plans_at_start() -> String:
 
 func test_attack_nearest_then_lowest_hp_strongest_skill() -> String:
 	var main := _make_main()
-	# 적(검 3·지팡이 2) 옆에 전사(HP 10)와 궁수(HP 3): 같은 거리 → HP 낮은 궁수, 둘 다 닿음 → 피해 큰 베기
-	var u := _setup(main, [["적", X, O, ["boots", "staff", "sword"]], ["전사", P, O + E], ["궁수", P, O + W]])
-	u["궁수"].set_total_hp(3)
+	# 적(톱날검 3·소이탄 투척기 2) 옆에 돌격수(HP 10)와 사수(HP 3): 같은 거리 → HP 낮은 사수, 둘 다 닿음 → 피해 큰 베기
+	var u := _setup(main, [["적", X, O, ["boots", "staff", "sword"]], ["돌격수", P, O + E], ["사수", P, O + W]])
+	u["사수"].set_total_hp(3)
 	main._start_enemy_turn()
 	var o := _plan(main, u["적"])
 	var err := ""
 	if o == null or o.action.id != "slash" or o.target != O + W:
 		err = "인접 공격: %s" % main.plan_text(o)
-	# 거리 2 에만 아군 → 검은 안 닿음 → 화염구
-	main.map.place_character(u["전사"], O + E * 2)
-	main.map.place_character(u["궁수"], O + W * 4)
+	# 거리 2 에만 아군 → 검은 안 닿음 → 소이탄
+	main.map.place_character(u["돌격수"], O + E * 2)
+	main.map.place_character(u["사수"], O + W * 4)
 	main._start_enemy_turn()
 	o = _plan(main, u["적"])
 	if err == "" and (o == null or o.action.id != "fireball" or o.target != O + E * 2):
 		err = "거리 2 공격: %s" % main.plan_text(o)
-	if err == "" and u["적"].get_intent() != "화염구":
+	if err == "" and u["적"].get_intent() != "소이탄":
 		err = "표지: %s" % u["적"].get_intent()
 	main.queue_free()
 	return err
@@ -93,15 +93,15 @@ func test_attack_nearest_then_lowest_hp_strongest_skill() -> String:
 
 func test_move_closer_charge_and_avoid_other_enemies() -> String:
 	var main := _make_main()
-	# 장화만 가진 적: 인접 아군 칸으로 돌진 (거리 1 → 0)
-	var u := _setup(main, [["돌격", X, O, ["boots"]], ["궁수", P, O + E]])
+	# 증기 부츠만 가진 적: 인접 아군 칸으로 돌진 (거리 1 → 0)
+	var u := _setup(main, [["돌격", X, O, ["boots"]], ["사수", P, O + E]])
 	var o := _plan(main, u["돌격"])
 	var err := ""
 	if o == null or o.action.id != "move" or o.target != O + E:
 		err = "아군 칸 돌진: %s" % main.plan_text(o)
 	# 두 적이 같은 칸을 원함: 먼저 결정하는 적((행, 열) 순)이 차지, 다음 적은 다른 칸
-	# 궁수 O, 적A O+NW+NW (행 위), 적B O+W+W. 적이 서 있는 칸은 후보에서 제외
-	u = _setup(main, [["궁수", P, O], ["적A", X, O + NW * 2, ["boots"]], ["적B", X, O + NW + W, ["boots"]]])
+	# 사수 O, 적A O+NW+NW (행 위), 적B O+W+W. 적이 서 있는 칸은 후보에서 제외
+	u = _setup(main, [["사수", P, O], ["적A", X, O + NW * 2, ["boots"]], ["적B", X, O + NW + W, ["boots"]]])
 	var a := _plan(main, u["적A"])
 	var b := _plan(main, u["적B"])
 	if err == "" and (a == null or b == null):
@@ -118,14 +118,14 @@ func test_move_closer_charge_and_avoid_other_enemies() -> String:
 
 func test_wait_when_no_action_or_cannot_approach() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["빈손", X, O, ["leather"]], ["궁수", P, O + E * 3]])
+	var u := _setup(main, [["빈손", X, O, ["leather"]], ["사수", P, O + E * 3]])
 	var err := ""
 	if not main.turns.has_enemy_plan(u["빈손"]) or _plan(main, u["빈손"]) != null:
 		err = "행동 장비 없는 적이 대기가 아님"
 	elif u["빈손"].get_intent() != "대기":
 		err = "대기 표지: %s" % u["빈손"].get_intent()
 	# 앞을 다른 적들이 막아 다가갈 칸이 없음 → 대기 (같은 거리 이동은 하지 않음)
-	u = _setup(main, [["갇힌적", X, O, ["boots"]], ["궁수", P, O + E * 3],
+	u = _setup(main, [["갇힌적", X, O, ["boots"]], ["사수", P, O + E * 3],
 			["막이1", X, O + E, []], ["막이2", X, O + NE, []], ["막이3", X, O + SE, []]])
 	if err == "" and _plan(main, u["갇힌적"]) != null:
 		err = "다가갈 수 없는데 이동: %s" % main.plan_text(_plan(main, u["갇힌적"]))
@@ -150,7 +150,7 @@ func test_decision_is_deterministic() -> String:
 
 func test_warning_includes_enemy_move_and_hover_panel() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["돌격", X, O, ["boots"]], ["궁수", P, O + E]])
+	var u := _setup(main, [["돌격", X, O, ["boots"]], ["사수", P, O + E]])
 	var err := ""
 	if main.map.get_collision_warnings().get(O + E, 0) != 2:
 		err = "적 돌진 칸에 `!` 없음: %s" % main.map.get_collision_warnings()
@@ -164,7 +164,7 @@ func test_warning_includes_enemy_move_and_hover_panel() -> String:
 		err = "패널 예정 행동: %s" % (pl.text if pl else "없음")
 	main.deselect()
 	# 적 공격 대상 칸 호버
-	u = _setup(main, [["검적", X, O, ["sword"]], ["궁수", P, O + E]])
+	u = _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E]])
 	main._on_hovered_tile_changed(O + E, true)
 	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 검적 베기 (피해 3)"):
 		err = "공격 칸 호버: %s" % main.info_label.text
@@ -175,17 +175,17 @@ func test_warning_includes_enemy_move_and_hover_panel() -> String:
 
 
 func test_enemy_charge_arrival_bonus_executes_with_player_orders() -> String:
-	# 고블린(3) 이 궁수(2) 칸으로 돌진 → 도착 +2 = 5 로 칸 차지, 궁수는 밀림. 같은 턴에 전사 이동도 함께 실행
+	# 유적 파수기(3) 이 사수(2) 칸으로 돌진 → 도착 +2 = 5 로 칸 차지, 사수는 밀림. 같은 턴에 돌격수 이동도 함께 실행
 	var main := _make_main()
-	var u := _setup(main, [["고블린", X, O, ["boots"]], ["궁수", P, O + E], ["전사", P, O + SE * 3]])
-	main.turns.set_order(Order.new(u["전사"], u["전사"].get_action("move"), O + SE * 3 + E))
+	var u := _setup(main, [["유적 파수기", X, O, ["boots"]], ["사수", P, O + E], ["돌격수", P, O + SE * 3]])
+	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("move"), O + SE * 3 + E))
 	await _execute(main)
 	var err := ""
-	if u["고블린"].tile != O + E:
-		err = "적 돌진 결과: 고블린 %s" % u["고블린"].tile
-	elif u["궁수"].tile == O + E:
-		err = "궁수가 밀리지 않음"
-	elif u["전사"].tile != O + SE * 3 + E:
+	if u["유적 파수기"].tile != O + E:
+		err = "적 돌진 결과: 유적 파수기 %s" % u["유적 파수기"].tile
+	elif u["사수"].tile == O + E:
+		err = "사수가 밀리지 않음"
+	elif u["돌격수"].tile != O + SE * 3 + E:
 		err = "아군 이동이 함께 실행되지 않음"
 	main.queue_free()
 	return err
@@ -193,28 +193,28 @@ func test_enemy_charge_arrival_bonus_executes_with_player_orders() -> String:
 
 func test_enemy_attack_hits_or_misses_after_dodge() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["검적", X, O, ["sword"]], ["궁수", P, O + E], ["전사", P, O + W]])
-	# 같은 거리: 전사 10 / 궁수 6 → HP 낮은 궁수를 베기 예정 (오브젝트 지정형 — 궁수 캐릭터).
-	# 궁수가 2칸 거리로 피함 → 도착 순간 사거리 밖 → 취소 (I-006)
+	var u := _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E], ["돌격수", P, O + W]])
+	# 같은 거리: 돌격수 10 / 사수 6 → HP 낮은 사수를 베기 예정 (오브젝트 지정형 — 사수 캐릭터).
+	# 사수가 2칸 거리로 피함 → 도착 순간 사거리 밖 → 취소 (I-006)
 	var plan := _plan(main, u["검적"])
 	var err := ""
-	if plan == null or plan.target_character != u["궁수"]:
+	if plan == null or plan.target_character != u["사수"]:
 		err = "예정: %s" % main.plan_text(plan)
 	else:
-		main.turns.set_order(Order.new(u["궁수"], u["궁수"].get_action("move"), O + E + E))
+		main.turns.set_order(Order.new(u["사수"], u["사수"].get_action("move"), O + E + E))
 		await _execute(main)
-		if u["궁수"].hp != 7:
-			err = "피한 궁수가 맞음: HP %d" % u["궁수"].hp
+		if u["사수"].hp != 7:
+			err = "피한 사수가 맞음: HP %d" % u["사수"].hp
 		elif main.turns.last_result.cancelled.size() != 1:
 			err = "사거리 이탈 취소 없음: %s" % main.turns.last_result.cancelled
-	# 피하지 않으면 맞음 (가죽 갑옷 -1 → 2)
+	# 피하지 않으면 맞음 (가죽 비행복 -1 → 2)
 	if err == "":
 		while main.turn_banner.is_playing:
 			await get_tree().process_frame
-		u = _setup(main, [["검적", X, O, ["sword"]], ["궁수", P, O + E]])
+		u = _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E]])
 		await _execute(main)
-		if u["궁수"].hp != 7 - 2:
-			err = "예고된 공격이 맞지 않음: HP %d" % u["궁수"].hp
+		if u["사수"].hp != 7 - 2:
+			err = "예고된 공격이 맞지 않음: HP %d" % u["사수"].hp
 	main.queue_free()
 	return err
 
@@ -223,7 +223,7 @@ func test_new_plans_after_turn_banner() -> String:
 	var main := _make_main()
 	var goblin: Character = null
 	for ch: Character in main.map.get_characters():
-		if ch.display_name == "고블린":
+		if ch.display_name == "유적 파수기":
 			goblin = ch
 	var first: Order = main.turns.get_enemy_plan(goblin)
 	main.execute_orders()
@@ -238,7 +238,7 @@ func test_new_plans_after_turn_banner() -> String:
 		if not main.turns.has_enemy_plan(goblin):
 			err = "다음 턴 계획 없음"
 		elif goblin.tile != first.target:
-			err = "고블린이 예정대로 이동하지 않음: %s → %s" % [goblin.tile, first.target]
+			err = "유적 파수기이 예정대로 이동하지 않음: %s → %s" % [goblin.tile, first.target]
 		elif o == null or o.origin != goblin.tile:
 			err = "새 계획이 아님: %s" % main.plan_text(o)
 		elif goblin.get_intent() == "":

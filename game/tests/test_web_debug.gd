@@ -14,12 +14,12 @@ func test_query_tile_unit_button_state() -> String:
 		await get_tree().process_frame
 	var dbg: Node = get_tree().root.get_node("WebDebug")
 	var err := ""
-	var warrior_pos = dbg.query("unit", "전사", main)
-	var tile_pos = dbg.query("tile", [2, 3], main)  # 전사 시작 위치
+	var warrior_pos = dbg.query("unit", "돌격수", main)
+	var tile_pos = dbg.query("tile", [2, 3], main)  # 돌격수 시작 위치
 	if warrior_pos == null or tile_pos == null:
 		err = "위치 질의 실패: %s / %s" % [warrior_pos, tile_pos]
 	elif warrior_pos != tile_pos:
-		err = "전사 위치 %s != 타일 (2,3) %s" % [warrior_pos, tile_pos]
+		err = "돌격수 위치 %s != 타일 (2,3) %s" % [warrior_pos, tile_pos]
 	elif dbg.query("unit", "없는이름", main) != null:
 		err = "없는 캐릭터가 null 이 아님"
 	if err == "":
@@ -38,7 +38,7 @@ func test_query_tile_unit_button_state() -> String:
 		main.deselect()
 	if err == "":
 		var st: Dictionary = dbg.query("state", null, main)
-		if st.state != "IDLE" or st.turn != 1 or st.units.get("궁수") != [1, 5]:
+		if st.state != "IDLE" or st.turn != 1 or st.units.get("사수") != [1, 5]:
 			err = "상태: %s" % st
 	main.queue_free()
 	return err
@@ -48,15 +48,15 @@ func test_query_arrange() -> String:
 	var main := _make_main()
 	await get_tree().process_frame
 	var dbg: Node = get_node("/root/WebDebug")
-	var st = dbg.query("arrange", { "오크": null, "고블린": [0, 0] }, main)
+	var st = dbg.query("arrange", { "바위 갑각수": null, "유적 파수기": [0, 0] }, main)
 	var err := ""
 	if st == null:
 		err = "arrange 실패"
-	elif st.units.has("오크") or st.units.get("고블린") != [0, 0]:
+	elif st.units.has("바위 갑각수") or st.units.get("유적 파수기") != [0, 0]:
 		err = "배치 결과: %s" % [st.units]
 	elif st.outcome != "NONE":
 		err = "outcome: %s" % st.outcome
-	elif dbg.query("arrange", { "전사": [0, 0] }, main) != null:
+	elif dbg.query("arrange", { "돌격수": [0, 0] }, main) != null:
 		err = "다른 캐릭터가 있는 칸에 배치됨"
 	main.queue_free()
 	return err

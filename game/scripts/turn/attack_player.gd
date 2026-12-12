@@ -16,11 +16,11 @@ const MISS_FONT_SIZE := 15
 const DAMAGE_COLOR := Color(1.0, 0.25, 0.2)
 const MISS_COLOR := Color(0.75, 0.75, 0.78)
 const MISS_TEXT := "빗나감"
-## 장비 파괴 글자 `검 파괴` (작은 주황)
+## 장비 파괴 글자 `톱날검 파괴` (작은 주황)
 const BREAK_FONT_SIZE := 14
 const BREAK_COLOR := Color(1.0, 0.62, 0.2)
 const BREAK_SUFFIX := " 파괴"
-## 수리 글자 `+2`, 파괴됐던 장비가 살아나면 `검 복구` (초록, I-008)
+## 수리 글자 `+2`, 파괴됐던 장비가 살아나면 `톱날검 복구` (초록, I-008)
 const REPAIR_FONT_SIZE := 22
 const REPAIR_COLOR := Color(0.4, 1.0, 0.5)
 const RESTORE_SUFFIX := " 복구"

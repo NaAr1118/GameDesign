@@ -7,21 +7,21 @@
 //   위치 지정 (click / rclick / move 의 값):
 //     [x, y]                 1280x720 기준 화면 픽셀
 //     {"tile": [열, 행]}      타일 중심 (offset 좌표, 게임에 물어봄 — 카메라 확대 중에도 정확)
-//     {"unit": "전사"}        캐릭터 위치
+//     {"unit": "돌격수"}        캐릭터 위치
 //     {"button": "이동"}      보이는 버튼 (글자가 같은 버튼 우선, 없으면 글자를 포함하는 버튼)
 //   입력:  {"click": 위치} {"rclick": 위치} {"move": 위치} {"drag": [x1,y1,x2,y2]} {"key": "Escape"}
 //   대기:  {"wait": ms} (기본 600)   {"waitIdle": true} 명령 실행·배너가 끝나 입력 가능(IDLE)하거나 게임 종료(GAME_OVER)까지
-//   준비:  {"arrange": {"고블린": [0, 0], "오크": null}}  캐릭터 배치 변경(null = 맵에서 뺌). 대기 상태에서만, 단계 맨 앞에 실행
+//   준비:  {"arrange": {"유적 파수기": [0, 0], "바위 갑각수": null}}  캐릭터 배치 변경(null = 맵에서 뺌). 대기 상태에서만, 단계 맨 앞에 실행
 //   기록:  {"shot": "이름"} 스크린샷   {"state": "이름"} 게임 상태(JSON)를 출력
-//   검사:  {"expect": {"전사": [3, 3], "고블린": null, "turn": 2, "outcome": "VICTORY"}}
+//   검사:  {"expect": {"돌격수": [3, 3], "유적 파수기": null, "turn": 2, "outcome": "VICTORY"}}
 //          캐릭터 위치(null = 제거됨)·turn·state·orders·outcome(NONE/VICTORY/DEFEAT/DRAW)·hp({이름: HP} 전체). 다르면 실패
 //   연출:  {"clip": "이름", "ms": 2000, "fps": 10, "crop": [x, y, w, h]}
 //          이 단계의 입력 직전부터 ms 동안을 녹화해 out_dir/<이름>.png 한 장(프레임 격자, 시간 표시)으로 저장.
 //          스크린샷 한 장이 수백 ms 걸려 짧은 애니메이션은 shot 으로 놓치므로 clip 을 쓴다. (wait 기본값 = ms)
 //          clip 이 하나라도 있으면 자동으로 녹화한다 (ffmpeg 필요). VERIFY_VIDEO=1 이면 clip 없이도 녹화만 남김.
 // 주소 검색 문자열: VERIFY_QUERY='?seed=1' 이면 난수 고정 (피해 분배·충돌 비켜나기 재현)
-// 예: [{"click":{"unit":"마법사"}}, {"click":{"button":"이동"}}, {"click":{"tile":[1,5]}},
-//      {"click":{"button":"명령 실행"}, "clip":"t1", "ms":2500}, {"waitIdle":true}, {"expect":{"궁수":[1,4]}}]
+// 예: [{"click":{"unit":"척탄수"}}, {"click":{"button":"이동"}}, {"click":{"tile":[1,5]}},
+//      {"click":{"button":"명령 실행"}, "clip":"t1", "ms":2500}, {"waitIdle":true}, {"expect":{"사수":[1,4]}}]
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const http = require('http');

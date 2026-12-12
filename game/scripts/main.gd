@@ -29,12 +29,12 @@ const CAMERA_DURATION := 0.35
 
 ## 시작 배치 (offset 좌표 col,row → 이름, 팀)
 const START_UNITS := [
-	{ "name": "전사", "team": Character.Team.PLAYER, "col": 2, "row": 3 },
-	{ "name": "궁수", "team": Character.Team.PLAYER, "col": 1, "row": 5 },
-	{ "name": "마법사", "team": Character.Team.PLAYER, "col": 2, "row": 6 },
+	{ "name": "돌격수", "team": Character.Team.PLAYER, "col": 2, "row": 3 },
+	{ "name": "사수", "team": Character.Team.PLAYER, "col": 1, "row": 5 },
+	{ "name": "척탄수", "team": Character.Team.PLAYER, "col": 2, "row": 6 },
 	{ "name": "정비공", "team": Character.Team.PLAYER, "col": 1, "row": 4 },
-	{ "name": "고블린", "team": Character.Team.ENEMY, "col": 9, "row": 2 },
-	{ "name": "오크", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
+	{ "name": "유적 파수기", "team": Character.Team.ENEMY, "col": 9, "row": 2 },
+	{ "name": "바위 갑각수", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
 ]
 
 var state: State = State.IDLE

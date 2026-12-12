@@ -1,10 +1,10 @@
 # I-009 게임 컨셉 · 세계관 (알바트로스) 반영과 명칭 교체
 
-- 상태: 📝 todo
+- 상태: ✅ done
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [GDD](../../design/GDD.md), [캐릭터](../../design/systems/character.md), [장비 / 공격](../../design/systems/combat.md), [적 행동](../../design/systems/enemy_ai.md)
 - 관련 아이디어: [I-006](../done/I-006-targeting-types.md), [I-007](../done/I-007-equipment-durability.md), [I-008](../done/I-008-mechanic-repair.md) — 세 문서는 옛 명칭(전사·고블린·화염구 등)으로 쓰여 있다. 아래 [명칭 대응표](#명칭-대응표)로 읽는다
-- 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
+- 구현: R-020, 빌드 #56, 2026-12-12
 
 ## 의도
 
@@ -185,12 +185,12 @@
 
 ## 완료 기준
 
-- [ ] `design/concept.md` 에 위 1장 컨셉 내용이 있고, GDD 의 가제·개요·시스템 목록에서 링크된다
-- [ ] 게임 화면의 모든 캐릭터·장비·기술 이름이 대응표의 새 이름으로 나온다 (옛 이름이 화면에 남지 않음)
-- [ ] 적의 장비가 부위·부품 이름(보행 다리, 절단 팔, 다리, 집게, 바위 껍질)으로 나온다
-- [ ] 바뀐 이름 외의 규칙·수치·위치는 그대로다 (기존 테스트가 이름만 바꿔서 통과)
-- [ ] `design/systems/` 문서의 캐릭터·장비 표가 새 이름으로 갱신된다
-- [ ] verify_web 시나리오에서 `{"unit":"돌격수"}` 등 새 이름으로 캐릭터를 찾을 수 있다
+- [x] `design/concept.md` 에 위 1장 컨셉 내용이 있고, GDD 의 가제·개요·시스템 목록에서 링크된다 — `design/concept.md` 작성, GDD 가제·1장 개요·시스템 목록 첫 행에서 링크
+- [x] 게임 화면의 모든 캐릭터·장비·기술 이름이 대응표의 새 이름으로 나온다 (옛 이름이 화면에 남지 않음) — `test_names.test_start_units_use_new_names`, `test_no_old_names_in_equipment_or_actions`, 코드 전체 grep 으로 옛 이름 없음, verify_web 화면 확인
+- [x] 적의 장비가 부위·부품 이름(보행 다리, 절단 팔, 다리, 집게, 바위 껍질)으로 나온다 — `test_combat.test_equipment_catalog_and_start_loadout`, `test_names.test_enemy_parts_same_effects_as_ally_gear`, verify_web(바위 갑각수 패널 `다리 · 집게 — 집게질 · 바위 껍질`, 실행 `보행 다리 파괴`)
+- [x] 바뀐 이름 외의 규칙·수치·위치는 그대로다 (기존 테스트가 이름만 바꿔서 통과) — 기존 테스트 이름만 바꿔 131개 전부 통과 (HP·충돌력·행동 같음)
+- [x] `design/systems/` 문서의 캐릭터·장비 표가 새 이름으로 갱신된다 — actions·character·collision·combat·enemy_ai·selection 표·예시 갱신 (변경 이력 행은 옛 이름 유지)
+- [x] verify_web 시나리오에서 `{"unit":"돌격수"}` 등 새 이름으로 캐릭터를 찾을 수 있다 — `{"unit":"바위 갑각수"}`, `{"unit":"돌격수"}` 등으로 클릭·arrange·expect 동작
 
 ## 열린 질문
 
@@ -201,10 +201,14 @@
 
 ## 구현 결과
 
-(구현 세션이 done 으로 옮길 때 채움)
+- 계획대로 구현. 1장은 [design/concept.md](../../design/concept.md) 로 옮겼고 열린 질문도 그 문서 '미정'에 옮김.
+- 구현 방식: 적 전용 장비는 `Equipment.CATALOG` 에 별도 id 5개(`walker_legs`·`cutter_arm`·`legs`·`claw`·`rock_shell`)로 추가. 아군 장비 id(`sword` 등)·행동 id(`slash`·`fireball` 등)는 그대로, 집게질만 새 행동 id `pinch`.
+- 정비공(I-008, 이 세션에서 먼저 구현)은 이름 유지.
+- 남은 미결: 이름이 길어져(유적 파수기·바위 갑각수) 이웃 칸 캐릭터의 이름표가 서로 맞닿아 보인다. 연출(이름표 크기·줄임) 작업 때 함께 본다.
 
 ## 변경 이력
 
 | 날짜 | 세션 | 내용 |
 |---|---|---|
 | 2026-12-12 | 아이디어 | 작성 |
+| 2026-12-12 | 구현 | R-020 / 빌드 #56 구현 완료, done 으로 이동 |

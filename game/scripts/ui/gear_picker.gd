@@ -1,7 +1,7 @@
 class_name GearPicker
 extends PanelContainer
 ## 수리할 장비 선택 창 (I-008). 수리 대상 아군을 클릭하면 그 캐릭터 옆에 뜨는 작은 목록.
-## 줄: `1. 검  2/3`, 파괴 `3. 방패  파괴`, 가득 찬 장비 `… (가득)`. 빈 슬롯은 안 보임. 줄 클릭 → slot_chosen.
+## 줄: `1. 톱날검  2/3`, 파괴 `3. 황동 방패  파괴`, 가득 찬 장비 `… (가득)`. 빈 슬롯은 안 보임. 줄 클릭 → slot_chosen.
 ## 닫기·되돌아가기(우클릭/ESC/창 밖 클릭)는 main 이 처리한다.
 ## 기획: design/systems/combat.md
 

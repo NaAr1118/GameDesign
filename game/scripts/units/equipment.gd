@@ -8,14 +8,20 @@ enum Kind { ACTION, PASSIVE }
 ## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위]
 ## (이동은 "move", 수리는 "repair")
 const CATALOG := {
-	"boots": { "name": "장화", "hp": 2, "action": "move" },
-	"sword": { "name": "검", "hp": 3, "action": ["slash", "베기", 1, 1, 3, false, "object", 0] },
-	"shield": { "name": "방패", "hp": 4, "action": ["shield_bash", "방패 밀치기", 1, 1, 1, true, "object", 0] },
-	"bow": { "name": "활", "hp": 2, "action": ["shoot", "사격", 2, 3, 2, false, "object", 0] },
-	"staff": { "name": "지팡이", "hp": 2, "action": ["fireball", "화염구", 1, 2, 2, false, "tile", 1] },
-	"leather": { "name": "가죽 갑옷", "hp": 3, "damage_reduction": 1, "desc": "받는 피해 -1 (최소 1)" },
-	"iron": { "name": "철갑", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1" },
+	"boots": { "name": "증기 부츠", "hp": 2, "action": "move" },
+	"sword": { "name": "톱날검", "hp": 3, "action": ["slash", "베기", 1, 1, 3, false, "object", 0] },
+	"shield": { "name": "황동 방패", "hp": 4, "action": ["shield_bash", "방패 밀치기", 1, 1, 1, true, "object", 0] },
+	"bow": { "name": "증기 소총", "hp": 2, "action": ["shoot", "사격", 2, 3, 2, false, "object", 0] },
+	"staff": { "name": "소이탄 투척기", "hp": 2, "action": ["fireball", "소이탄", 1, 2, 2, false, "tile", 1] },
+	"leather": { "name": "가죽 비행복", "hp": 3, "damage_reduction": 1, "desc": "받는 피해 -1 (최소 1)" },
+	"iron": { "name": "황동 흉갑", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1" },
 	"repair_kit": { "name": "수리 도구", "hp": 2, "action": "repair" },
+	# 적 전용 — 몸 부위·기계 부품 (I-009). 효과는 대응하는 아군 장비와 같고 이름만 다름
+	"walker_legs": { "name": "보행 다리", "hp": 2, "action": "move" },
+	"cutter_arm": { "name": "절단 팔", "hp": 3, "action": ["slash", "베기", 1, 1, 3, false, "object", 0] },
+	"legs": { "name": "다리", "hp": 2, "action": "move" },
+	"claw": { "name": "집게", "hp": 3, "action": ["pinch", "집게질", 1, 1, 3, false, "object", 0] },
+	"rock_shell": { "name": "바위 껍질", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1" },
 }
 
 var id: String

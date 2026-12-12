@@ -11,30 +11,30 @@ const TEAM_COLORS := {
 }
 
 ## 캐릭터별 기본 충돌력 (design/systems/collision.md). 표에 없는 이름은 DEFAULT_COLLISION_POWER.
-## 실제 충돌력 = 기본 + 지속 장비(철갑 +1).
+## 실제 충돌력 = 기본 + 지속 장비(황동 흉갑 +1).
 const COLLISION_POWER := {
-	"전사": 5,
-	"궁수": 2,
-	"마법사": 2,
-	"고블린": 3,
-	"오크": 6,
+	"돌격수": 5,
+	"사수": 2,
+	"척탄수": 2,
+	"유적 파수기": 3,
+	"바위 갑각수": 6,
 	"정비공": 2,
 }
 const DEFAULT_COLLISION_POWER := 3
 
 ## 시작 장비 (슬롯 순). 표에 없는 이름은 기본값. HP 는 장비 체력의 합 (I-007). 기획: design/systems/combat.md
 const START_EQUIPMENT := {
-	"전사": ["boots", "sword", "shield", "iron"],
-	"궁수": ["boots", "bow", "leather"],
-	"마법사": ["boots", "staff"],
-	"고블린": ["boots", "sword"],
-	"오크": ["boots", "sword", "iron"],
+	"돌격수": ["boots", "sword", "shield", "iron"],
+	"사수": ["boots", "bow", "leather"],
+	"척탄수": ["boots", "staff"],
+	"유적 파수기": ["walker_legs", "cutter_arm"],
+	"바위 갑각수": ["legs", "claw", "rock_shell"],
 	"정비공": ["boots", "repair_kit", "leather"],
 }
 const DEFAULT_EQUIPMENT := ["boots"]
 ## 장비 슬롯 수 (자유 슬롯, 비워 둘 수 있음)
 const MAX_SLOTS := 4
-## 받는 피해의 최솟값 (가죽 갑옷 등으로 줄어도)
+## 받는 피해의 최솟값 (가죽 비행복 등으로 줄어도)
 const MIN_DAMAGE := 1
 ## 무력화(모든 장비 파괴) 후 이 턴 수 안에 수리받지 못하면 제거 (I-007)
 const INCAP_TURNS := 3
