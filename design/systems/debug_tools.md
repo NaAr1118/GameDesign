@@ -1,9 +1,9 @@
 # 디버그 / 성능 도구
 
 - 상태: ✅ 구현
-- 관련 요청: R-004, R-011
-- 코드: `game/scripts/debug/perf_overlay.gd` (autoload `PerfOverlay`), `game/scripts/debug/web_debug.gd` (autoload `WebDebug`), `tools/perf_web.js`, `tools/verify_web.js`
-- 테스트: `game/tests/test_performance.gd` (성능 구조 회귀 테스트), `game/tests/test_web_debug.gd`
+- 관련 요청: R-004, R-011, R-022 (테스트 실행기 스크립트 오류 감지)
+- 코드: `game/scripts/debug/perf_overlay.gd` (autoload `PerfOverlay`), `game/scripts/debug/web_debug.gd` (autoload `WebDebug`), `tools/perf_web.js`, `tools/verify_web.js`, `game/tests/run_tests.gd` + `tools/run_tests.sh` (헤드리스 테스트 실행기)
+- 테스트: `game/tests/test_performance.gd` (성능 구조 회귀 테스트), `game/tests/test_web_debug.gd`, `game/tests/test_runner.gd`
 
 ## 목적
 
@@ -57,6 +57,15 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 | `window.godotQuery(kind, argJson)` | 결과 JSON 을 `window.godotResult` 에 동기 기록. kind: `tile`, `unit`, `button`(화면 안에 보이는 버튼만), `state`(`outcome` 포함), `arrange`(배치 변경, 검증용) |
 | 성능 | 매 프레임 하는 일 없음, 질의가 올 때만 계산. 플레이어 화면에 영향 없음 |
 
+## 테스트 실행기 (tools/run_tests.sh → game/tests/run_tests.gd)
+
+| 항목 | 내용 |
+|---|---|
+| 대상 | `game/tests/test_*.gd` 의 `test_*` 메서드. 실패 시 사유 문자열, 성공 시 `""` 반환 |
+| 실패로 세는 것 | ① 사유 문자열 반환 ② 문자열이 아닌 값(오류로 중단) ③ 스크립트 파싱 실패 ④ **테스트 도중 SCRIPT ERROR** — Godot 는 없는 키 읽기 같은 오류를 찍고 계속 진행해 `""` 를 반환할 수 있으므로, 엔진 로그(`OS.add_logger`)로 받아 그 테스트를 실패 처리. 출력: `FAIL 파일::테스트 — SCRIPT ERROR N개: 문구 (파일:줄 함수)` (최대 3개) ⑤ **테스트 밖 SCRIPT ERROR** (테스트가 끝난 뒤 지연 호출 등) — 마지막에 `FAIL 테스트 밖 SCRIPT ERROR N개` 한 줄 |
+| 세지 않는 것 | 엔진 경고·`push_error` 등 스크립트 오류가 아닌 로그 |
+| 제한 시간 | 120초 (넘으면 `TIMEOUT`, 종료 코드 2). 실패가 있으면 종료 코드 1 |
+
 ## 성능 원칙 (R-004 에서 정함)
 
 - 많은 도형(타일)은 **메시 하나로 묶어** 그린다. 웹 렌더러는 `draw_polygon`/`draw_polyline` 마다 그리기 호출이 따로 생김.
@@ -72,3 +81,4 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 | 2026-12-11 | R-005 | perf_web.js 구간을 명령 접수/명령 실행+턴 배너로 갱신. 첫 명령·첫 배너 prewarm 추가 |
 | 2026-12-12 | R-010 | perf_web.js 충돌 구간 추가, verify_web.js 영상 녹화 옵션(`VERIFY_VIDEO`), `충돌!` 글자·`!` 마커 prewarm |
 | 2026-12-12 | R-011 | 작업 시간 단축: WebDebug 질의 창구, verify_web.js 이름·타일 지정/준비 감지/waitIdle/expect/clip, perf_web.js 기준값 저장·비교 |
+| 2026-12-12 | R-022 | 테스트 실행기: 테스트 도중·테스트 밖 SCRIPT ERROR 를 실패로 셈 (`OS.add_logger`), 실행기 절 추가 |
