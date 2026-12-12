@@ -14,7 +14,7 @@
 //   준비:  {"arrange": {"고블린": [0, 0], "오크": null}}  캐릭터 배치 변경(null = 맵에서 뺌). 대기 상태에서만, 단계 맨 앞에 실행
 //   기록:  {"shot": "이름"} 스크린샷   {"state": "이름"} 게임 상태(JSON)를 출력
 //   검사:  {"expect": {"전사": [3, 3], "고블린": null, "turn": 2, "outcome": "VICTORY"}}
-//          캐릭터 위치(null = 제거됨)·turn·state·orders·outcome(NONE/VICTORY/DEFEAT/DRAW). 다르면 실패
+//          캐릭터 위치(null = 제거됨)·turn·state·orders·outcome(NONE/VICTORY/DEFEAT/DRAW)·hp({이름: HP} 전체). 다르면 실패
 //   연출:  {"clip": "이름", "ms": 2000, "fps": 10, "crop": [x, y, w, h]}
 //          이 단계의 입력 직전부터 ms 동안을 녹화해 out_dir/<이름>.png 한 장(프레임 격자, 시간 표시)으로 저장.
 //          스크린샷 한 장이 수백 ms 걸려 짧은 애니메이션은 shot 으로 놓치므로 clip 을 쓴다. (wait 기본값 = ms)
@@ -29,6 +29,9 @@ const path = require('path');
 
 const root = path.join(__dirname, '..', 'build', 'web');
 const outDir = process.argv[2] || '.';
+// 객체 키 순서와 무관한 비교용 문자열
+const stable = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x))
+  ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x);
 const steps = process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) : [];
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm',
   '.pck': 'application/octet-stream', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -106,8 +109,8 @@ const IDLE_TIMEOUT = 30000;
       if (s.expect) {
         const st = await query('state');
         for (const [k, v] of Object.entries(s.expect)) {
-          const got = ['turn', 'state', 'orders', 'outcome'].includes(k) ? st?.[k] : (st?.units?.[k] ?? null);
-          if (JSON.stringify(got) !== JSON.stringify(v))
+          const got = ['turn', 'state', 'orders', 'outcome', 'hp'].includes(k) ? st?.[k] : (st?.units?.[k] ?? null);
+          if (stable(got) !== stable(v))
             errors.push(`단계 ${i + 1} expect ${k}: ${JSON.stringify(got)} != ${JSON.stringify(v)}`);
         }
       }

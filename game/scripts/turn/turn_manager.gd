@@ -2,7 +2,7 @@ class_name TurnManager
 extends Node
 ## 턴 진행과 명령 접수 관리.
 ## - 캐릭터마다 명령은 최대 1개. 새 명령을 접수하면 기존 명령은 교체된다.
-## - execute_turn(): 접수된 명령을 '일제히' 실행 → 겹친 칸을 충돌로 해소 → 턴을 1 올린다.
+## - execute_turn(): 접수된 이동을 '일제히' 실행 → 겹친 칸을 충돌로 해소 → 공격 판정(피해·제거·밀침) → 턴을 1 올린다.
 ##   충돌 결과는 실행 전에 CollisionResolver 로 미리 계산하고, 연출은 CollisionPlayer 가 재생한다.
 ## 기획: design/systems/turn.md
 
@@ -24,6 +24,8 @@ var _orders: Dictionary[Character, Order] = {}
 var _running := 0
 ## 마지막 실행의 충돌 계산 결과 (테스트·디버그용)
 var last_result: Dictionary = {}
+## 마지막 실행의 공격 계산 결과 { attack: AttackResolver 결과, push: 밀침 충돌 결과 } (공격 없으면 {})
+var last_attack: Dictionary = {}
 
 
 func set_order(order: Order) -> void:
@@ -59,28 +61,58 @@ func execute_turn(map: HexMap) -> void:
 	_orders.clear()
 	orders_changed.emit()
 	last_result = compute_collisions(map, orders)
+	last_attack = {}
 	# 1단계: 모든 이동을 동시에 끝까지
-	_running = orders.size()
+	_running = 0
 	for order in orders:
-		_run(order, map)  # await 하지 않음 → 동시에 시작
+		if order.action is MoveAction:
+			_running += 1
+			_run(order, map)  # await 하지 않음 → 동시에 시작
 	while _running > 0:
 		await get_tree().process_frame
 	# 2단계: 겹침 해소 연출 (점유 정보도 함께 갱신)
+	await _play_collisions(map, last_result.events)
+	if is_game_over():
+		_end_game()
+		return
+	var final_positions: Dictionary = last_result.positions
+	# 3~5단계: 공격 판정 → HP 0 동시 제거 → 밀침
+	var attacks := attack_orders(orders)
+	if not attacks.is_empty():
+		last_attack = compute_attacks(map, attacks, last_result.arrived)
+		var ap := AttackPlayer.new(map)
+		ap.character_removed.connect(_on_character_removed)
+		await ap.play(last_attack.attack)
+		if not (last_attack.attack.killed as Array).is_empty():
+			outcome = judge(map.get_characters())
+		if is_game_over():
+			_end_game()
+			return
+		await _play_collisions(map, last_attack.push.events)
+		if is_game_over():
+			_end_game()
+			return
+		final_positions = last_attack.push.positions
+	_check_result(map, final_positions)
+	turn += 1
+	is_executing = false
+	turn_changed.emit(turn)
+
+
+## 충돌 이벤트 재생. 제거될 때마다 승부 판정 → 승부가 나면 남은 이벤트는 재생하지 않음.
+func _play_collisions(map: HexMap, events: Array) -> void:
 	var player := CollisionPlayer.new(map)
 	player.character_removed.connect(_on_character_removed)
 	player.stop_check = func() -> bool:
 		outcome = judge(map.get_characters())
 		return is_game_over()
-	await player.play(last_result.events)
-	if is_game_over():
-		# 남은 연쇄 연출·계산 결과는 적용하지 않음 (_check_result 생략), 턴도 그대로
-		is_executing = false
-		game_over.emit(outcome)
-		return
-	_check_result(map)
-	turn += 1
+	await player.play(events)
+
+
+## 승부가 남: 남은 연출·계산 결과는 적용하지 않음 (_check_result 생략), 턴도 그대로.
+func _end_game() -> void:
 	is_executing = false
-	turn_changed.emit(turn)
+	game_over.emit(outcome)
 
 
 func is_game_over() -> bool:
@@ -115,6 +147,36 @@ static func compute_collisions(map: HexMap, orders: Array[Order]) -> Dictionary:
 	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set())
 
 
+## 공격 명령 목록 (AttackResolver 입력 형식).
+static func attack_orders(orders: Array[Order]) -> Array:
+	var result: Array = []
+	for order in orders:
+		if order.action is AttackAction:
+			var a := order.action as AttackAction
+			result.append({ "attacker": order.actor, "origin": order.origin, "tile": order.target,
+					"damage": a.damage, "push": a.push })
+	return result
+
+
+## 현재 맵(충돌 해소 후)에서 공격 판정 + 밀침 계산 (순수 계산, 화면 변화 없음).
+## arrived: 충돌 결과의 '도착 칸에 남아 있는 캐릭터' (밀침 충돌에서 도착 보너스).
+static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {}) -> Dictionary:
+	var positions := {}
+	var hp := {}
+	var reduction := {}
+	var power := {}
+	for ch in map.get_characters():
+		positions[ch] = ch.tile
+		hp[ch] = ch.hp
+		reduction[ch] = ch.damage_reduction()
+		power[ch] = ch.collision_power
+	var attack := AttackResolver.resolve(positions, attacks, hp, reduction)
+	for ch in attack.killed:
+		positions.erase(ch)
+	var push := CollisionResolver.resolve_pushes(positions, arrived, attack.pushes, power, map.get_tile_set())
+	return { "attack": attack, "push": push }
+
+
 ## 이동 명령의 대상 칸 (캐릭터 → 칸).
 static func move_targets(orders: Array[Order]) -> Dictionary:
 	var targets := {}
@@ -138,8 +200,7 @@ func _on_character_removed(ch: Character) -> void:
 
 
 ## 연출이 끝난 맵 상태가 계산 결과와 같은지 확인 (다르면 오류 출력).
-func _check_result(map: HexMap) -> void:
-	var positions: Dictionary = last_result.positions
+func _check_result(map: HexMap, positions: Dictionary) -> void:
 	for ch in map.get_characters():
 		if not positions.has(ch) or positions[ch] != ch.tile:
 			push_error("충돌 연출 결과가 계산과 다름: %s" % ch.display_name)

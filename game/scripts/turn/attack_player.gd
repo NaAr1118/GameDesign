@@ -1,0 +1,95 @@
+class_name AttackPlayer
+extends RefCounted
+## AttackResolver 결과의 연출: 모든 피해 숫자·빗나감을 동시에 띄우고 HP 바를 줄인 뒤,
+## HP 0 캐릭터를 동시에 흐리게 지운다. 점유 정보도 함께 갱신.
+## 성능: 글자마다 노드 1개 → 트윈 후 제거. HP 바는 HP 가 바뀔 때만 다시 그림.
+## 기획: design/systems/combat.md
+
+signal character_removed(ch: Character)
+
+const TEXT_SEC := 0.6
+const TEXT_RISE := 30.0
+const REMOVE_SEC := 0.3
+const DAMAGE_FONT_SIZE := 24
+const MISS_FONT_SIZE := 15
+const DAMAGE_COLOR := Color(1.0, 0.25, 0.2)
+const MISS_COLOR := Color(0.75, 0.75, 0.78)
+const MISS_TEXT := "빗나감"
+## 같은 캐릭터가 여러 번 맞으면 숫자를 이만큼씩 비켜 띄움
+const STACK_OFFSET := Vector2(18, -24)
+
+var _map: HexMap
+
+
+func _init(map: HexMap) -> void:
+	_map = map
+
+
+## result: AttackResolver.resolve 의 반환 (key = Character).
+func play(result: Dictionary) -> void:
+	var count := {}  # 칸 → 띄운 글자 수
+	for h: Dictionary in result.hits:
+		var tile: Vector2i = h.tile
+		var n: int = count.get(tile, 0)
+		count[tile] = n + 1
+		var at := _map.tile_to_local(tile) + STACK_OFFSET * n
+		if h.target == null:
+			_float(_make_text(MISS_TEXT, MISS_FONT_SIZE, MISS_COLOR), at)
+		else:
+			_float(_make_text("-%d" % h.amount, DAMAGE_FONT_SIZE, DAMAGE_COLOR), at + Vector2(0, -24))
+	for ch: Character in result.hp:
+		if is_instance_valid(ch):
+			ch.hp = maxi(0, result.hp[ch])
+	if not result.hits.is_empty():
+		await _map.get_tree().create_timer(TEXT_SEC).timeout
+	await _remove_all(result.killed)
+
+
+## 첫 공격 끊김 방지: 피해 숫자·빗나감 글자를 거의 투명하게 한 번 그려 둔다.
+static func prewarm(map: HexMap) -> void:
+	for label in [_make_text("-0123456789", DAMAGE_FONT_SIZE, DAMAGE_COLOR),
+			_make_text(MISS_TEXT, MISS_FONT_SIZE, MISS_COLOR)]:
+		label.modulate.a = 0.01
+		map.effects_root.add_child(label)
+		label.create_tween().tween_callback(label.queue_free).set_delay(0.1)
+
+
+## 여러 캐릭터를 동시에 흐리게 → 맵에서 제거.
+func _remove_all(list: Array) -> void:
+	var alive: Array[Character] = []
+	for ch: Character in list:
+		if is_instance_valid(ch):
+			alive.append(ch)
+	if alive.is_empty():
+		return
+	var tw := alive[0].create_tween().set_parallel()
+	for ch in alive:
+		tw.tween_property(ch, "modulate:a", 0.0, REMOVE_SEC)
+	await tw.finished
+	for ch in alive:
+		_map.remove_character(ch)
+		character_removed.emit(ch)
+		ch.queue_free()
+
+
+func _float(label: Label, at: Vector2) -> void:
+	label.position = at - label.size / 2.0
+	_map.effects_root.add_child(label)
+	var tw := label.create_tween().set_parallel()
+	tw.tween_property(label, "position:y", label.position.y - TEXT_RISE, TEXT_SEC) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(label, "modulate:a", 0.0, TEXT_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(label.queue_free)
+
+
+static func _make_text(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0.1, 0.02, 0.02))
+	label.add_theme_constant_override("outline_size", 5)
+	label.size = Vector2(90, font_size + 8)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label

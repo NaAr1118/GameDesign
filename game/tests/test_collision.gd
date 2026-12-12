@@ -374,18 +374,18 @@ func _execute(main: Node2D) -> void:
 
 func test_collision_power_values_and_display() -> String:
 	var main := _make_main()
-	var expected := { "전사": 5, "궁수": 2, "마법사": 2, "고블린": 3, "오크": 6 }
+	var expected := { "전사": 6, "궁수": 2, "마법사": 2, "고블린": 3, "오크": 7 }  # 철갑 +1 반영 (I-004)
 	var err := ""
 	for n in expected:
 		if _unit(main, n).collision_power != expected[n]:
 			err = "%s 충돌력 %d != %d" % [n, _unit(main, n).collision_power, expected[n]]
 	var warrior := _unit(main, "전사")
 	main.select_character(warrior)
-	if err == "" and not main.panel._info.text.contains("충돌력 5 (이동 시 +2)"):
+	if err == "" and not main.panel._info.text.contains("충돌력 6 (이동 시 +2)"):
 		err = "정보 패널: %s" % main.panel._info.text
 	main.deselect()
 	main._on_hovered_tile_changed(warrior.tile, true)
-	if err == "" and not main.info_label.text.contains("· 충돌력 5"):
+	if err == "" and not main.info_label.text.contains("· 충돌력 6"):
 		err = "호버: %s" % main.info_label.text
 	main.queue_free()
 	return err

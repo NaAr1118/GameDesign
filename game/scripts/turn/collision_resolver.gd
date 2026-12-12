@@ -37,7 +37,8 @@ var _chain := 0
 ## power: key → 기본 충돌력, tiles: 맵 타일 집합 (Vector2i → 아무 값).
 ## key 는 아무 값이나 가능 (게임에서는 Character, 테스트에서는 문자열).
 ## 반환: { "positions": {key: Vector2i}, "removed": [key], "events": [Dictionary],
-##        "hits": [연쇄별 {key: 충돌 횟수}] (연쇄가 끝났을 때의 횟수, 테스트·디버그용) }
+##        "hits": [연쇄별 {key: 충돌 횟수}] (연쇄가 끝났을 때의 횟수, 테스트·디버그용),
+##        "arrived": {key: 칸} (끝났을 때 아직 도착 칸에 있어 보너스를 받는 캐릭터) }
 ## 이벤트 (모두 "chain" 포함):
 ##   overlap {tile, chars}         겹친 칸의 전원 충돌 (①)
 ##   clash   {char, other, from, to} X 가 Y 를 이김 (곧이어 slide)
@@ -53,6 +54,36 @@ static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, t
 		rng.randomize()
 	r._rng = rng
 	return r._resolve(start, targets, power, tiles)
+
+
+## 밀침 처리 (공격의 밀쳐내기): 겹침 없는 배치에서 pushes 를 순서대로, 하나당 연쇄 하나로 밀림 절차 적용.
+## positions: key → 칸, arrived: key → 이동 명령으로 도착한 칸 (그 칸에 있으면 충돌력 보너스),
+## pushes: [[key, 방향 인덱스]]. 이미 제거된 key 는 건너뜀. 반환 형식은 resolve 와 같음 (overlap 이벤트 없음).
+static func resolve_pushes(positions: Dictionary, arrived: Dictionary, pushes: Array, power: Dictionary,
+		tiles: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+	var r := CollisionResolver.new()
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	r._rng = rng
+	r._tiles = tiles
+	r._start = positions
+	r._base = power
+	for key in positions:
+		r._pos[key] = positions[key]
+		r._add(key, positions[key])
+		if arrived.has(key) and arrived[key] == positions[key]:
+			r._arrived[key] = arrived[key]
+	for p: Array in pushes:
+		var key: Variant = p[0]
+		if not r._pos.has(key):
+			continue
+		r._chain += 1
+		r._hits.clear()
+		r._arrived.erase(key)
+		r._push(key, int(p[1]))
+		r._hit_log.append(r._hits.duplicate())
+	return r._result()
 
 
 ## 명령 접수 상태의 충돌 예상 칸 (`!` 마커). 반환: 칸 → 그 칸에 모일 예상 인원.
@@ -104,8 +135,16 @@ func _resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: 
 		if _occ.has(hex) and _occ[hex].size() >= 2:
 			_resolve_tile(hex)
 			_hit_log.append(_hits.duplicate())
+	return _result()
+
+
+func _result() -> Dictionary:
+	var arrived := {}
+	for key in _arrived:
+		if _is_arrival(key):
+			arrived[key] = _arrived[key]
 	return { "positions": _pos.duplicate(), "removed": _removed.duplicate(), "events": _events.duplicate(),
-			"hits": _hit_log.duplicate() }
+			"hits": _hit_log.duplicate(), "arrived": arrived }
 
 
 func _resolve_tile(tile: Vector2i) -> void:

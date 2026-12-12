@@ -6,7 +6,7 @@ extends Node2D
 ##   Tiles      — 모든 타일을 메시 하나로 (generate 때 1회 생성, 그리기 호출 1회)
 ##   Highlights — 행동 대상 칸 메시 (set_highlights 때만 재생성). 맥동은 투명도 트윈
 ##   Hover      — 육각형 하나(Polygon2D)를 마우스 아래 칸으로 옮기기만 함
-##   OrderArrows — 접수된 이동 명령 화살표 + 충돌 예상 `!` 마커 (명령이 바뀔 때만 다시 그림)
+##   OrderArrows — 접수된 이동 명령 화살표 + 공격 명령 빨간 선 + 충돌 예상 `!` 마커 (명령이 바뀔 때만 다시 그림)
 ##   Characters — 캐릭터들 (씬에 있음)
 ##   Effects    — 충돌 번쩍임·'충돌!' 글자 (CollisionPlayer 가 만들고 트윈 후 제거)
 ## 기획: design/systems/hex_map.md
@@ -35,6 +35,10 @@ const DRAG_THRESHOLD := 8.0
 ## 행동 대상 칸 하이라이트
 @export var target_fill_color := Color(0.35, 0.85, 1.0, 0.35)
 @export var target_outline_color := Color(0.55, 0.95, 1.0, 1.0)
+## 공격 대상 칸 하이라이트 / 공격 명령 선
+@export var attack_fill_color := Color(1.0, 0.25, 0.2, 0.32)
+@export var attack_outline_color := Color(1.0, 0.4, 0.35, 1.0)
+@export var attack_line_color := Color(1.0, 0.3, 0.25)
 ## 충돌 예상 `!` 마커
 @export var warning_color := Color(1.0, 0.55, 0.1)
 @export var warning_radius := 10.0
@@ -42,6 +46,8 @@ const DRAG_THRESHOLD := 8.0
 var _tiles: Dictionary[Vector2i, bool] = {}
 var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭터들
 var _arrows: Array = []
+var _attacks: Array = []  # [[from, to], ...] 공격 명령 선
+var _highlight_attack := false
 var _warnings: Dictionary = {}  # 칸 → 예상 인원 (충돌 예상 `!` 마커)
 var _hovered := Vector2i(999999, 999999)
 var _highlights: Array[Vector2i] = []
@@ -231,9 +237,11 @@ func _vacate(ch: Character) -> void:
 
 ## 이동 명령 화살표. moves: [[from: Vector2i, to: Vector2i], ...]
 ## warnings: 충돌 예상 칸 → 예상 인원 (`!` 마커). 명령이 바뀔 때만 다시 그린다.
-func set_order_arrows(moves: Array, warnings: Dictionary = {}) -> void:
+## attacks: [[from, to], ...] 공격 명령 (빨간 선 + 대상 칸 빨간 테두리).
+func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = []) -> void:
 	_arrows = moves.duplicate()
 	_warnings = warnings.duplicate()
+	_attacks = attacks.duplicate()
 	_arrow_layer.queue_redraw()
 
 
@@ -246,7 +254,7 @@ func prewarm_arrows() -> void:
 	if not _arrows.is_empty():
 		return
 	_arrow_layer.modulate.a = 0.01
-	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]], { Vector2i(1, 0): 2 })
+	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]], { Vector2i(1, 0): 2 }, [[Vector2i(0, 0), Vector2i(2, 0)]])
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_arrow_layer.modulate.a = 1.0
@@ -256,6 +264,10 @@ func prewarm_arrows() -> void:
 
 func get_order_arrows() -> Array:
 	return _arrows.duplicate()
+
+
+func get_attack_lines() -> Array:
+	return _attacks.duplicate()
 
 
 func _draw_arrows() -> void:
@@ -279,6 +291,17 @@ func _draw_arrows() -> void:
 		_arrow_layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
 		_arrow_layer.draw_line(start, head_base + dir, arrow_color, 5.0)
 		_arrow_layer.draw_colored_polygon(head, arrow_color)
+	for m in _attacks:
+		var a := tile_to_local(m[0])
+		var b := tile_to_local(m[1])
+		var dir := (b - a).normalized()
+		var ring := PackedVector2Array()
+		for p in HexGrid.corners(hex_size * 0.86):
+			ring.append(b + p)
+		ring.append(ring[0])
+		_arrow_layer.draw_polyline(ring, attack_line_color, 3.0, true)
+		_arrow_layer.draw_line(a + dir * 16.0, b - dir * 12.0, arrow_outline_color, 7.0)
+		_arrow_layer.draw_line(a + dir * 16.0, b - dir * 12.0, attack_line_color, 3.5)
 	for hex: Vector2i in _warnings:
 		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
 
@@ -303,13 +326,17 @@ static func _grow(tri: PackedVector2Array, d: float) -> PackedVector2Array:
 
 # --- 하이라이트 ---------------------------------------------------------
 
-func set_highlights(tiles: Array[Vector2i]) -> void:
+## attack: 공격 대상이면 빨간색 (이동은 하늘색).
+func set_highlights(tiles: Array[Vector2i], attack := false) -> void:
 	_highlights = tiles.duplicate()
+	_highlight_attack = attack
+	var fill := attack_fill_color if attack else target_fill_color
+	var outline := attack_outline_color if attack else target_outline_color
 	var builder := HexMesh.new()
 	for hex in _highlights:
 		var c := tile_to_local(hex)
-		builder.add_fill(c, hex_size * 0.92, target_fill_color)
-		builder.add_ring(c, hex_size * 0.92, hex_size * 0.92 - 3.0, target_outline_color)
+		builder.add_fill(c, hex_size * 0.92, fill)
+		builder.add_ring(c, hex_size * 0.92, hex_size * 0.92 - 3.0, outline)
 	_highlight_layer.mesh = builder.build()
 	_highlight_layer.visible = not _highlights.is_empty()
 	_restart_pulse()
@@ -321,6 +348,10 @@ func clear_highlights() -> void:
 
 func get_highlights() -> Array[Vector2i]:
 	return _highlights.duplicate()
+
+
+func is_attack_highlight() -> bool:
+	return _highlight_attack and not _highlights.is_empty()
 
 
 ## 하이라이트 맥동: 메시를 다시 그리지 않고 레이어 투명도만 바꾼다.
