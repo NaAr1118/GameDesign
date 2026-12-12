@@ -1,62 +1,86 @@
 class_name AttackResolver
 extends RefCounted
-## 공격 판정 — 순수 함수. 이동·충돌 해소가 끝난 위치에서 모든 공격을 동시에 판정한다.
+## 공격 판정 — 순수 함수. 이동·충돌 해소가 끝난 위치에서 모든 공격을 판정한다.
 ## 1) 오브젝트 지정형은 대상 캐릭터(현재 칸)에, 타일 지정형은 지정 칸(범위형은 중심+인접 6칸)의 모든 캐릭터에 피해.
-##    아무도 없으면 빗나감 (범위형은 중심 칸에만 표시). 피해는 공격마다 감소 적용 후 합산
-## 2) HP 0 이하 → 동시 제거
-## 3) 살아남은 대상의 밀침 목록 (공격자 접수 칸 (행, 열) 순). 방향 = 지금 공격자 칸 → 지금 대상 칸
+##    무력화된(살아 있는 장비가 없는) 캐릭터는 맞지 않음. 아무도 맞지 않으면 빗나감 (범위형은 중심 칸에만 표시)
+## 2) 피해는 공격자 현재 칸 (행, 열) 순으로 하나씩 적용 (I-007):
+##    피해 = max(최소, 기술 피해 − 살아 있는 지속 장비의 감소) → 살아 있는 장비 중 무작위 1개에,
+##    넘치는 만큼은 다른 살아 있는 장비 중 무작위 1개에 이어서. 남은 장비가 없으면 소멸
+## 3) 모든 장비가 파괴된 캐릭터 → 무력화 목록 (제거하지 않음)
+## 4) 맞은 대상의 밀침 목록 (공격자 접수 칸 (행, 열) 순). 방향 = 지금 공격자 칸 → 지금 대상 칸
 ##    → CollisionResolver.resolve_pushes 로 처리
 ## 사거리 취소는 미리 AttackTracker 로 걸러서 넘긴다 (여기서는 사거리를 보지 않음).
 ## 기획: design/systems/combat.md
 
 
-## positions: key → 칸 (살아 있는 캐릭터. 없는 공격자의 공격은 취소)
+## positions: key → 칸 (필드의 캐릭터. 없는 공격자의 공격은 취소)
 ## attacks: [{ attacker, origin: 접수 칸, tile: 지정 칸, damage, push: bool,
 ##            kind: "object"/"tile" (없으면 tile), target: 대상 key (오브젝트), area: 0/1 }]
-## hp: key → 현재 HP, reduction: key → 받는 피해 감소, min_damage: 피해 최솟값
-## 반환: { "hits": [{ attacker, tile, target (key 또는 null = 빗나감), amount }],
-##         "hp": key → 판정 후 HP (맞은 캐릭터만), "killed": [key] (칸 (행, 열) 순),
-##         "pushes": [[key, 방향 인덱스]] }
-static func resolve(positions: Dictionary, attacks: Array, hp: Dictionary, reduction: Dictionary,
+## gear: key → 슬롯 순 장비 [{ "id", "dur": 현재 체력, "red": 피해 감소 }] (파괴된 장비는 dur 0)
+## rng_seed: 피해 분배 난수 시드 (같은 시드 → 같은 결과)
+## 반환: { "hits": [{ attacker, tile, target (key 또는 null = 빗나감), amount, broken: [파괴된 장비 id] }],
+##         "gear": key → 판정 후 슬롯 순 체력 [int] (맞은 캐릭터만),
+##         "disabled": [이번에 무력화된 key] (칸 (행, 열) 순), "pushes": [[key, 방향 인덱스]] }
+static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng_seed: int,
 		min_damage: int = Character.MIN_DAMAGE) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = rng_seed
 	var at := {}  # 칸 → key
 	for key in positions:
 		at[positions[key]] = key
-	var hits: Array = []
-	var new_hp := {}
+	var dur := {}  # key → [int] (슬롯 순, 진행 중 체력)
+	for key in gear:
+		var list: Array = []
+		for g: Dictionary in gear[key]:
+			list.append(int(g.dur))
+		dur[key] = list
 	var valid: Array = []
-	var victims := {}  # 공격 → 맞은 대상 (밀침용, 단일 대상만)
 	for a: Dictionary in attacks:
 		if not positions.has(a.attacker):
 			continue  # 공격 전에 제거됨 → 취소
+		if a.get("kind", "tile") == "object" and not positions.has(a.target):
+			continue  # 대상이 없음 → 취소
+		valid.append(a)
+	# 피해 적용 순서: 공격자 현재 칸 (행, 열) 순 (파괴·감소 상태가 순서에 따라 달라짐)
+	var apply := range(valid.size())
+	apply.sort_custom(func(x: int, y: int) -> bool:
+		return CollisionResolver._hex_before(positions[valid[x].attacker], positions[valid[y].attacker]))
+	var hits: Array = []
+	var touched := {}
+	var victims := {}  # 공격 인덱스 → 맞은 대상 (밀침용, 단일 대상만)
+	for i: int in apply:
+		var a: Dictionary = valid[i]
 		var tiles: Array[Vector2i] = []
 		if a.get("kind", "tile") == "object":
-			if not positions.has(a.target):
-				continue  # 대상이 없음 → 취소
 			tiles.append(positions[a.target])
 		else:
 			tiles.append(a.tile)
 			if int(a.get("area", 0)) >= 1:
 				tiles.append_array(HexGrid.neighbors(a.tile))
-		valid.append(a)
 		var any := false
 		for t in tiles:
 			var target: Variant = at.get(t)
-			if target == null:
-				continue
+			if target == null or not dur.has(target) or _alive(dur[target]).is_empty():
+				continue  # 빈 칸 / 무력화된 캐릭터는 맞지 않음
 			any = true
-			var amount := maxi(min_damage, int(a.damage) - int(reduction.get(target, 0)))
-			new_hp[target] = int(new_hp.get(target, hp.get(target, 0))) - amount
-			hits.append({ "attacker": a.attacker, "tile": t, "target": target, "amount": amount })
+			var amount := maxi(min_damage, int(a.damage) - _reduction(gear[target], dur[target]))
+			var broken := _distribute(dur[target], amount, rng)
+			var ids: Array = []
+			for s: int in broken:
+				ids.append(gear[target][s].id)
+			touched[target] = true
+			hits.append({ "attacker": a.attacker, "tile": t, "target": target, "amount": amount, "broken": ids })
 			if tiles.size() == 1:
-				victims[valid.size() - 1] = target
+				victims[i] = target
 		if not any:
-			hits.append({ "attacker": a.attacker, "tile": tiles[0], "target": null, "amount": 0 })
-	var killed: Array = []
-	for key in new_hp:
-		if new_hp[key] <= 0:
-			killed.append(key)
-	killed.sort_custom(func(x: Variant, y: Variant) -> bool:
+			hits.append({ "attacker": a.attacker, "tile": tiles[0], "target": null, "amount": 0, "broken": [] })
+	var new_gear := {}
+	var disabled: Array = []
+	for key in touched:
+		new_gear[key] = dur[key]
+		if _alive(dur[key]).is_empty():
+			disabled.append(key)
+	disabled.sort_custom(func(x: Variant, y: Variant) -> bool:
 		return CollisionResolver._hex_before(positions[x], positions[y]))
 	var order := range(valid.size())
 	order.sort_custom(func(x: int, y: int) -> bool:
@@ -65,9 +89,60 @@ static func resolve(positions: Dictionary, attacks: Array, hp: Dictionary, reduc
 	for i: int in order:
 		var a: Dictionary = valid[i]
 		var target: Variant = victims.get(i)
-		if not a.get("push", false) or target == null or target in killed:
+		if not a.get("push", false) or target == null:
 			continue
 		var dir := CollisionResolver.direction_index(positions[a.attacker], positions[target])
 		if dir >= 0:
 			pushes.append([target, dir])
-	return { "hits": hits, "hp": new_hp, "killed": killed, "pushes": pushes }
+	return { "hits": hits, "gear": new_gear, "disabled": disabled, "pushes": pushes }
+
+
+## 피해를 살아 있는 장비에 무작위로 나눠 깎는다 (dur 를 직접 바꿈). 반환: 이번에 파괴된 슬롯 인덱스.
+static func _distribute(dur: Array, amount: int, rng: RandomNumberGenerator) -> Array:
+	var broken: Array = []
+	var left := amount
+	while left > 0:
+		var alive := _alive(dur)
+		if alive.is_empty():
+			break  # 남은 장비 없음 → 소멸
+		var s: int = alive[rng.randi_range(0, alive.size() - 1)]
+		var take := mini(left, int(dur[s]))
+		dur[s] = int(dur[s]) - take
+		left -= take
+		if dur[s] <= 0:
+			broken.append(s)
+	return broken
+
+
+static func _alive(dur: Array) -> Array:
+	var result: Array = []
+	for i in dur.size():
+		if int(dur[i]) > 0:
+			result.append(i)
+	return result
+
+
+## 지금 살아 있는 지속 장비의 피해 감소 합.
+static func _reduction(slots: Array, dur: Array) -> int:
+	var r := 0
+	for i in slots.size():
+		if int(dur[i]) > 0:
+			r += int(slots[i].get("red", 0))
+	return r
+
+
+## 캐릭터의 장비 상태 → gear 입력 형식.
+static func gear_of(ch: Character) -> Array:
+	var list: Array = []
+	for e in ch.equipment:
+		list.append({ "id": e.id, "dur": maxi(0, e.durability), "red": e.damage_reduction })
+	return list
+
+
+## 판정 후 슬롯 체력으로 계산한 충돌력 (파괴된 지속 장비 제외 — 같은 턴 밀침 단계에 반영).
+static func power_after(ch: Character, dur: Array) -> int:
+	var p := ch.base_collision_power
+	for i in ch.equipment.size():
+		if i < dur.size() and int(dur[i]) > 0:
+			p += ch.equipment[i].collision_bonus
+	return p
