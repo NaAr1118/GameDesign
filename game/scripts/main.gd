@@ -7,7 +7,18 @@ enum State {
 	SELECTED,   ## 캐릭터 선택됨: 확대 + 정보 패널
 	TARGETING,  ## 행동 대상 칸 선택 중: 확대 해제 + 대상 칸 하이라이트
 	BUSY,       ## 명령 실행 / 턴 배너 중: 입력 무시
+	GAME_OVER,  ## 승부가 남: 모든 입력 무시 (새로고침으로 다시 시작)
 }
+
+## 결과 배너 문구
+const OUTCOME_TITLES := {
+	TurnManager.Outcome.VICTORY: "승리!",
+	TurnManager.Outcome.DEFEAT: "패배",
+	TurnManager.Outcome.DRAW: "무승부",
+}
+const RESULT_SUBTITLE := "%d턴 · 새로고침하면 다시 시작"
+## 공격 대상 지정 중 아군이 있는 칸에 마우스를 올렸을 때 안내 문구에 덧붙임
+const FRIENDLY_FIRE_HINT := "아군이 맞을 수 있습니다"
 
 ## 선택 시 화면 확대 배율
 const SELECT_ZOOM := 1.5
@@ -28,6 +39,7 @@ var pending_action: CharacterAction
 var target_tiles: Array[Vector2i] = []
 
 var _camera_tween: Tween
+var _hint_base := ""
 
 @onready var map: HexMap = $HexMap
 @onready var camera: Camera2D = $Camera
@@ -65,7 +77,9 @@ func _ready() -> void:
 	left_panel.prewarm_draw()
 	turn_banner.prewarm()
 	CollisionPlayer.prewarm(map)
+	AttackPlayer.prewarm(map)
 	_prewarm_execute_button()
+	_start_enemy_turn()
 
 
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
@@ -113,12 +127,14 @@ func begin_action(action: CharacterAction) -> void:
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
-	map.set_highlights(tiles)
+	map.set_highlights(tiles, action is AttackAction)
 	_set_side_panels(false)
-	hint_label.text = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	_hint_base = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
-		hint_label.text += "\n기존 명령은 취소되었습니다"
+		_hint_base += "\n기존 명령은 취소되었습니다"
+	hint_label.text = _hint_base
 	hint_label.visible = true
+	map.refresh_hover()
 	_refresh_execute_button()
 	_move_camera(_overview_camera_position(), 1.0)
 
@@ -139,25 +155,77 @@ func choose_target(hex: Vector2i) -> void:
 
 ## '명령 실행' 버튼: 접수된 명령을 일제히 실행 → 턴 변경 배너.
 func execute_orders() -> void:
-	if state == State.TARGETING or state == State.BUSY:
+	if state in [State.TARGETING, State.BUSY, State.GAME_OVER]:
 		return
 	if state == State.SELECTED:
 		deselect()
 	state = State.BUSY
 	_refresh_execute_button()
 	await turns.execute_turn(map)
+	if turns.is_game_over():
+		await _end_game()
+		return
 	map.refresh_hover()
 	turn_label.text = "Turn %d" % turns.turn
 	await turn_banner.play(turns.turn)
 	state = State.IDLE
 	_refresh_execute_button()
+	_start_enemy_turn()
+
+
+## 턴 시작: 적 명령을 정해 맵에 보라색으로 공개 (0.2초 페이드인).
+func _start_enemy_turn() -> void:
+	turns.plan_enemy_turn(map)
+	_show_enemy_plans(true)
+
+
+## 적 예정 행동 표시: 보라 화살표·선(맵) + 머리 위 표지. 계획이 바뀌었을 때만 다시 그림.
+func _show_enemy_plans(fade := false) -> void:
+	var moves := []
+	var attacks := []
+	for o in turns.get_enemy_orders():
+		if o.action.preview == "arrow":
+			moves.append([o.actor.tile, o.target])
+		elif o.action.preview == "attack":
+			attacks.append([o.actor.tile, o.target])
+	var lines := { "moves": moves, "attacks": attacks }
+	if not fade and lines == map.get_enemy_order_lines():
+		return
+	map.set_enemy_orders(moves, attacks, fade)
+	for ch in map.get_characters():
+		if ch.team != Character.Team.ENEMY:
+			continue
+		if not turns.has_enemy_plan(ch):
+			ch.set_intent("")
+		else:
+			var o := turns.get_enemy_plan(ch)
+			ch.set_intent(o.action.display_name if o else "대기", fade)
+
+
+## 적 예정 행동 설명: `베기 → (열, 행) 피해 3`, `이동 → (열, 행)`, `대기`.
+static func plan_text(o: Order) -> String:
+	if o == null:
+		return "대기"
+	var text := o.describe()
+	if o.action is AttackAction:
+		text += " 피해 %d" % (o.action as AttackAction).damage
+	return text
+
+
+## 승부가 남: 입력을 모두 막고 결과 배너를 중앙에 띄운다 (턴 증가·턴 배너 없음).
+func _end_game() -> void:
+	state = State.GAME_OVER
+	_refresh_execute_button()
+	map.set_input_enabled(false)
+	info_label.text = ""
+	await turn_banner.show_result(OUTCOME_TITLES[turns.outcome], RESULT_SUBTITLE % turns.turn)
 
 
 # --- 입력 ---------------------------------------------------------------
 
 func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 	match state:
-		State.BUSY:
+		State.BUSY, State.GAME_OVER:
 			return
 		State.TARGETING:
 			# 범위 안 좌클릭 → 명령 접수 (캐릭터가 있는 칸이어도) / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
@@ -219,16 +287,23 @@ func _refresh_panel() -> void:
 		usable[action.id] = _can_command(selected) and action.can_use(map, selected)
 	if not _can_command(selected):
 		note = "적 캐릭터에게는 명령할 수 없습니다."
+	elif selected.actions.is_empty():
+		note = "행동 장비가 없어 명령할 수 없습니다."
 	var order := turns.get_order(selected)
-	panel.show_character(selected, usable, note, order.describe() if order else "")
+	var plan := plan_text(turns.get_enemy_plan(selected)) if turns.has_enemy_plan(selected) else ""
+	panel.show_character(selected, usable, note, order.describe() if order else "", plan)
 
 
 func _on_orders_changed() -> void:
 	var moves := []
+	var attacks := []
 	for order in turns.get_orders():
 		if order.action.preview == "arrow":
 			moves.append([order.actor.tile, order.target])
-	map.set_order_arrows(moves, turns.predict_collisions(map))
+		elif order.action.preview == "attack":
+			attacks.append([order.actor.tile, order.target])
+	map.set_order_arrows(moves, turns.predict_collisions(map), attacks)
+	_show_enemy_plans()
 	map.refresh_hover()
 	_refresh_execute_button()
 
@@ -254,7 +329,7 @@ func _prewarm_execute_button() -> void:
 
 func _refresh_execute_button() -> void:
 	execute_button.text = "명령 실행 (%d)" % turns.order_count()
-	execute_button.disabled = state == State.TARGETING or state == State.BUSY
+	execute_button.disabled = state in [State.TARGETING, State.BUSY, State.GAME_OVER]
 
 
 ## 선택 캐릭터가 '양옆 패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
@@ -294,6 +369,8 @@ func _move_camera(target: Vector2, zoom: float) -> void:
 
 func _on_viewport_resized() -> void:
 	_center_map()
+	if state == State.GAME_OVER:
+		turn_banner.recenter()
 	if state == State.SELECTED:
 		select_character(selected)
 	else:
@@ -307,18 +384,40 @@ func _center_map() -> void:
 
 
 func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
-	if not has_tile:
+	if not has_tile or state == State.GAME_OVER:
 		info_label.text = ""
+		_update_friendly_fire_hint(hex)
 		return
 	var off := HexGrid.axial_to_offset(hex)
 	var text := "타일 (%d, %d)" % [off.x, off.y]
 	var ch := map.get_character_at(hex)
 	if ch:
-		text += " · %s (%s) · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.collision_power]
+		text += " · %s (%s) · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.hp_text(), ch.collision_power]
 		var order := turns.get_order(ch)
 		if order:
 			text += " · 명령: " + order.describe()
+		if turns.has_enemy_plan(ch):
+			text += " · 예정: " + plan_text(turns.get_enemy_plan(ch))
 	var warnings := map.get_collision_warnings()
 	if warnings.has(hex):
 		text += " · 충돌 예상 (%d명)" % warnings[hex]
+	var threats: Array[String] = []
+	for o in turns.get_enemy_orders():
+		if o.action is AttackAction and o.target == hex:
+			threats.append("%s %s (피해 %d)" % [o.actor.display_name, o.action.display_name,
+					(o.action as AttackAction).damage])
+	if not threats.is_empty():
+		text += " · 적 공격 예정: " + ", ".join(threats)
 	info_label.text = text
+	_update_friendly_fire_hint(hex)
+
+
+## 공격 대상 지정 중 사거리 안 아군 칸에 마우스 → 안내 문구에 경고 한 줄.
+func _update_friendly_fire_hint(hex: Vector2i) -> void:
+	if state != State.TARGETING:
+		return
+	var text := _hint_base
+	var ch := map.get_character_at(hex)
+	if pending_action is AttackAction and hex in target_tiles and ch and ch.team == Character.Team.PLAYER:
+		text += "\n" + FRIENDLY_FIRE_HINT
+	hint_label.text = text

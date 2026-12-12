@@ -24,23 +24,55 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(p).pipe(res);
 });
 
+// 게임에 위치를 물어 클릭 (verify_web.js 와 같은 질의 창구). 대상: {unit}, {tile}, {button} 또는 [x, y]
+const ask = (p, kind, arg) => p.evaluate(([k, a]) => {
+  if (!window.godotQuery) return null;
+  window.godotResult = 'null';
+  window.godotQuery(k, JSON.stringify(a ?? null));
+  return JSON.parse(window.godotResult);
+}, [kind, arg]);
+const click = async (p, target) => {
+  const [kind] = Object.keys(target);
+  const xy = await ask(p, kind, target[kind]);
+  if (!xy) throw new Error('위치를 찾지 못함: ' + JSON.stringify(target));
+  await p.mouse.click(xy[0], xy[1]);
+};
+// offset (열, 행) 헥사 거리
+const hexDist = (a, b) => {
+  const ax = a[0] - (a[1] - (a[1] & 1)) / 2, bx = b[0] - (b[1] - (b[1] & 1)) / 2;
+  const dq = ax - bx, dr = a[1] - b[1];
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+};
+// I-004: 마법사 화염구(1~2) 로 다른 캐릭터가 있는 칸을 노림 (없으면 마법사 옆 빈 칸 → 빗나감)
+const pickFireballTarget = async p => {
+  const st = await ask(p, 'state');
+  const me = st.units['마법사'];
+  const other = Object.entries(st.units).find(([n, t]) => n !== '마법사' && hexDist(me, t) >= 1 && hexDist(me, t) <= 2);
+  return other ? other[1] : [me[0] + 1, me[1]];
+};
+
 // 구간: [이름, 동작(page) ] — 각 구간 동안의 프레임 간격 통계
 const PHASES = [
   ['대기', async p => p.waitForTimeout(3000)],
   ['마우스 이동(호버)', async p => { for (let i = 0; i < 60; i++) { await p.mouse.move(260 + (i * 13) % 760, 140 + (i * 37) % 460); await p.waitForTimeout(50); } }],
-  ['선택(확대+패널)', async p => { await p.mouse.click(437, 316); await p.waitForTimeout(1500); }],
+  ['선택(확대+패널)', async p => { await click(p, { unit: '전사' }); await p.waitForTimeout(1500); }],
   ['선택 유지(링 깜빡임)', async p => p.waitForTimeout(3000)],
-  ['이동 버튼(축소+하이라이트)', async p => { await p.mouse.click(1066, 628); await p.waitForTimeout(1500); }],
+  ['이동 버튼(축소+하이라이트)', async p => { await click(p, { button: '이동' }); await p.waitForTimeout(1500); }],
   ['대상 지정 유지(하이라이트 맥동)', async p => { await p.mouse.move(700, 500); await p.waitForTimeout(3000); }],
-  ['명령 접수(화살표)', async p => { await p.mouse.click(499, 316); await p.waitForTimeout(1500); }],
-  ['두 번째 선택(같은 캐릭터)', async p => { await p.mouse.click(437, 316); await p.waitForTimeout(1500); }],
+  ['명령 접수(화살표)', async p => { await click(p, { tile: [3, 3] }); await p.waitForTimeout(1500); }],
+  ['두 번째 선택(같은 캐릭터)', async p => { await click(p, { unit: '전사' }); await p.waitForTimeout(1500); }],
   ['선택 해제(ESC)', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(1500); }],
-  ['다른 캐릭터 선택(궁수)', async p => { await p.mouse.click(375, 424); await p.waitForTimeout(1500); }],
-  ['명령 실행 + 턴 배너', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await p.mouse.click(640, 672); await p.waitForTimeout(2000); }],
+  ['다른 캐릭터 선택(궁수)', async p => { await click(p, { unit: '궁수' }); await p.waitForTimeout(1500); }],
+  ['명령 실행 + 턴 배너', async p => { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await click(p, { button: '명령 실행' }); await p.waitForTimeout(2000); }],
   // I-001: 마법사 → 궁수 칸 이동 명령 (`!` 마커) 후 실행 → 겹침·번쩍임·'충돌!'·밀림 연출
-  ['충돌 명령(! 마커)', async p => { await p.mouse.click(406, 478); await p.waitForTimeout(700); await p.mouse.click(1066, 628);
-    await p.waitForTimeout(700); await p.mouse.click(375, 424); await p.waitForTimeout(1000); }],
-  ['충돌 실행(연출+배너)', async p => { await p.mouse.click(640, 672); await p.waitForTimeout(3000); }],
+  ['충돌 명령(! 마커)', async p => { await click(p, { unit: '마법사' }); await p.waitForTimeout(700); await click(p, { button: '이동' });
+    await p.waitForTimeout(700); await click(p, { unit: '궁수' }); await p.waitForTimeout(1000); }],
+  ['충돌 실행(연출+배너)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(3000); }],
+  // I-004: 화염구 대상 지정(빨간 하이라이트) → 명령(빨간 선) → 실행(피해 숫자·HP 바)
+  ['공격 대상 지정(빨간 하이라이트)', async p => { await click(p, { unit: '마법사' }); await p.waitForTimeout(700);
+    await click(p, { button: '화염구' }); await p.waitForTimeout(1500); }],
+  ['공격 명령(빨간 선)', async p => { await click(p, { tile: await pickFireballTarget(p) }); await p.waitForTimeout(1000); }],
+  ['공격 실행(피해 숫자+배너)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); }],
 ];
 
 (async () => {

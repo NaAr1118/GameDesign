@@ -188,8 +188,8 @@ func test_turn_banner_path() -> String:
 			err = "0.3초 정지 중 중앙에 있지 않음: %f" % banner.position.x
 		elif absf(banner.position.y - center_y) > 1.0:
 			err = "세로 중앙 아님: %f" % banner.position.y
-		elif banner.get_child(0).text != "Turn 3":
-			err = "텍스트: %s" % banner.get_child(0).text
+		elif banner.get_title() != "Turn 3":
+			err = "텍스트: %s" % banner.get_title()
 	await _wait(TurnBanner.HOLD_SEC + TurnBanner.MOVE_OUT_SEC)
 	if err == "" and (banner.visible or banner.position.x < view.x):
 		err = "오른쪽 화면 밖으로 사라지지 않음"

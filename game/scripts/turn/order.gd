@@ -6,12 +6,15 @@ extends RefCounted
 var actor: Character
 var action: CharacterAction
 var target: Vector2i
+## 접수 시점의 행동자 칸 (공격 밀침 방향·처리 순서 기준)
+var origin: Vector2i
 
 
 func _init(p_actor: Character, p_action: CharacterAction, p_target: Vector2i) -> void:
 	actor = p_actor
 	action = p_action
 	target = p_target
+	origin = p_actor.tile
 
 
 func describe() -> String:

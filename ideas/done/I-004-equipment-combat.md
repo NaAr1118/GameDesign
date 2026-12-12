@@ -1,10 +1,10 @@
 # I-004 장비와 공격·피격
 
-- 상태: 📝 todo
+- 상태: ✅ done
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [행동](../../design/systems/actions.md), [캐릭터](../../design/systems/character.md), [캐릭터 충돌](../../design/systems/collision.md), [턴 / 명령 접수](../../design/systems/turn.md), [선택 / 정보 패널](../../design/systems/selection.md)
 - 관련 아이디어: [I-003 승리 / 패배 조건](I-003-victory-defeat.md) (HP 0 제거도 승패 판정 대상 — I-003 먼저 구현 권장)
-- 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
+- 구현: R-015, 빌드 #40, 2026-12-12 — 기획서 [장비 / 공격·피격](../../design/systems/combat.md)
 
 ## 의도
 
@@ -156,19 +156,19 @@
 
 ## 완료 기준
 
-- [ ] 장비 데이터: 7종 장비, 캐릭터별 시작 장비·HP 가 표대로 (테스트)
-- [ ] 정보 패널에 `HP N/M`, 슬롯 4줄(빈 칸 `—`, 지속 장비 툴팁), 슬롯 순 행동 버튼 (테스트)
-- [ ] 장화가 없으면 이동 버튼 없음 (테스트: 장비 데이터만 바꾼 캐릭터)
-- [ ] 철갑 착용 시 충돌력 +1 이 패널·충돌 계산에 반영 (테스트)
-- [ ] 기술별 사거리 하이라이트(빨간색): 베기·방패 인접 1, 사격 2~3, 화염구 1~2 (테스트)
-- [ ] 이동 → 충돌 → 공격 순서: 이동·충돌 후 지정 칸에 있는 캐릭터가 맞고, 비면 빗나감 (테스트)
-- [ ] 가죽 갑옷 피해 −1 (최소 1), 여러 공격 피해 합산 (테스트)
-- [ ] HP 0 → 제거, 아군도 맞음 (테스트)
-- [ ] 방패 밀치기: 접수 시 방향으로 1칸 밀림, 막히면 밀림 절차·연쇄 (테스트)
-- [ ] 공격자가 충돌로 밀려도 지정 칸 공격, 공격 전 제거되면 취소 (테스트)
-- [ ] 공격 명령 빨간 선·테두리, `접수된 명령: 베기 → (열, 행)`, 호버 `· HP` 표시
-- [ ] 실행 연출: 피해 숫자, HP 바 감소, 빗나감, 제거, 밀침 (verify_web 스크린샷/클립), 콘솔 에러 없음
-- [ ] perf_web.js 공격 구간 추가 후 기준값 비교
+- [x] 장비 데이터: 7종 장비, 캐릭터별 시작 장비·HP 가 표대로 — `test_equipment_catalog_and_start_loadout`, `test_slots_max_four_no_duplicates`
+- [x] 정보 패널에 `HP N/M`, 슬롯 4줄(빈 칸 `—`, 지속 장비 툴팁), 슬롯 순 행동 버튼 — `test_panel_hp_slots_and_buttons`, 웹 스크린샷
+- [x] 장화가 없으면 이동 버튼 없음 — `test_no_boots_no_move_button`
+- [x] 철갑 착용 시 충돌력 +1 이 패널·충돌 계산에 반영 — `test_iron_armor_in_collision`, `test_collision_power_values_and_display`(전사 6·오크 7 로 갱신)
+- [x] 기술별 사거리 하이라이트(빨간색): 베기·방패 인접 1, 사격 2~3, 화염구 1~2 — `test_skill_ranges_red_highlight`
+- [x] 이동 → 충돌 → 공격 순서: 이동·충돌 후 지정 칸에 있는 캐릭터가 맞고, 비면 빗나감 — `test_attack_after_move_hits_tile_occupant`
+- [x] 가죽 갑옷 피해 −1 (최소 1), 여러 공격 피해 합산 — `test_leather_reduces_damage_min_one`, `test_resolver_damage_sum_and_miss`
+- [x] HP 0 → 제거, 아군도 맞음 — `test_hp_zero_removed_and_victory`(승패 판정까지), `test_attack_after_move_hits_tile_occupant`(아군 마법사 피격)
+- [x] 방패 밀치기: 접수 시 방향으로 1칸 밀림, 막히면 밀림 절차·연쇄 — `test_shield_bash_pushes_one_tile`, `test_push_chain_uses_collision_procedure`
+- [x] 공격자가 충돌로 밀려도 지정 칸 공격, 공격 전 제거되면 취소 — `test_pushed_attacker_still_hits_target_tile`, `test_resolver_kill_cancel_and_push_order`
+- [x] 공격 명령 빨간 선·테두리, `접수된 명령: 베기 → (열, 행)`, 호버 `· HP` 표시 — `test_attack_order_preview_and_texts`, `test_friendly_fire_hint`, 웹 스크린샷
+- [x] 실행 연출: 피해 숫자, HP 바 감소, 빗나감, 제거, 밀침 — verify_web 클립(방패 -1·사격 -2 동시, 고블린 HP 3/6 주황 바, 1칸 밀림, 빈 칸 `빗나감`), expect 로 위치·HP 확인, 콘솔 에러 없음
+- [x] perf_web.js 공격 구간 추가 후 기준값 비교 — 프레임 시간 변화 없음, 그리기 호출은 캐릭터당 +1(HP 바), 패널 +10(슬롯 글자). 기준값 갱신(build #40)
 
 ## 열린 질문
 
@@ -176,10 +176,19 @@
 
 ## 구현 결과
 
-(구현 세션이 done 으로 옮길 때 채움: 구현 중 추가 결정·변경된 점, 완료 기준 확인 결과, 남은 미결 사항)
+- 열린 질문(공격 타이밍)은 문서의 임시 결정대로 '이동·충돌 후 지정 칸' 으로 구현. 기획서 미결 사항에 남겨 둠.
+- 밀침은 충돌 해소와 같은 계산기(`CollisionResolver.resolve_pushes`)로 처리. 충돌 해소 뒤 도착 칸에 남은 캐릭터는 밀침 단계에서도 도착 보너스(+2) 유지 — 문서에 명시가 없어 충돌 규칙을 그대로 따름.
+- 이름이 표에 없는 캐릭터(테스트용 등)는 HP 6, 장화만.
+- 장비 0개 캐릭터의 안내 문구 "행동 장비가 없어 명령할 수 없습니다." 추가.
+- 패널 슬롯 줄은 행동 장비면 `검 — 베기` 처럼 행동 이름도 함께 표시, 지속 장비는 `(지속)` + 하늘색.
+- 같은 캐릭터가 여러 번 맞으면 숫자를 오른쪽 위로 비켜 띄움 (겹쳐 읽기 어려워서).
+- HP 바는 캐릭터 그리기에 포함. 사각형 대신 다각형으로 그리면 그리기 호출이 더 늘어 사각형 유지.
+- 검증 도구: perf_web.js 클릭을 픽셀 좌표 대신 게임 질의(유닛·버튼 이름)로 바꿈 (패널 버튼 수가 늘어 좌표가 어긋나서). state 질의에 `hp` 추가, verify_web expect 비교를 객체 키 순서와 무관하게.
+- 남은 미결: 공격 타이밍 재검토, 장비 교체·획득, 적 턴(I-005).
 
 ## 변경 이력
 
 | 날짜 | 세션 | 내용 |
 |---|---|---|
 | 2026-12-12 | 아이디어 | 작성 |
+| 2026-12-12 | 구현 | R-015 구현 (빌드 #40), done 으로 이동 |
