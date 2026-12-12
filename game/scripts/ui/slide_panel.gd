@@ -24,6 +24,7 @@ func _ready() -> void:
 
 
 func slide_in() -> void:
+	size = Vector2(get_viewport_rect().size.x * WIDTH_RATIO, get_viewport_rect().size.y - MARGIN * 2.0)  # 내용이 줄었으면 다시 맞춤
 	modulate.a = 1.0
 	visible = true
 	is_open = true

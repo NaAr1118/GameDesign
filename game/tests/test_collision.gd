@@ -381,8 +381,8 @@ func test_collision_power_values_and_display() -> String:
 			err = "%s 충돌력 %d != %d" % [n, _unit(main, n).collision_power, expected[n]]
 	var warrior := _unit(main, "돌격수")
 	main.select_character(warrior)
-	if err == "" and not main.panel._info.text.contains("충돌력 6 (이동 시 +2)"):
-		err = "정보 패널: %s" % main.panel._info.text
+	if err == "" and not main.status_panel.get_info_text().contains("충돌력 6 (이동 시 +2)"):
+		err = "정보 패널: %s" % main.status_panel.get_info_text()
 	main.deselect()
 	main._on_hovered_tile_changed(warrior.tile, true)
 	if err == "" and not main.info_label.text.contains("· 충돌력 6"):

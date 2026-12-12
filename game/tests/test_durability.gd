@@ -155,8 +155,8 @@ func test_broken_equipment_disables_action_and_passive() -> String:
 	var err := ""
 	if b == null or not b.disabled or b.tooltip_text != "장비 파괴됨":
 		err = "파괴된 증기 소총 버튼: %s" % ("없음" if b == null else "%s %s" % [b.disabled, b.tooltip_text])
-	elif not main.panel.get_slot_texts()[1].contains("증기 소총 — 파괴"):
-		err = "슬롯 파괴 표시: %s" % [main.panel.get_slot_texts()]
+	elif not main.status_panel.get_slot_texts()[1].contains("증기 소총 — 파괴"):
+		err = "슬롯 파괴 표시: %s" % [main.status_panel.get_slot_texts()]
 	elif archer.damage_reduction() != 0:
 		err = "파괴된 가죽 비행복 감소가 남음"
 	main.begin_action(archer.get_action("shoot"))

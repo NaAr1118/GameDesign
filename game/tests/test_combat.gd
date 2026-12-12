@@ -133,15 +133,16 @@ func test_panel_hp_slots_and_buttons() -> String:
 	var archer := _unit(main, "사수")
 	archer.set_total_hp(4)  # 뒤 슬롯부터: 가죽 비행복 3 → 0 (파괴)
 	main.select_character(archer)
-	var panel: CharacterPanel = main.panel
-	var slots := panel.get_slot_texts()
+	var panel: ActionPanel = main.panel
+	var status: StatusPanel = main.status_panel
+	var slots := status.get_slot_texts()
 	var err := ""
-	if not panel.get_info_text().contains("HP 4/7"):
-		err = "HP 줄 없음: %s" % panel.get_info_text()
+	if not status.get_info_text().contains("HP 4/7"):
+		err = "HP 줄 없음: %s" % status.get_info_text()
 	elif slots.size() != 4 or not slots[3].contains("—"):
 		err = "슬롯 4줄/빈 칸: %s" % [slots]
-	elif not slots[2].contains("가죽 비행복 — 파괴") or not panel.get_slot_tooltip(2).contains("피해 -1"):
-		err = "파괴된 지속 장비 / 툴팁: %s / %s" % [slots[2], panel.get_slot_tooltip(2)]
+	elif not slots[2].contains("가죽 비행복 — 파괴") or not status.get_slot_tooltip(2).contains("피해 -1"):
+		err = "파괴된 지속 장비 / 툴팁: %s / %s" % [slots[2], status.get_slot_tooltip(2)]
 	elif not slots[0].contains("증기 부츠 — 이동  2/2") or not slots[1].contains("증기 소총 — 사격  2/2"):
 		err = "슬롯 장비 체력: %s" % [slots]
 	else:

@@ -29,7 +29,7 @@
 | 컨셉 · 세계관 (알바트로스) | [concept.md](concept.md) | ✅ 반영 (명칭) | R-020 |
 | 헥사 타일맵 | [systems/hex_map.md](systems/hex_map.md) | ✅ 구현 | R-002, R-003 |
 | 캐릭터 | [systems/character.md](systems/character.md) | ✅ 구현 | R-002, R-003, R-010 |
-| 캐릭터 선택 / 정보 패널 | [systems/selection.md](systems/selection.md) | ✅ 구현 | R-003, R-008, R-009 |
+| 캐릭터 선택 / 정보 패널 | [systems/selection.md](systems/selection.md) | ✅ 구현 | R-003, R-008, R-009, R-021 |
 | 행동 (이동) | [systems/actions.md](systems/actions.md) | ✅ 구현 | R-003, R-005, R-010 |
 | 턴 / 명령 접수 | [systems/turn.md](systems/turn.md) | ✅ 구현 | R-005, R-007, R-010 |
 | 캐릭터 충돌 (충돌력) | [systems/collision.md](systems/collision.md) | ✅ 구현 | R-010 |
@@ -47,7 +47,7 @@
 | 입력 | 동작 |
 |---|---|
 | 마우스 이동 | 타일 강조 + 타일 좌표/캐릭터 정보(HP, 충돌력, 명령, 적 예정 행동, 충돌 예상, 적 공격 예정) 표시 (왼쪽 위) |
-| 캐릭터 좌클릭 | 선택: 150% 확대(캐릭터를 화면 중앙에) + 오른쪽 정보 패널 + 왼쪽 빈 패널 |
+| 캐릭터 좌클릭 | 선택: 150% 확대(캐릭터를 화면 중앙에) + 왼쪽 캐릭터 정보 패널(이름·능력치·장비) + 오른쪽 전투 · 조작 패널(명령·행동 버튼) |
 | 선택 중 좌클릭 드래그 | 확대 유지한 채 화면 이동 (드래그는 클릭으로 처리하지 않음) |
 | 빈 칸 좌클릭 / 우클릭 / ESC | 선택 해제 |
 | 패널의 행동 버튼 (장비 슬롯 순) | 기존 명령 취소 + 대상 지정 시작 (확대 해제 + 대상 칸 하이라이트: 이동 하늘색, 공격 빨간색, 수리 초록색) |
