@@ -17,3 +17,4 @@
 | R-009 | 2026-12-11 | 캐릭터 선택 시 왼쪽에서도 오른쪽 패널과 같은 크기의 새 패널 등장(내용 없음), 캐릭터를 화면 중앙으로 확대. 결정: 선택 중 왼쪽 글자(제목·타일 정보·빌드 번호) 숨김 | ✅ | [selection](systems/selection.md) | #14 |
 | R-010 | 2026-12-12 | 아이디어 I-001 캐릭터 충돌(충돌력) 구현: 캐릭터별 충돌력, 캐릭터가 있는 칸으로 이동, 실행 후 겹침 해소(밀림·비켜남·연쇄·5회 제거), `!` 마커, 충돌 연출 | ✅ | [collision](systems/collision.md), [turn](systems/turn.md), [actions](systems/actions.md), [character](systems/character.md), [hex_map](systems/hex_map.md), [selection](systems/selection.md) | #23 |
 | R-011 | 2026-12-12 | 구현 작업 시간 단축: 웹 검증 도구 개선(이름·타일 좌표 지정, 준비 감지, 실행 종료 대기, 상태 검사, 연출 프레임 자동 추출), perf 기준값 저장·자동 비교, 기획서 갱신 규칙 간소화(변경 이력은 주 문서 + REQUESTS) | ✅ | [debug_tools](systems/debug_tools.md), [.claude/CLAUDE.md](../.claude/CLAUDE.md) | #24 |
+| R-012 | 2026-12-12 | 아이디어 I-002 충돌 밀림 규칙 개선 구현 (R-010 수정): 맵 밖 후보 제외(벽 충돌 없음), 앞 먼저 → 막히면 이동 가능한 칸(빈 칸 → 약한 캐릭터) 우선 탐색(옆 뒤·뒤 포함), 갇힘일 때만 5회 제거 | ✅ | [collision](systems/collision.md) | #31 |

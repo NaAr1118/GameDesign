@@ -13,9 +13,10 @@ extends RefCounted
 const ARRIVAL_BONUS := 2
 ## 연쇄 하나 안에서 이 횟수만큼 충돌하면 필드에서 제거
 const REMOVE_HITS := 5
-## 밀림 시도 순서: 앞, 오른쪽 앞(시계 방향 60°), 왼쪽 앞(반시계 방향 60°).
+## 탐색 순서 (밀림 방향 기준 회전): 앞, 오른쪽 앞(시계 60°), 왼쪽 앞(반시계 60°),
+## 오른쪽 뒤(시계 120°), 왼쪽 뒤(반시계 120°), 뒤(180°).
 ## HexGrid.DIRECTIONS 는 화면 기준 반시계 방향 순서이므로 -1 이 시계 방향.
-const TRY_TURNS: Array[int] = [0, -1, 1]
+const SEARCH_TURNS: Array[int] = [0, -1, 1, -2, 2, 3]
 
 var _tiles: Dictionary
 var _start: Dictionary   # key → Vector2i
@@ -26,17 +27,19 @@ var _arrived: Dictionary # key → 도착 칸 (이동 명령으로 도착했고 
 var _hits: Dictionary    # key → 이번 연쇄의 충돌 횟수
 var _removed: Array = []
 var _events: Array = []
+var _hit_log: Array = []  # 연쇄별 마지막 충돌 횟수
 var _chain := 0
 
 
 ## start: key → 시작 칸, targets: key → 이동 대상 칸 (명령 있는 캐릭터만),
 ## power: key → 기본 충돌력, tiles: 맵 타일 집합 (Vector2i → 아무 값).
 ## key 는 아무 값이나 가능 (게임에서는 Character, 테스트에서는 문자열).
-## 반환: { "positions": {key: Vector2i}, "removed": [key], "events": [Dictionary] }
+## 반환: { "positions": {key: Vector2i}, "removed": [key], "events": [Dictionary],
+##        "hits": [연쇄별 {key: 충돌 횟수}] (연쇄가 끝났을 때의 횟수, 테스트·디버그용) }
 ## 이벤트 (모두 "chain" 포함):
 ##   overlap {tile, chars}         겹친 칸의 전원 충돌 (①)
 ##   clash   {char, other, from, to} X 가 Y 를 이김 (곧이어 slide)
-##   bump    {char, other, from, to, wall} 막힘 (other 는 벽이면 null)
+##   bump    {char, other, from, to, wall} 막힘 (I-002 부터 벽 충돌은 없음 → wall 은 항상 false)
 ##   slide   {char, from, to}       1칸 밀려 이동
 ##   remove  {char}                 충돌 5회 → 제거
 static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary) -> Dictionary:
@@ -92,7 +95,9 @@ func _resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: 
 	for hex: Vector2i in stacked:
 		if _occ.has(hex) and _occ[hex].size() >= 2:
 			_resolve_tile(hex)
-	return { "positions": _pos.duplicate(), "removed": _removed.duplicate(), "events": _events.duplicate() }
+			_hit_log.append(_hits.duplicate())
+	return { "positions": _pos.duplicate(), "removed": _removed.duplicate(), "events": _events.duplicate(),
+			"hits": _hit_log.duplicate() }
 
 
 func _resolve_tile(tile: Vector2i) -> void:
@@ -128,54 +133,106 @@ func _resolve_tile(tile: Vector2i) -> void:
 		_push(key, dir)
 
 
-## 밀림 절차: key 가 방향 dir 로 1칸 밀린다.
+## 밀림 절차 (I-002): key 가 방향 dir 로 1칸 밀린다.
+## 0. 맵 밖 칸은 언제나 후보에서 제외 (벽 충돌 없음)
+## 1. 첫 시도는 앞: 빈 칸이면 이동, 약한 캐릭터면 밀어내고 들어감, 아니면 막힘(양쪽 1회)
+## 2. 비켜나기: 앞(비었을 때만) → 오른쪽 앞 → 왼쪽 앞 → 오른쪽 뒤 → 왼쪽 뒤 → 뒤 중 ① 빈 칸 ② 약한 캐릭터 칸
+##    (미리 보고 고름 — 막힐 칸에 일부러 부딪히지 않음)
+## 3. 갇힘: 후보 캐릭터들과 같은 순서로 번갈아 부딪히며 매번 ①② 를 다시 확인, 5회째 제거
 func _push(key: Variant, dir: int) -> void:
 	var from: Vector2i = _pos[key]
+	var front: Vector2i = from + HexGrid.DIRECTIONS[dir]
+	if _tiles.has(front):
+		var others := _others_at(front, key)
+		if others.is_empty():
+			_move(key, front)
+			_emit({ "type": "slide", "char": key, "from": from, "to": front })
+			return
+		if _collide(key, others[0], from, front, dir):
+			return  # 이겨서 들어감, 또는 제거됨
+	# 비켜나기 / 갇힘
+	var bump_i := 1  # 갇힘 때 다음에 부딪힐 방향 (앞은 이미 부딪혔으므로 오른쪽 앞부터)
 	while true:
-		for turn in TRY_TURNS:
-			var di := posmod(dir + turn, 6)
-			var to: Vector2i = from + HexGrid.DIRECTIONS[di]
-			if not _tiles.has(to):
-				# 맵 밖: 벽 충돌 (밀리는 캐릭터만 1회)
-				var dead := _hit(key)
-				_emit({ "type": "bump", "char": key, "other": null, "from": from, "to": to, "wall": true })
-				if dead:
-					_remove(key)
-					return
-				continue
-			var others: Array = _occ.get(to, []).filter(func(k: Variant) -> bool: return k != key)
+		var choice := _pick_sidestep(key, from, dir)
+		if choice >= 0:
+			var to: Vector2i = from + HexGrid.DIRECTIONS[choice]
+			var others := _others_at(to, key)
 			if others.is_empty():
 				_move(key, to)
 				_emit({ "type": "slide", "char": key, "from": from, "to": to })
-				return
-			others.sort_custom(_stronger)
-			var y = others[0]
-			var x_dead := _hit(key)
-			var y_dead := _hit(y)
-			if int(_base[key]) > _power(y):
-				# 이김: 그 칸에 들어가고, 원래 있던 캐릭터(들)는 같은 방향으로 연쇄 밀림
-				_emit({ "type": "clash", "char": key, "other": y, "from": from, "to": to })
-				if y_dead:
-					_remove(y)
-				if x_dead:
-					_remove(key)
-					return
-				_move(key, to)
-				_emit({ "type": "slide", "char": key, "from": from, "to": to })
-				var rest: Array = _occ.get(to, []).filter(func(k: Variant) -> bool: return k != key)
-				rest.sort_custom(_loser_before)
-				for r in rest:
-					if _pos.has(r) and _pos[r] == to:
-						_arrived.erase(r)
-						_push(r, di)
-				return
-			# 막힘 → 다음 방향
-			_emit({ "type": "bump", "char": key, "other": y, "from": from, "to": to, "wall": false })
-			if y_dead:
-				_remove(y)
-			if x_dead:
-				_remove(key)
-				return
+			else:
+				_collide(key, others[0], from, to, choice)  # 약한 캐릭터 → 반드시 이김
+			return
+		# 갇힘: 맵 안 후보 칸의 캐릭터와 순서대로 번갈아 충돌
+		var target := -1
+		for n in SEARCH_TURNS.size():
+			var di := posmod(dir + SEARCH_TURNS[(bump_i + n) % SEARCH_TURNS.size()], 6)
+			var hex: Vector2i = from + HexGrid.DIRECTIONS[di]
+			if _tiles.has(hex) and not _others_at(hex, key).is_empty():
+				target = di
+				bump_i = (bump_i + n + 1) % SEARCH_TURNS.size()
+				break
+		if target < 0:
+			_remove(key)  # 부딪힐 캐릭터도 없음 (사실상 발생 안 함)
+			return
+		var to: Vector2i = from + HexGrid.DIRECTIONS[target]
+		if _collide(key, _others_at(to, key)[0], from, to, target):
+			return
+
+
+## 비켜날 방향 고르기: ① 순서상 첫 빈 칸, 없으면 ② 순서상 첫 '자기보다 약한 캐릭터' 칸. 없으면 -1.
+## 해소 전 겹친 칸은 대표(최고 충돌력)로 판단하고 빈 칸으로 보지 않는다.
+func _pick_sidestep(key: Variant, from: Vector2i, dir: int) -> int:
+	var weaker := -1
+	for turn in SEARCH_TURNS:
+		var di := posmod(dir + turn, 6)
+		var hex: Vector2i = from + HexGrid.DIRECTIONS[di]
+		if not _tiles.has(hex):
+			continue
+		var others := _others_at(hex, key)
+		if others.is_empty():
+			return di
+		if weaker < 0 and int(_base[key]) > _power(others[0]):
+			weaker = di
+	return weaker
+
+
+## key 가 방향 di 의 칸(to)에 있는 y(그 칸의 대표)와 충돌 (양쪽 1회).
+## 이기면 그 칸에 들어가고 원래 있던 캐릭터(들)가 같은 방향으로 연쇄 밀림 → true.
+## key 가 제거돼도 true (밀림 끝). 막히면 false (y 가 제거됐을 수 있음).
+func _collide(key: Variant, y: Variant, from: Vector2i, to: Vector2i, di: int) -> bool:
+	var x_dead := _hit(key)
+	var y_dead := _hit(y)
+	if int(_base[key]) > _power(y):
+		_emit({ "type": "clash", "char": key, "other": y, "from": from, "to": to })
+		if y_dead:
+			_remove(y)
+		if x_dead:
+			_remove(key)
+			return true
+		_move(key, to)
+		_emit({ "type": "slide", "char": key, "from": from, "to": to })
+		var rest := _others_at(to, key)
+		rest.sort_custom(_loser_before)
+		for r in rest:
+			if _pos.has(r) and _pos[r] == to:
+				_arrived.erase(r)
+				_push(r, di)
+		return true
+	_emit({ "type": "bump", "char": key, "other": y, "from": from, "to": to, "wall": false })
+	if y_dead:
+		_remove(y)
+	if x_dead:
+		_remove(key)
+		return true
+	return false
+
+
+## 칸의 캐릭터들 (key 제외), 대표(충돌력 높은 순 → 원래 캐릭터 → 출발 칸 순) 먼저.
+func _others_at(hex: Vector2i, key: Variant) -> Array:
+	var others: Array = _occ.get(hex, []).filter(func(k: Variant) -> bool: return k != key)
+	others.sort_custom(_stronger)
+	return others
 
 
 func _power(key: Variant) -> int:
