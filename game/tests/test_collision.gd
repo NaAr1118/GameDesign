@@ -88,12 +88,12 @@ func test_arrivals_stronger_owner_pushes_other_in_owner_direction() -> String:
 
 
 func test_sidestep_right_then_left() -> String:
-	# 고블린 E 방향으로 밀림: 앞(E) 오크 → 오른쪽 앞(SE) 오크 → 왼쪽 앞(NE) 빈 칸
+	# 고블린 E 방향으로 밀림: 앞(E) 오크에 막힘 → 오른쪽 앞(SE) 오크 → 왼쪽 앞(NE) 빈 칸 (미리 보고 고름)
 	var r := _resolve({ "전사": [O + W, 5], "고블린": [O, 3], "오크1": [O + E, 6], "오크2": [O + SE, 6] },
 			{ "전사": O })
 	var err := _expect(r, { "전사": O, "고블린": O + NE, "오크1": O + E, "오크2": O + SE })
-	if err == "" and _count(r, "bump") != 2:
-		err = "막힘 %d번 != 2" % _count(r, "bump")
+	if err == "" and _count(r, "bump") != 1:
+		err = "막힘 %d번 != 1 (앞만 부딪히고 비켜날 칸은 미리 봄)" % _count(r, "bump")
 	if err != "":
 		return err
 	# 오른쪽 앞이 비었으면 오른쪽 앞이 먼저
@@ -101,57 +101,117 @@ func test_sidestep_right_then_left() -> String:
 	return _expect(r, { "고블린": O + SE })
 
 
-func test_sidestep_pushes_weaker_in_chain() -> String:
-	# 앞(E) 오크에 막힘 → 오른쪽 앞(SE) 궁수(2) < 고블린(3) → 고블린이 들어가고 궁수는 SE 로 연쇄 밀림
+func test_front_weaker_pushed_in_chain() -> String:
+	# 첫 시도는 앞: 앞(E) 궁수(2) < 고블린(3) → 고블린이 들어가고 궁수가 E 로 연쇄 밀림
+	var r := _resolve({ "전사": [O + W, 5], "고블린": [O, 3], "궁수": [O + E, 2] }, { "전사": O })
+	return _expect(r, { "전사": O, "고블린": O + E, "궁수": O + E + E })
+
+
+func test_sidestep_prefers_empty_over_weaker() -> String:
+	# 앞(E) 오크에 막힘 → 오른쪽 앞(SE) 궁수(2, 약함), 왼쪽 앞(NE) 빈 칸 → 빈 칸 우선 (궁수 그대로)
 	var r := _resolve({ "전사": [O + W, 5], "고블린": [O, 3], "오크": [O + E, 6], "궁수": [O + SE, 2] },
 			{ "전사": O })
-	return _expect(r, { "전사": O, "고블린": O + SE, "오크": O + E, "궁수": O + SE + SE })
+	var err := _expect(r, { "전사": O, "고블린": O + NE, "오크": O + E, "궁수": O + SE })
+	if err != "":
+		return err
+	# 빈 칸이 뒤 순서(뒤 = 전사 출발 칸)에만 있어도 약한 캐릭터보다 빈 칸
+	r = _resolve({ "전사": [O + W, 5], "고블린": [O, 3], "오크1": [O + E, 6], "궁수": [O + SE, 2],
+			"오크2": [O + NE, 6], "오크3": [O + SW, 6], "오크4": [O + NW, 6] }, { "전사": O })
+	return _expect(r, { "고블린": O + W, "궁수": O + SE })
+
+
+func test_sidestep_pushes_weaker_when_no_empty() -> String:
+	# 연쇄 둘째 고리: 고블린이 앞의 궁수를 밀어냄 → 궁수의 뒤(O)는 전사가 차지
+	# 궁수 앞·오른쪽 앞·왼쪽 앞·왼쪽 뒤는 오크, 오른쪽 뒤(SW)에 마법사(1) → 빈 칸이 없으니 약한 마법사를 밀어냄
+	var units := {
+		"전사": [O + W, 5], "고블린": [O, 3], "궁수": [O + E, 2],
+		"오크1": [O + E + E, 6], "오크2": [O + E + SE, 6], "오크3": [O + E + NE, 6], "오크4": [O + E + NW, 6],
+		"마법사": [O + E + SW, 1],
+	}
+	var r := _resolve(units, { "전사": O })
+	return _expect(r, { "전사": O, "고블린": O + E, "궁수": O + E + SW, "마법사": O + E + SW + SW })
 
 
 func test_pinned_character_removed_on_fifth_hit() -> String:
-	# 끼임: 고블린 앞·오른쪽 앞·왼쪽 앞이 모두 오크 → 1(겹침)+4(막힘) = 5회째 제거
-	var r := _resolve({ "전사": [O + W, 5], "고블린": [O, 3],
-			"오크1": [O + E, 6], "오크2": [O + SE, 6], "오크3": [O + NE, 6] }, { "전사": O })
-	var err := _expect(r, { "전사": O, "오크1": O + E, "오크2": O + SE, "오크3": O + NE }, ["고블린"])
+	# 갇힘: 고블린 주변 6칸이 모두 강한 캐릭터 (뒤 = 전사 출발 칸은 오크Z 가 들어와 채움)
+	# 1(겹침) + 1(앞) + 3(오른쪽 앞·왼쪽 앞·오른쪽 뒤 순서로 번갈아) = 5회째 제거
+	var r := _resolve({ "전사": [O + W, 5], "오크Z": [O + W + W, 6], "고블린": [O, 3],
+			"오크1": [O + E, 6], "오크2": [O + SE, 6], "오크3": [O + NE, 6], "오크4": [O + SW, 6], "오크5": [O + NW, 6] },
+			{ "전사": O, "오크Z": O + W })
+	var err := _expect(r, { "전사": O, "오크Z": O + W, "오크1": O + E, "오크2": O + SE, "오크3": O + NE }, ["고블린"])
 	if err == "" and _count(r, "bump") != 4:
 		err = "막힘 %d번 != 4" % _count(r, "bump")
+	if err == "":
+		var order: Array = r.events.filter(func(e: Dictionary) -> bool: return e.type == "bump").map(
+				func(e: Dictionary) -> Vector2i: return e.to)
+		if order != [O + E, O + SE, O + NE, O + SW]:
+			err = "부딪힌 순서 %s != 앞·오른쪽 앞·왼쪽 앞·오른쪽 뒤" % [order]
 	if err == "" and r.events.back().type != "remove":
 		err = "마지막 이벤트가 제거가 아님"
 	return err
 
 
-func test_wall_counts_and_corner_removes() -> String:
-	# 구석 (0,0): 전사가 E 쪽에서 들어와 고블린을 W 로 밀어냄 → 앞·오른쪽 앞·왼쪽 앞 모두 맵 밖
+func test_trapped_moves_into_tile_when_blocker_removed() -> String:
+	# 구석 c(0,0): 보스(9, 원래) 가 주인. 진 캐릭터는 각자 출발 칸 쪽으로 밀림.
+	# 마법사Y(4) 먼저: 앞(c+SE) W(2+2) 막힘 → 유일한 후보 c+E 의 Z(1+2) < 4 → 밀어내고 들어감 (Y 3회)
+	# 궁수L(3): 앞(c+E) Y(4) 막힘(Y 4회) → 갇힘: W 충돌 → 다시 Y 충돌(Y 5회 제거) → 빈 c+E 로 이동
+	var c := HexGrid.offset_to_axial(0, 0)
+	var units := {
+		"보스": [c, 9], "마법사Y": [c + SE, 4], "W": [c + SE + SE, 2], "궁수L": [c + E, 3], "Z": [c + E + E, 1],
+	}
+	var orders := { "마법사Y": c, "W": c + SE, "궁수L": c, "Z": c + E }
+	var r := _resolve(units, orders)
+	return _expect(r, { "보스": c, "궁수L": c + E, "Z": c + E + E, "W": c + SE }, ["마법사Y"])
+
+
+func test_off_map_excluded_no_wall_hits() -> String:
+	# 구석 (0,0): 고블린이 W 로 밀림 → 앞·오른쪽 앞·왼쪽 앞·오른쪽 뒤가 맵 밖 → 왼쪽 뒤(SE) 로 (벽 충돌 없음)
 	var corner := HexGrid.offset_to_axial(0, 0)
 	var r := _resolve({ "전사": [corner + E, 5], "고블린": [corner, 3] }, { "전사": corner })
-	var err := _expect(r, { "전사": corner }, ["고블린"])
-	var walls: int = r.events.filter(func(e: Dictionary) -> bool: return e.type == "bump" and e.wall).size()
-	if err == "" and walls != 4:
-		err = "벽 충돌 %d번 != 4 (겹침 1 + 벽 4 = 5)" % walls
+	var err := _expect(r, { "전사": corner, "고블린": corner + SE })
+	if err == "" and _count(r, "bump") != 0:
+		err = "벽/캐릭터 충돌 %d번 != 0" % _count(r, "bump")
+	if err == "" and r.hits[0].get("고블린", 0) != 1:
+		err = "고블린 충돌 횟수 %s != 1 (겹침만)" % r.hits[0]
 	return err
 
 
-func test_wall_then_sidestep_on_edge() -> String:
-	# 왼쪽 끝 (0,3) 홀수 행: 고블린이 W 로 밀림 → 앞 맵 밖(벽 1회) → 오른쪽 앞(NW) 빈 칸
+func test_even_row_left_edge_not_removed() -> String:
+	# 짝수 행 왼쪽 끝 (0,4): 앞쪽 3칸 모두 맵 밖 (R-010 에서는 벽 4회 후 제거) → 오른쪽 뒤(NE) 로 비켜남
+	var edge := HexGrid.offset_to_axial(0, 4)
+	var r := _resolve({ "전사": [edge + E, 5], "고블린": [edge, 3] }, { "전사": edge })
+	var err := _expect(r, { "전사": edge, "고블린": edge + NE })
+	if err == "" and _count(r, "bump") != 0:
+		err = "충돌 이벤트 %d번" % _count(r, "bump")
+	return err
+
+
+func test_front_off_map_sidesteps_without_collision() -> String:
+	# 홀수 행 왼쪽 끝 (0,3): 앞(W) 맵 밖 → 충돌 없이 오른쪽 앞(NW)
 	var edge := HexGrid.offset_to_axial(0, 3)
 	var r := _resolve({ "전사": [edge + E, 5], "고블린": [edge, 3] }, { "전사": edge })
 	var err := _expect(r, { "전사": edge, "고블린": edge + NW })
-	if err == "" and not (r.events[1].type == "bump" and r.events[1].wall):
-		err = "첫 시도가 벽 충돌이 아님: %s" % r.events[1]
+	if err == "" and _count(r, "bump") != 0:
+		err = "충돌 이벤트 %d번" % _count(r, "bump")
 	return err
 
 
 func test_hits_reset_per_chain() -> String:
-	# 연쇄 1 (칸 O): 전사1 이 위(NW)에서 들어와 고블린을 SE 로 → 오크1·오크2 에 막혀 E 로 비켜남 (고블린 3회)
+	# 연쇄 1 (칸 O): 전사1 이 위(NW)에서 들어와 고블린을 SE 로 → 오크1 에 막힘 → 오른쪽 앞(SW) 오크2 → 왼쪽 앞(E) 빈 칸 (고블린 2회)
 	# 연쇄 2 (칸 O+2E): 보스(8+2)가 들어와 전사2 를 W 로 → 전사2(5) 가 고블린을 W 로 밀어냄
-	#   → 고블린 앞(O) 에 전사1(7) 막힘 → 오른쪽 앞(NW) 빈 칸. 초기화 안 되면 3+2 = 5회로 제거됨
+	#   → 고블린 앞(O) 전사1(7) 막힘 → 오른쪽 앞(NW) 빈 칸. 연쇄 2 의 고블린 횟수는 2 (누적 4 가 아님)
 	var units := {
 		"전사1": [O + NW, 5], "고블린": [O, 3], "오크1": [O + SE, 6], "오크2": [O + SW, 6],
 		"전사2": [O + E + E, 5], "보스": [O + E + E + E, 8],
 	}
 	var r := _resolve(units, { "전사1": O, "보스": O + E + E })
-	return _expect(r, { "전사1": O, "고블린": O + E + NW, "전사2": O + E, "보스": O + E + E,
+	var err := _expect(r, { "전사1": O, "고블린": O + E + NW, "전사2": O + E, "보스": O + E + E,
 			"오크1": O + SE, "오크2": O + SW })
+	if err == "" and r.hits.size() != 2:
+		err = "연쇄 수 %d != 2" % r.hits.size()
+	if err == "" and (r.hits[0].get("고블린") != 2 or r.hits[1].get("고블린") != 2):
+		err = "연쇄별 고블린 충돌 횟수 %s / %s (2 / 2 기대)" % [r.hits[0], r.hits[1]]
+	return err
 
 
 func test_swap_and_rotation_no_collision() -> String:
@@ -353,11 +413,14 @@ func test_removed_character_gone_everywhere() -> String:
 	var orc := _unit(main, "오크")
 	var a := warrior.tile + E
 	map.place_character(goblin, a)
-	# 고블린 앞·오른쪽 앞·왼쪽 앞을 강한 캐릭터로 막는다 (오크 + 추가 오크 2)
+	# 고블린 주변 6칸을 강한 캐릭터로 막는다 (오크 + 추가 오크 4). 뒤(전사 출발 칸)는 오크Z 가 이동해 채움
 	map.place_character(orc, a + E)
-	for d in [SE, NE]:
+	for d in [SE, NE, SW, NW]:
 		var extra := Character.create("오크", Character.Team.ENEMY)
 		map.place_character(extra, a + d)
+	var orc_z := Character.create("오크Z", Character.Team.ENEMY)
+	map.place_character(orc_z, warrior.tile + W)
+	main.turns.set_order(Order.new(orc_z, orc_z.actions[0], warrior.tile))
 	_order_move(main, warrior, a)
 	await _execute(main)
 	var err := ""

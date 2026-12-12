@@ -1,5 +1,7 @@
 // 웹 빌드 프레임 시간 측정. 브라우저의 requestAnimationFrame 간격을 구간별로 기록한다.
-// 실행: node tools/perf_web.js
+// 실행: node tools/perf_web.js [?perf 같은 주소 뒤 문자열] [--save]
+//   tools/perf_baseline.json(기준값)이 있으면 구간별로 기준 대비 평균·최대·그리기 호출을 함께 보여 준다.
+//   --save: 이번 결과를 새 기준값으로 저장 (성능에 영향 있는 작업을 커밋할 때 함께 저장 → 다음 세션은 1번만 측정).
 // 주의: 헤드리스 Chromium 은 소프트웨어 렌더링(SwiftShader)이라 절대값은 실제 PC 보다 느리다.
 //       같은 환경에서 '수정 전후 비교'와 '튀는 프레임(hitch)' 확인 용도.
 const { chromium } = require('playwright');
@@ -9,7 +11,11 @@ const path = require('path');
 
 const root = path.join(__dirname, '..', 'build', 'web');
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm' };
-const query = process.argv[2] || '';
+const args = process.argv.slice(2);
+const save = args.includes('--save');
+const query = args.find(a => !a.startsWith('--')) || '';
+const baselineFile = path.join(__dirname, 'perf_baseline.json');
+const baseline = fs.existsSync(baselineFile) ? JSON.parse(fs.readFileSync(baselineFile, 'utf8')) : null;
 const server = http.createServer((req, res) => {
   const rel = decodeURIComponent(req.url.split('?')[0]);
   const p = path.join(root, rel === '/' ? 'index.html' : rel);
@@ -48,7 +54,8 @@ const PHASES = [
     requestAnimationFrame(tick);
   });
   await page.goto('http://localhost:8766/' + query);
-  await page.waitForTimeout(7000);
+  await page.waitForFunction(() => window.godotReady === true, null, { timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(1500);  // 시작 직후 안정화
   const rows = [];
   for (const [name, act] of PHASES) {
     await page.evaluate(() => { window.__frames = []; });
@@ -61,6 +68,22 @@ const PHASES = [
       최대ms: f[f.length - 1].toFixed(1), '50ms초과': f.filter(x => x > 50).length,
       '스크립트ms': (g.proc ?? 0).toFixed(2), '그리기호출': g.draws, '도형': g.prims });
   }
-  console.table(rows);
+  if (baseline) {
+    console.log(`기준값: ${baseline.build} (${baseline.date}) — 괄호 안이 기준`);
+    const base = Object.fromEntries(baseline.rows.map(r => [r.구간, r]));
+    console.table(rows.map(r => {
+      const b = base[r.구간];
+      if (!b) return { 구간: r.구간 + ' (새 구간)', 평균ms: r.평균ms, 최대ms: r.최대ms, '50ms초과': r['50ms초과'], 그리기호출: r.그리기호출 };
+      return { 구간: r.구간, 평균ms: `${r.평균ms} (${b.평균ms})`, 최대ms: `${r.최대ms} (${b.최대ms})`,
+        '50ms초과': `${r['50ms초과']} (${b['50ms초과']})`, 그리기호출: `${r.그리기호출} (${b.그리기호출})` };
+    }));
+  } else {
+    console.table(rows);
+  }
+  if (save) {
+    const info = fs.existsSync(path.join(root, 'build_info.txt')) ? fs.readFileSync(path.join(root, 'build_info.txt'), 'utf8').trim() : '';
+    fs.writeFileSync(baselineFile, JSON.stringify({ build: info.split(' · ')[0], date: new Date().toISOString().slice(0, 10), rows }, null, 1) + '\n');
+    console.log('기준값 저장: ' + baselineFile);
+  }
   await browser.close(); server.close();
 })();

@@ -26,3 +26,4 @@ theme/custom_font="res://assets/fonts/NanumGothic-Regular.ttf"
 [autoload]
 
 PerfOverlay="*res://scripts/debug/perf_overlay.gd"
+WebDebug="*res://scripts/debug/web_debug.gd"

@@ -1,9 +1,9 @@
 # 디버그 / 성능 도구
 
 - 상태: ✅ 구현
-- 관련 요청: R-004
-- 코드: `game/scripts/debug/perf_overlay.gd` (autoload `PerfOverlay`), `tools/perf_web.js`
-- 테스트: `game/tests/test_performance.gd` (성능 구조 회귀 테스트)
+- 관련 요청: R-004, R-011
+- 코드: `game/scripts/debug/perf_overlay.gd` (autoload `PerfOverlay`), `game/scripts/debug/web_debug.gd` (autoload `WebDebug`), `tools/perf_web.js`, `tools/verify_web.js`
+- 테스트: `game/tests/test_performance.gd` (성능 구조 회귀 테스트), `game/tests/test_web_debug.gd`
 
 ## 목적
 
@@ -29,10 +29,32 @@
 소프트웨어 렌더링이라 절대값은 실제 PC 보다 느림 — **수정 전후 비교**용.
 R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 추가.
 
-## 웹 검증 영상 (tools/verify_web.js)
+| 항목 | 내용 |
+|---|---|
+| 기준값 | `tools/perf_baseline.json`. 있으면 구간별로 `이번 (기준)` 형태로 평균·최대·50ms 초과·그리기 호출을 비교해 보여 줌 |
+| 기준값 저장 | `node tools/perf_web.js --save` — 성능에 영향 있는 작업을 커밋할 때 함께 저장. 다음 작업은 변경 전 측정 없이 1회만 측정 |
+| 시작 대기 | 게임 준비 신호(`window.godotReady`) 후 1.5초 |
 
-`VERIFY_VIDEO=1 node tools/verify_web.js <out> <steps.json>` 이면 `<out>/video/` 에 전체 녹화(webm)를 남긴다.
-스크린샷 한 장이 수백 ms 걸려 짧은 연출(충돌 번쩍임 등)을 놓치므로, `ffmpeg -i <webm> -vf fps=10 frames/%03d.png` 로 프레임을 뽑아 확인한다.
+## 웹 검증 (tools/verify_web.js)
+
+웹 빌드를 헤드리스 브라우저에서 띄워 steps.json 입력 시나리오를 재생한다. 사용법 전체는 스크립트 머리말.
+
+| 기능 | 내용 |
+|---|---|
+| 시작 대기 | 고정 6초 대신 `window.godotReady` (보통 2초 안팎) |
+| 위치 지정 | `[x, y]` 픽셀 또는 `{"unit": 이름}`, `{"tile": [열, 행]}`, `{"button": 글자}` — 게임에 물어봐서 카메라 확대 중에도 정확 |
+| 대기 | `{"wait": ms}`, `{"waitIdle": true}` (명령 실행·배너가 끝나 입력 가능할 때까지) |
+| 상태 | `{"state": 이름}` 게임 상태 JSON 출력, `{"expect": {이름: [열, 행] 또는 null, "turn": N}}` 다르면 실패 |
+| 연출 프레임 | `{"clip": 이름, "ms", "fps", "crop": [x, y, w, h]}` — 녹화에서 그 구간을 프레임 격자 한 장(시간 표시)으로 저장. 스크린샷 한 장이 수백 ms 걸려 짧은 연출을 놓치기 때문 (ffmpeg 사용) |
+| 녹화만 | `VERIFY_VIDEO=1` 이면 clip 없이도 `<out>/video/` 에 전체 녹화(webm) |
+
+### 질의 창구 (autoload `WebDebug`, 웹 빌드에서만)
+
+| 항목 | 내용 |
+|---|---|
+| `window.godotReady` | 메인 씬 준비 + 시작 prewarm 끝(10프레임 후) 에 true |
+| `window.godotQuery(kind, argJson)` | 결과 JSON 을 `window.godotResult` 에 동기 기록. kind: `tile`, `unit`, `button`(화면 안에 보이는 버튼만), `state` |
+| 성능 | 매 프레임 하는 일 없음, 질의가 올 때만 계산. 플레이어 화면에 영향 없음 |
 
 ## 성능 원칙 (R-004 에서 정함)
 
@@ -48,3 +70,4 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 | 2026-12-11 | R-004 | 성능 오버레이, 측정 스크립트, 렌더링 최적화 |
 | 2026-12-11 | R-005 | perf_web.js 구간을 명령 접수/명령 실행+턴 배너로 갱신. 첫 명령·첫 배너 prewarm 추가 |
 | 2026-12-12 | R-010 | perf_web.js 충돌 구간 추가, verify_web.js 영상 녹화 옵션(`VERIFY_VIDEO`), `충돌!` 글자·`!` 마커 prewarm |
+| 2026-12-12 | R-011 | 작업 시간 단축: WebDebug 질의 창구, verify_web.js 이름·타일 지정/준비 감지/waitIdle/expect/clip, perf_web.js 기준값 저장·비교 |

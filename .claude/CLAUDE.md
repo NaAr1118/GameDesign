@@ -28,7 +28,7 @@ Godot 4.8 헥사 타일 턴제 웹 게임. 사용자가 아이디어를 내고 C
 - `build/web/` — 커밋되는 웹 빌드 결과물 (직접 수정 금지, `tools/build_web.sh` 로만 생성)
 - `design/` — 기획서 = **현재 구현된 상태**. `GDD.md`(개요·시스템 목록), `REQUESTS.md`(요청 이력), `systems/*.md`(시스템별 상세)
 - `ideas/` — 아이디어 = **앞으로 구현할 것**. `todo/`(구현 대기), `done/`(구현 완료, 결정 사항 반영본), `README.md`(목록)
-- `tools/` — install_godot.sh, run_tests.sh, build_web.sh, verify_web.js, perf_web.js(구간별 프레임 측정)
+- `tools/` — install_godot.sh, run_tests.sh, build_web.sh, verify_web.js(입력 시나리오·상태 검사·연출 프레임), perf_web.js(구간별 프레임 측정, `perf_baseline.json` 기준값과 비교)
 - `.github/workflows/deploy-pages.yml` — build/web 변경 시 gh-pages 브랜치로 배포
 
 `design/` 과 `ideas/` 의 차이: 아이디어 문서는 '계획', 기획서는 '실제 구현 결과'. 구현이 끝나면 기획서가 정답이다.
@@ -48,13 +48,20 @@ Godot 4.8 헥사 타일 턴제 웹 게임. 사용자가 아이디어를 내고 C
 
 1. **요청 기록**: `design/REQUESTS.md` 에 새 ID(R-NNN)로 행 추가(상태 🚧). 아이디어 문서 기반이면 내용에 아이디어 ID(I-NNN)를 적는다.
    테스트 피드백으로 인한 수정도 새 ID 로 기록하고 원 요청 ID 를 내용에 적는다.
-2. **기획 반영**: 해당 시스템 문서(`design/systems/<name>.md`, 새 시스템이면 `_TEMPLATE.md` 복사)를
-   *구현될 실제 동작·수치* 기준으로 작성/갱신하고, 변경 이력에 행 추가. `GDD.md` 시스템 목록·조작표도 갱신.
+2. **기획 반영** (기록은 한 곳에 몰아서):
+   - **주 문서** 하나(가장 많이 바뀌는 시스템 문서 `design/systems/<name>.md`, 새 시스템이면 `_TEMPLATE.md` 복사)에
+     *구현될 실제 동작·수치*를 쓰고 변경 이력에 행을 추가한다.
+   - 다른 관련 시스템 문서는 **그 문서에 적힌 규칙·수치가 실제로 틀리게 된 줄만** 고친다. 변경 이력 행은 넣지 않는다
+     (자세한 내용은 주 문서 링크로). 관련 요청 줄은 고치지 않는다.
+   - `GDD.md` 는 시스템 목록·조작표·개요가 바뀔 때만. `REQUESTS.md` 의 관련 문서 칸에는 주 문서만 적어도 된다.
 3. **구현**: `game/` 아래. GDScript 는 정적 타입 사용. 수치는 상수/export 로 빼서 조정하기 쉽게.
 4. **테스트**: `game/tests/test_*.gd` 에 테스트 추가 (메서드명 `test_*`, 실패 시 사유 문자열 반환, 성공 시 "").
    `tools/run_tests.sh` 통과 필수.
 5. **웹 빌드 + 검증**: `tools/build_web.sh` → `node tools/verify_web.js <scratchpad>/shots [steps.json]`
-   (steps.json 으로 클릭/키 입력 시나리오를 재생하며 단계별 스크린샷. 콘솔 에러 없음 확인, 스크린샷 직접 확인).
+   (사용법은 verify_web.js 머리말. 콘솔 에러 없음 확인, 스크린샷 직접 확인).
+   - 위치는 픽셀 대신 `{"unit":"전사"}`, `{"tile":[열,행]}`, `{"button":"이동"}` 으로 지정 (좌표 계산 불필요).
+   - 실행 대기는 `{"waitIdle":true}`, 결과 확인은 `{"expect":{"궁수":[1,4],"turn":2}}` (스크린샷보다 빠르고 정확).
+   - 짧은 애니메이션은 shot 대신 `{"clip":"이름","ms":2000,"crop":[x,y,w,h]}` → 프레임 격자 한 장.
 6. **마무리**: REQUESTS.md 상태 ✅ 및 빌드 번호 기입 → 커밋 → push.
    사용자에게 변경 요약, 테스트 방법, Pages 주소, 미결 사항을 알린다.
 
@@ -64,7 +71,8 @@ Godot 4.8 헥사 타일 턴제 웹 게임. 사용자가 아이디어를 내고 C
 - 매 프레임 queue_redraw 금지. 깜빡임은 modulate 트윈, 강조는 노드 이동.
 - `_process` 는 필요한 노드만, 변화 없으면 즉시 return.
 - 처음 보이는 UI·글자 크기는 시작 시 prewarm (첫 사용 끊김 방지).
-- 렌더링/애니메이션을 건드렸으면 `node tools/perf_web.js` 로 전후 비교 (그리기 호출 수, 최대 프레임).
+- 렌더링/애니메이션을 건드렸으면 `node tools/perf_web.js` **1회** — 저장된 기준값(`tools/perf_baseline.json`)과 자동 비교된다.
+  문제없으면 `--save` 로 기준값을 갱신해 함께 커밋 (변경 전 측정 불필요). 새 연출이면 perf_web.js 에 구간을 추가.
 
 ## 주의
 
