@@ -19,6 +19,7 @@ const COLLISION_POWER := {
 	"유적 파수기": 3,
 	"바위 갑각수": 6,
 	"정비공": 2,
+	"관측수": 2,
 }
 const DEFAULT_COLLISION_POWER := 3
 
@@ -30,7 +31,14 @@ const START_EQUIPMENT := {
 	"유적 파수기": ["walker_legs", "cutter_arm"],
 	"바위 갑각수": ["legs", "claw", "rock_shell"],
 	"정비공": ["boots", "repair_kit", "leather"],
+	"관측수": ["boots", "radar", "scope", "leather"],
 }
+## 적의 기본 보안 단계 (I-011, 0 완전 공개 ~ 3 완전 비공개). 표에 없으면 0. 실제 단계 = 기본 + 전투 보정 (TurnManager)
+const SECURITY := {
+	"유적 파수기": 2,
+	"바위 갑각수": 1,
+}
+const MAX_SECURITY := 3
 const DEFAULT_EQUIPMENT := ["boots"]
 ## 장비 슬롯 수 (자유 슬롯, 비워 둘 수 있음)
 const MAX_SLOTS := 4
@@ -62,6 +70,8 @@ const CHARGE_COLOR := Color(1.0, 0.92, 0.7)
 @export var team: Team = Team.PLAYER
 ## 충돌력 (기본 + 지속 장비). 이동 명령으로 도착한 칸에 있는 동안 +CollisionResolver.ARRIVAL_BONUS
 @export var collision_power: int = DEFAULT_COLLISION_POWER
+## 기본 보안 단계 (I-011, 적만 사용)
+var security: int = 0
 ## 장비 효과를 빼기 전 기본 충돌력
 var base_collision_power: int = DEFAULT_COLLISION_POWER
 ## 최대 HP = 모든 장비의 최대 체력 합 / 현재 HP = 살아 있는 장비 체력 합 (I-007, 본체 HP 없음)
@@ -100,6 +110,7 @@ var _label: Label
 var _intent: Label
 var _status: Label
 var _charge: Label
+var _eye: Node2D
 
 
 static func create(p_name: String, p_team: Team) -> Character:
@@ -107,6 +118,7 @@ static func create(p_name: String, p_team: Team) -> Character:
 	ch.display_name = p_name
 	ch.team = p_team
 	ch.base_collision_power = COLLISION_POWER.get(p_name, DEFAULT_COLLISION_POWER)
+	ch.security = SECURITY.get(p_name, 0) if p_team == Team.ENEMY else 0
 	ch.set_equipment(START_EQUIPMENT.get(p_name, DEFAULT_EQUIPMENT))
 	ch.name = p_name
 	return ch
@@ -301,6 +313,28 @@ func set_charge(text: String) -> void:
 	_charge.position = Vector2(-_charge.size.x / 2.0, top - _charge.size.y)
 
 
+## 탐지 표식 (I-011): 머리 위 표지 옆 작은 눈 아이콘. 표지가 없으면 머리 위.
+## 아이콘은 한 번만 그리고 위치·보이기만 바꾼다.
+func set_detected(on: bool) -> void:
+	if _eye == null:
+		if not on:
+			return
+		_eye = EyeIcon.new()
+		_eye.name = "Eye"
+		add_child(_eye)
+	_eye.visible = on
+	var y := -radius - 2.0 - EyeIcon.SIZE.y / 2.0
+	var x := 0.0
+	if _intent and _intent.visible:
+		y = _intent.position.y + _intent.size.y / 2.0
+		x = _intent.position.x + _intent.size.x + EyeIcon.SIZE.x / 2.0 + 2.0
+	_eye.position = Vector2(x, y)
+
+
+func is_detected_shown() -> bool:
+	return _eye != null and _eye.visible
+
+
 func get_charge() -> String:
 	return _charge.text if _charge and _charge.visible else ""
 
@@ -373,3 +407,26 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1, 1, 1, 0.45 if incap else 0.9), 2.5, true)
 	draw_circle(Vector2(0, -6), 6, Color(1, 1, 1, 0.4 if incap else 0.85))  # 머리 표시
 	_draw_hp_bar()
+
+
+## 탐지 표식 눈 아이콘 (I-011): 흰 눈꺼풀 윤곽 + 초록 눈동자. 한 번만 그린다.
+class EyeIcon extends Node2D:
+	const SIZE := Vector2(18, 11)
+	const LID_COLOR := Color(0.95, 0.98, 0.95)
+	const PUPIL_COLOR := Color(0.3, 0.85, 0.45)
+	const BG := Color(0.1, 0.12, 0.1, 0.9)
+
+	func _draw() -> void:
+		var pts := PackedVector2Array()
+		var hw := SIZE.x / 2.0
+		var hh := SIZE.y / 2.0
+		for i in 17:  # 위 눈꺼풀 → 아래 눈꺼풀 (아몬드 모양)
+			var t := float(i) / 16.0
+			pts.append(Vector2(lerpf(-hw, hw, t), -sin(t * PI) * hh))
+		for i in range(15, 0, -1):
+			var t := float(i) / 16.0
+			pts.append(Vector2(lerpf(-hw, hw, t), sin(t * PI) * hh))
+		draw_colored_polygon(pts, BG)
+		pts.append(pts[0])
+		draw_polyline(pts, LID_COLOR, 1.5, true)
+		draw_circle(Vector2.ZERO, hh * 0.62, PUPIL_COLOR)

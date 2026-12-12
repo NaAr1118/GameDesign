@@ -51,6 +51,10 @@ const ENEMY_FADE_SEC := 0.2
 ## 범위형 공격 미리보기 (주황) / 접수된 범위 공격 채움
 @export var area_preview_color := Color(1.0, 0.6, 0.15, 0.35)
 @export var area_fill_alpha := 0.22
+## 보안 1단계 적의 위험 범위 채움 투명도 (I-011)
+@export var danger_fill_alpha := 0.16
+## 탐지 연출 (I-011): 광역 범위 번쩍임 / 정밀 선 번쩍임 길이
+@export var detect_flash_sec := 0.6
 ## 오브젝트 지정형 공격의 조준 링 반지름
 @export var aim_ring_radius := 30.0
 ## 충돌 예상 `!` 마커
@@ -64,6 +68,7 @@ var _attacks: Array = []  # [[from, to], ...] 공격 명령 선
 var _repairs: Array = []  # [[from, to], ...] 수리 명령 (초록 선 + 링)
 var _enemy_moves: Array = []
 var _enemy_attacks: Array = []
+var _enemy_danger: Array = []  # 보안 1단계 적의 위험 범위 칸 (I-011, 옅은 보라 채움)
 var _enemy_layer: Node2D
 var _enemy_tween: Tween
 var _highlight_attack := false
@@ -330,9 +335,11 @@ func get_repair_lines() -> Array:
 
 
 ## 적 예정 행동 표시 (보라). fade 면 0.2초에 걸쳐 나타남.
-func set_enemy_orders(moves: Array, attacks: Array, fade := false) -> void:
+## danger: 보안 1단계 적의 위험 범위 칸 (I-011) — 옅은 보라 채움 하나로 그림.
+func set_enemy_orders(moves: Array, attacks: Array, fade := false, danger: Array = []) -> void:
 	_enemy_moves = moves.duplicate()
 	_enemy_attacks = attacks.duplicate()
+	_enemy_danger = danger.duplicate()
 	_enemy_layer.queue_redraw()
 	if _enemy_tween:
 		_enemy_tween.kill()
@@ -344,10 +351,12 @@ func set_enemy_orders(moves: Array, attacks: Array, fade := false) -> void:
 
 
 func get_enemy_order_lines() -> Dictionary:
-	return { "moves": _enemy_moves.duplicate(), "attacks": _enemy_attacks.duplicate() }
+	return { "moves": _enemy_moves.duplicate(), "attacks": _enemy_attacks.duplicate(), "danger": _enemy_danger.duplicate() }
 
 
 func _draw_enemy_orders() -> void:
+	if not _enemy_danger.is_empty():
+		_fill_tiles(_enemy_layer, _enemy_danger, Color(enemy_color, danger_fill_alpha), Color(enemy_color, 0.35))
 	for m in _enemy_moves:
 		_draw_move_arrow(_enemy_layer, m[0], m[1], enemy_color)
 	for m in _enemy_attacks:
@@ -446,8 +455,77 @@ func _draw_attack_line(layer: Node2D, m: Array, color: Color) -> void:
 			ring.append(b + q)
 		ring.append(ring[0])
 		layer.draw_polyline(ring, color, 3.0, true)
+	if from == to:
+		return  # 자기 자신 대상 (광역 탐지 표시 = 링만)
 	layer.draw_line(a + dir * 16.0, b - dir * end_gap, arrow_outline_color, 7.0)
 	layer.draw_line(a + dir * 16.0, b - dir * end_gap, color, 3.5)
+
+
+## 칸 채움(삼각형 배열 하나) + 테두리(선분 묶음 하나). 맵 밖 칸은 건너뜀. 칸 수와 무관하게 그리기 호출 2개.
+func _fill_tiles(layer: CanvasItem, tiles: Array, fill: Color, edge: Color) -> void:
+	var corners := HexGrid.corners(hex_size * 0.86)
+	var points := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var edges := PackedVector2Array()
+	for t: Vector2i in tiles:
+		if not has_tile(t):
+			continue
+		var c := tile_to_local(t)
+		var base := points.size()
+		for i in corners.size():
+			points.append(c + corners[i])
+			edges.append(c + corners[i])
+			edges.append(c + corners[(i + 1) % corners.size()])
+			if i >= 2:
+				indices.append_array([base, base + i - 1, base + i])
+	if points.is_empty():
+		return
+	var colors := PackedColorArray()
+	colors.resize(points.size())
+	colors.fill(fill)
+	RenderingServer.canvas_item_add_triangle_array(layer.get_canvas_item(), indices, points, colors)
+	layer.draw_multiline(edges, edge, 1.5)
+
+
+## 칸 묶음을 잠깐 칠했다가 흐리게 지움 (광역 탐지 범위·탐지 연출, I-011). 한 번만 그리고 투명도 트윈.
+func flash_tiles(tiles: Array, color: Color, sec := -1.0) -> Node2D:
+	var node := _Flash.new()
+	node.map = self
+	node.tiles = tiles.duplicate()
+	node.color = color
+	effects_root.add_child(node)
+	var tw := node.create_tween()
+	tw.tween_property(node, "modulate:a", 0.0, detect_flash_sec if sec < 0.0 else sec) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(node.queue_free)
+	return node
+
+
+## 두 칸 사이 선을 잠깐 그렸다가 흐리게 지움 (정밀 탐지 연출, I-011).
+func flash_line(from: Vector2i, to: Vector2i, color: Color) -> Node2D:
+	var node := _Flash.new()
+	node.map = self
+	node.line = [tile_to_local(from), tile_to_local(to)]
+	node.color = color
+	effects_root.add_child(node)
+	var tw := node.create_tween()
+	tw.tween_property(node, "modulate:a", 0.0, detect_flash_sec).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(node.queue_free)
+	return node
+
+
+class _Flash extends Node2D:
+	var map: HexMap
+	var tiles: Array = []
+	var line: Array = []
+	var color := Color.WHITE
+
+	func _draw() -> void:
+		if not tiles.is_empty():
+			map._fill_tiles(self, tiles, Color(color, 0.35), color)
+		if line.size() == 2:
+			draw_line(line[0], line[1], map.arrow_outline_color, 8.0)
+			draw_line(line[0], line[1], color, 4.0)
 
 
 ## 충돌 예상 `!` 마커: 주황 원 + 느낌표 (글꼴 없이 도형으로).

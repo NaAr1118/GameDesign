@@ -15,7 +15,7 @@ func _has_old(text: String) -> String:
 func test_start_units_use_new_names() -> String:
 	var main_script: GDScript = load("res://scripts/main.gd")
 	var names: Array = main_script.START_UNITS.map(func(u: Dictionary) -> String: return u.name)
-	var expected := ["돌격수", "사수", "척탄수", "정비공", "유적 파수기", "바위 갑각수"]
+	var expected := ["돌격수", "사수", "척탄수", "정비공", "관측수", "유적 파수기", "바위 갑각수"]
 	for n: String in expected:
 		if not names.has(n):
 			return "시작 배치에 %s 없음: %s" % [n, names]

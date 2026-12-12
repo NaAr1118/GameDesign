@@ -85,7 +85,7 @@ func _sum(a: Array) -> int:
 # --- 장비 데이터 ---------------------------------------------------------
 
 func test_equipment_catalog_and_start_loadout() -> String:
-	if Equipment.CATALOG.size() != 13:
+	if Equipment.CATALOG.size() != 15:
 		return "장비 종류 %d" % Equipment.CATALOG.size()
 	var expected := {
 		"돌격수": [13, ["증기 부츠", "톱날검", "황동 방패", "황동 흉갑"], 6, ["move", "slash", "shield_bash"]],

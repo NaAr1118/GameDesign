@@ -1,10 +1,10 @@
 # I-011 적 정보 보안 단계 · 탐지
 
-- 상태: 📝 todo
+- 상태: ✅ done
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [적 행동](../../design/systems/enemy_ai.md), [장비 / 공격](../../design/systems/combat.md), [캐릭터](../../design/systems/character.md), [선택 / 정보 패널](../../design/systems/selection.md)
 - 관련 아이디어: [I-010](../done/I-010-steps-and-charge-actions.md) (**선행** — 페이즈·충전·남은 페이즈를 씀), I-012 역할군 (예정 — 관측수의 역할군을 거기서 확정)
-- 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
+- 구현: R-024, 빌드 #77, 2026-12-12
 
 ## 의도
 
@@ -129,16 +129,16 @@
 
 ## 완료 기준
 
-- [ ] 보안 단계 = 종류 기본값 + 전투 보정(0~3 으로 자름). `?security=N` 이 보정에 반영된다 (테스트)
-- [ ] 단계 0~3 에 따라 적 예고 표시가 표대로 달라진다 (테스트: 상태 / 화면)
-- [ ] 1단계 적의 위험 범위가 기술 사거리대로 칠해지고, 대상 선은 없다 (화면)
-- [ ] 2단계 적은 `? N`(대기 포함), 3단계 적은 아무 표시 없음 (테스트)
-- [ ] 관측수가 (1, 3) 에 있고 장비 4개, 광역·정밀 탐지 버튼이 있다
-- [ ] 광역 탐지: 반경 4 안 적 전부 −1, 정밀 탐지: 대상 0. 다음 페이즈 명령 단계부터 보인다 (테스트)
-- [ ] 표식은 현재 행동이 끝나면 사라지고, 이번 페이즈에 끝나는 행동이면 다음 행동으로 넘어간다 (테스트)
-- [ ] 광역 두 번 = −1, 광역 + 정밀 = 0 (테스트)
-- [ ] 수행 단계의 이동·피해 연출은 단계와 무관하게 보인다 (화면)
-- [ ] verify_web 시나리오로 탐지 전후 표시 확인, 콘솔 에러 없음
+- [x] 보안 단계 = 종류 기본값 + 전투 보정(0~3 으로 자름). `?security=N` 이 보정에 반영된다 (테스트) → test_security::test_security_levels_base_bonus_clamp_and_url
+- [x] 단계 0~3 에 따라 적 예고 표시가 표대로 달라진다 (테스트: 상태 / 화면) → test_security::test_display_per_level (0~3 단계 표지·선·위험 범위·호버)
+- [x] 1단계 적의 위험 범위가 기술 사거리대로 칠해지고, 대상 선은 없다 (화면) → test_security::test_display_per_level (위험 범위 칸, 선 없음), verify_web 화면
+- [x] 2단계 적은 `? N`(대기 포함), 3단계 적은 아무 표시 없음 (테스트) → test_security::test_display_per_level (`? 3`, 대기 `? 1`, 3단계 빈 표지)
+- [x] 관측수가 (1, 3) 에 있고 장비 4개, 광역·정밀 탐지 버튼이 있다 → test_security::test_observer_start_and_detect_buttons, verify_web obs_panel
+- [x] 광역 탐지: 반경 4 안 적 전부 −1, 정밀 탐지: 대상 0. 다음 페이즈 명령 단계부터 보인다 (테스트) → test_security::test_wide_and_focus_detection_and_mark_lifetime, verify_web after_wide (눈 아이콘·`보안 2 → 1 (탐지)`)
+- [x] 표식은 현재 행동이 끝나면 사라지고, 이번 페이즈에 끝나는 행동이면 다음 행동으로 넘어간다 (테스트) → test_security::test_wide_and_focus_detection_and_mark_lifetime, test_mark_lasts_through_enemy_charge
+- [x] 광역 두 번 = −1, 광역 + 정밀 = 0 (테스트) → test_security::test_overlap_rules_and_hidden_enemy
+- [x] 수행 단계의 이동·피해 연출은 단계와 무관하게 보인다 (화면) → verify_web clip `detect` — 2단계 파수기의 이동 연출이 그대로 보임
+- [x] verify_web 시나리오로 탐지 전후 표시 확인, 콘솔 에러 없음 → verify_web 시나리오(4페이즈 진행 → 광역 탐지 → 결과), no console errors
 
 ## 열린 질문
 
@@ -149,10 +149,19 @@
 
 ## 구현 결과
 
-(구현 세션이 done 으로 옮길 때 채움)
+- 기획서: [security.md](../../design/systems/security.md) (새 주 문서), enemy_ai.md · combat.md(장비 표) · character.md(배치) · selection.md(패널 보안 줄) · GDD.md 해당 줄.
+- 보안은 표시만 바꾼다 — 적 결정 규칙은 그대로.
+- 탐지 표식 = `{ level, fresh }`: 걸린 페이즈 끝에는 fresh 만 풀고, 그 뒤 페이즈 끝마다 행동이 다음 페이즈로 넘어가지(충전 계속) 않았으면 지운다.
+- 탐지 결과(눈 아이콘·단계 변화)는 수행 단계가 끝난 뒤 다음 페이즈 명령 단계에서 보인다.
+- 광역 탐지의 '초록 물결'은 범위 초록 번쩍임(0.6초)으로 구현. 정밀은 초록 선 번쩍임.
+- 2·3단계에서는 충전 표지 `충전 k/N` 도 숨긴다 (남은 페이즈는 `? N` 으로만).
+- 판정 순간 관측수가 무력화되어 있으면 탐지는 무효.
+- 테스트 편의: 예고 표시를 다루는 기존 테스트(test_enemy_ai, test_targeting)는 보정 −3 으로 모든 적을 0단계로 둔다.
+- 남은 미결: 수치, 관측수만 남았을 때의 승패, 전투 보정 요소 (security.md 미결 사항).
 
 ## 변경 이력
 
 | 날짜 | 세션 | 내용 |
 |---|---|---|
 | 2026-12-12 | 아이디어 | 작성 |
+| 2026-12-12 | 구현 | R-024 구현 완료 (빌드 #77), done 으로 이동 |

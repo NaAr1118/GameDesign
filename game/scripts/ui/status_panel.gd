@@ -35,7 +35,8 @@ func _ready() -> void:
 		_slots.add_child(l)
 
 
-func show_character(ch: Character) -> void:
+## security: 보안 줄 (I-011, 적만 `보안 2` / `보안 2 → 0 (탐지)`, 없으면 "").
+func show_character(ch: Character, security := "") -> void:
 	character = ch
 	_swatch.color = Character.TEAM_COLORS[ch.team]
 	_name.text = ch.display_name
@@ -43,6 +44,8 @@ func show_character(ch: Character) -> void:
 	var off := HexGrid.axial_to_offset(ch.tile)
 	_info.text = "위치: (%d, %d)\n%s\n충돌력 %d (이동 시 +%d)" % [off.x, off.y, ch.hp_text(),
 			ch.collision_power, CollisionResolver.ARRIVAL_BONUS]
+	if security != "":
+		_info.text += "\n" + security
 	_state.visible = ch.is_incapacitated()
 	if _state.visible:
 		_state.text = INCAP_TEXT % ch.incap_left
@@ -90,7 +93,7 @@ func get_state_text() -> String:
 
 ## 첫 선택 때 끊김 방지: 글자(글리프)와 스타일을 미리 그려 둔다.
 func prewarm(ch: Character) -> void:
-	show_character(ch)
+	show_character(ch, "보안 0123 → (탐지)")
 	_state.visible = true
 	_state.text = INCAP_TEXT % 3
 	prewarm_draw()

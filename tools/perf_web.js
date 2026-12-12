@@ -78,6 +78,10 @@ const PHASES = [
   ['페이즈 진행(다이얼 ×2)', async p => { for (let i = 0; i < 2; i++) { await click(p, { button: '명령 실행' }); await p.waitForTimeout(1500); } }],
   ['턴 변경(배너+태엽 감기)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(1500);
     await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); }],
+  // I-011: 관측수 광역 탐지 (범위 초록 번쩍임) → 실행 (번쩍임 + `탐지` 글자 + 눈 아이콘)
+  ['광역 탐지 명령(범위 번쩍임)', async p => { await click(p, { unit: '관측수' }); await p.waitForTimeout(700);
+    await click(p, { button: '광역 탐지' }); await p.waitForTimeout(1200); }],
+  ['탐지 실행(번쩍임+글자)', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2000); }],
 ];
 
 (async () => {

@@ -46,6 +46,7 @@ const START_UNITS := [
 	{ "name": "사수", "team": Character.Team.PLAYER, "col": 1, "row": 5 },
 	{ "name": "척탄수", "team": Character.Team.PLAYER, "col": 2, "row": 6 },
 	{ "name": "정비공", "team": Character.Team.PLAYER, "col": 1, "row": 4 },
+	{ "name": "관측수", "team": Character.Team.PLAYER, "col": 1, "row": 3 },
 	{ "name": "유적 파수기", "team": Character.Team.ENEMY, "col": 9, "row": 2 },
 	{ "name": "바위 갑각수", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
 ]
@@ -84,6 +85,7 @@ func _ready() -> void:
 		var fixed := parse_seed(search if search is String else "")
 		if fixed >= 0:
 			turns.set_seed(fixed)
+		turns.security_bonus = parse_security(search if search is String else "")  # ?security=N (I-011)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
@@ -117,6 +119,7 @@ func _ready() -> void:
 	status_panel.prewarm(map.get_characters()[0])
 	turn_banner.prewarm()
 	CollisionPlayer.prewarm(map)
+	DetectPlayer.prewarm(map)
 	AttackPlayer.prewarm(map)
 	gear_picker.prewarm(map.get_characters()[0])
 	_prewarm_execute_button()
@@ -170,14 +173,23 @@ func begin_action(action: CharacterAction) -> void:
 	# 명령은 '행동 버튼을 누른 시점'에 취소된다 (대상 지정을 취소해도 되살아나지 않음)
 	var had_order := turns.get_order(selected) != null
 	turns.cancel_order(selected)
+	if action is DetectAction and (action as DetectAction).is_wide():
+		# 광역 탐지 (I-011): 대상 지정 없이 바로 접수 + 범위를 잠깐 초록으로
+		var wide := action as DetectAction
+		map.flash_tiles(wide.area_tiles(selected.tile), map.repair_line_color)
+		turns.set_order(Order.new(selected, action, selected.tile))
+		deselect()
+		return
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
-	map.set_highlights(tiles, action is AttackAction, action is RepairAction)
+	map.set_highlights(tiles, action is AttackAction, action is RepairAction or action is DetectAction)
 	_set_side_panels(false)
 	_hint_base = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if action is RepairAction:
 		_hint_base = "%s: 수리할 아군을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	elif action is DetectAction:
+		_hint_base = "%s: 탐지할 적을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
 		_hint_base += "\n기존 명령은 취소되었습니다"
 	hint_label.text = _hint_base
@@ -202,6 +214,8 @@ func choose_target(hex: Vector2i) -> void:
 		return
 	var target_char: Character = null
 	if pending_action is AttackAction and (pending_action as AttackAction).is_object():
+		target_char = map.get_character_at(hex)
+	elif pending_action is DetectAction:
 		target_char = map.get_character_at(hex)
 	turns.set_order(Order.new(selected, pending_action, hex, target_char))
 	deselect()
@@ -264,6 +278,22 @@ func execute_orders() -> void:
 	_start_enemy_phase()
 
 
+## 정보 패널의 보안 줄 (I-011): 적만 `보안 2`, 탐지 중이면 `보안 2 → 0 (탐지)`.
+func security_text(ch: Character) -> String:
+	if ch.team != Character.Team.ENEMY:
+		return ""
+	var base := turns.base_security(ch)
+	if turns.is_detected(ch):
+		return "보안 %d → %d (탐지)" % [base, turns.security_level(ch)]
+	return "보안 %d" % base
+
+
+## 보안 단계별 예정 행동 글자 (I-011)
+const HIDDEN_TARGET := " — 대상 숨김"
+const UNKNOWN_SIGN := "? (%d페이즈 후)"
+const UNKNOWN_PLAN := "알 수 없음"
+const DANGER_TEXT := "%s %s (대상 미상)"
+
 ## 화면 위 표시 `턴 N · 페이즈 s/9 · 명령 단계` (executing 이면 `수행 단계`).
 func phase_text(executing: bool) -> String:
 	return PHASE_TEXT % [turns.turn, turns.phase, TurnManager.PHASES_PER_TURN,
@@ -281,30 +311,100 @@ func _start_enemy_phase() -> void:
 func _refresh_charges() -> void:
 	for ch in map.get_characters():
 		var o := turns.get_any_order(ch)
+		if ch.team == Character.Team.ENEMY and turns.security_level(ch) >= 2:
+			o = null  # 보안 2·3단계: 충전 표지도 숨김 (I-011)
 		ch.set_charge(o.charge_text() if o else "")
 
 
 ## 적 예정 행동 표시: 보라 화살표·선(맵) + 머리 위 표지. 계획이 바뀌었을 때만 다시 그림.
+## 보안 단계(I-011)에 따라: 0 = 전부, 1 = 대상 숨김(선 대신 위험 범위, 표지는 기술 이름), 2 = 표지 `? N`, 3 = 없음.
 func _show_enemy_plans(fade := false) -> void:
 	var moves := []
 	var attacks := []
+	var danger := {}
 	for o in turns.get_enemy_orders():
-		if o.action.preview == "arrow":
-			moves.append([o.actor.tile, o.target])
-		elif o.action.preview == "attack":
-			attacks.append(attack_line(o))
-	var lines := { "moves": moves, "attacks": attacks }
-	if not fade and lines == map.get_enemy_order_lines():
-		return
-	map.set_enemy_orders(moves, attacks, fade)
+		var level := turns.security_level(o.actor)
+		if level == 0:
+			if o.action.preview == "arrow":
+				moves.append([o.actor.tile, o.target])
+			elif o.action.preview == "attack":
+				attacks.append(attack_line(o))
+		elif level == 1:
+			for t in danger_tiles(o):
+				danger[t] = true
+	var lines := { "moves": moves, "attacks": attacks, "danger": danger.keys() }
+	var changed := fade or lines != map.get_enemy_order_lines()
+	if changed:
+		map.set_enemy_orders(moves, attacks, fade, danger.keys())
 	for ch in map.get_characters():
 		if ch.team != Character.Team.ENEMY:
 			continue
-		if not turns.has_enemy_plan(ch):
-			ch.set_intent("")
-		else:
-			var o := turns.get_enemy_plan(ch)
-			ch.set_intent(o.action.display_name if o else "대기", fade)
+		var intent := intent_text(ch)
+		if fade or intent != ch.get_intent():
+			ch.set_intent(intent, fade)
+		ch.set_detected(turns.is_detected(ch) and state != State.BUSY)  # 탐지 결과는 다음 페이즈 명령 단계부터
+
+
+## 보안 1단계 적의 위험 범위: 그 공격 기술로 지금 위치에서 닿는 칸 (범위형은 범위까지). 공격이 아니면 없음.
+func danger_tiles(o: Order) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	if not o.action is AttackAction:
+		return result
+	var a := o.action as AttackAction
+	var seen := {}
+	for t in map.get_tiles():
+		if a.in_range(o.actor.tile, t):
+			var covered: Array[Vector2i] = [t]
+			if a.area > 0:
+				covered = a.area_tiles(t)
+			for u in covered:
+				if map.has_tile(u) and not seen.has(u):
+					seen[u] = true
+					result.append(u)
+	return result
+
+
+## 머리 위 예정 행동 표지 (보안 단계별). 계획이 없으면(무력화) "".
+func intent_text(ch: Character) -> String:
+	if not turns.has_enemy_plan(ch):
+		return ""
+	var o := turns.get_enemy_plan(ch)
+	match turns.security_level(ch):
+		0, 1:
+			return o.action.display_name if o else "대기"
+		2:
+			return "? %d" % remaining_of(o)
+	return ""
+
+
+## 효과까지 남은 페이즈 (이번 페이즈에 끝나면 1, 대기도 1).
+static func remaining_of(o: Order) -> int:
+	return 1 if o == null else o.charge_total - o.charge_step + 1
+
+
+## 플레이어에게 보이는 적 예정 행동 설명 (호버·패널, 보안 단계별, I-011).
+func visible_plan_text(ch: Character) -> String:
+	var o := turns.get_enemy_plan(ch)
+	match turns.security_level(ch):
+		0:
+			return plan_text(o)
+		1:
+			if o == null:
+				return "대기"
+			var text := o.action.display_name
+			if o.is_charge():
+				text += " (충전 %d/%d)" % [o.charge_step, o.charge_total]
+			return text + HIDDEN_TARGET
+		2:
+			return UNKNOWN_SIGN % remaining_of(o)
+	return UNKNOWN_PLAN
+
+
+## 주소 검색 문자열에서 `security=N` (음수 가능, I-011 전투 보정). 없으면 0.
+static func parse_security(search: String) -> int:
+	var re := RegEx.create_from_string("[?&]security=(-?\\d+)")
+	var m := re.search(search)
+	return int(m.get_string(1)) if m else 0
 
 
 ## 주소 검색 문자열에서 `seed=N` (0 이상 정수). 없으면 -1.
@@ -428,9 +528,9 @@ func _refresh_panel() -> void:
 	elif selected.actions.is_empty():
 		note = "행동 장비가 없어 명령할 수 없습니다."
 	var order := turns.get_order(selected)
-	var plan := plan_text(turns.get_enemy_plan(selected)) if turns.has_enemy_plan(selected) else ""
+	var plan := visible_plan_text(selected) if turns.has_enemy_plan(selected) else ""
 	panel.show_character(selected, usable, note, order.describe() if order else "", plan, reasons)
-	status_panel.show_character(selected)
+	status_panel.show_character(selected, security_text(selected))
 
 
 func _on_orders_changed() -> void:
@@ -444,6 +544,8 @@ func _on_orders_changed() -> void:
 			attacks.append(attack_line(order))
 		elif order.action.preview == "repair":
 			repairs.append([order.actor.tile, order.target_tile()])
+		elif order.action.preview == "detect":  # 탐지 (I-011): 초록 선 + 링, 광역은 자기 둘레 링만
+			repairs.append([order.actor.tile, order.target_tile() if order.is_object() else order.actor.tile])
 	map.set_order_arrows(moves, turns.predict_collisions(map), attacks, repairs)
 	_show_enemy_plans()
 	_refresh_charges()
@@ -467,7 +569,7 @@ func _prewarm_execute_button() -> void:
 	# I-010: 화면 위 표시의 `수행 단계`·숫자, 머리 위 `충전 n/N` 글자 — 거의 투명한 임시 글자로 (표시는 그대로)
 	var probes: Array[Label] = []
 	for pair: Array in [[turn_label.get_theme_font_size("font_size"), EXECUTE_STAGE + COMMAND_STAGE + " 턴페이즈·/0123456789"],
-			[Character.INTENT_FONT_SIZE, "충전 0123456789/"]]:
+			[Character.INTENT_FONT_SIZE, "충전 0123456789/?"]]:
 		var probe := Label.new()
 		probe.add_theme_font_size_override("font_size", pair[0])
 		probe.text = pair[1]
@@ -555,7 +657,7 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 			if order.is_charge():
 				text += " · 충전: %s (%d/%d)" % [order.action.display_name, order.charge_step, order.charge_total]
 		if turns.has_enemy_plan(ch):
-			text += " · 예정: " + plan_text(turns.get_enemy_plan(ch))
+			text += " · 예정: " + visible_plan_text(ch)
 		var fixes: Array[String] = []
 		for o in turns.get_orders():
 			var e := o.slot_equipment()
@@ -567,10 +669,16 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 	if warnings.has(hex):
 		text += " · 충돌 예상 (%d명)" % warnings[hex]
 	var threats: Array[String] = []
+	var dangers: Array[String] = []
 	for o in turns.get_enemy_orders():
 		if not o.action is AttackAction:
 			continue
 		var a := o.action as AttackAction
+		var level := turns.security_level(o.actor)
+		if level == 1 and hex in danger_tiles(o):
+			dangers.append(DANGER_TEXT % [o.actor.display_name, a.display_name])
+		if level != 0:
+			continue  # 0단계 적의 공격만 대상 공개
 		var center := o.target_tile()
 		if a.is_object() or a.area == 0:
 			if center == hex:
@@ -579,6 +687,8 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 			threats.append("%s %s (피해 %d) (범위)" % [o.actor.display_name, a.display_name, a.damage])
 	if not threats.is_empty():
 		text += " · 적 공격 예정: " + ", ".join(threats)
+	if not dangers.is_empty():
+		text += " · 위험: " + ", ".join(dangers)
 	info_label.text = text
 	_update_friendly_fire_hint(hex)
 

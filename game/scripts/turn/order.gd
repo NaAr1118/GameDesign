@@ -30,7 +30,8 @@ func _init(p_actor: Character, p_action: CharacterAction, p_target: Vector2i,
 
 ## 대상 캐릭터를 따라가는 명령인지 (오브젝트 지정형 공격 · 수리).
 func is_object() -> bool:
-	return (action is AttackAction and (action as AttackAction).is_object()) or action is RepairAction
+	return (action is AttackAction and (action as AttackAction).is_object()) or action is RepairAction \
+			or (action is DetectAction and not (action as DetectAction).is_wide())
 
 
 ## 이번 페이즈 수행 단계에서 효과가 나는지 (충전 마지막 페이즈 또는 1페이즈 행동).
@@ -76,6 +77,8 @@ func target_tile() -> Vector2i:
 
 
 func describe() -> String:
+	if action is DetectAction and (action as DetectAction).is_wide():
+		return "%s (반경 %d)" % [action.display_name, (action as DetectAction).radius]
 	if is_object() and is_instance_valid(target_character):
 		var e := slot_equipment()
 		if e:

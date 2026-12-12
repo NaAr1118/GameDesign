@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind { ACTION, PASSIVE }
 
 ## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위, 충전 페이즈 수(I-010)]
-## (이동은 "move", 수리는 "repair")
+## (이동은 "move", 수리는 "repair", 탐지는 "detect_wide" / "detect_focus")
 const CATALOG := {
 	"boots": { "name": "증기 부츠", "hp": 2, "action": "move" },
 	"sword": { "name": "톱날검", "hp": 3, "action": ["slash", "베기", 1, 1, 4, false, "object", 0, 2] },
@@ -16,6 +16,9 @@ const CATALOG := {
 	"leather": { "name": "가죽 비행복", "hp": 3, "damage_reduction": 1, "desc": "받는 피해 -1 (최소 1)" },
 	"iron": { "name": "황동 흉갑", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1" },
 	"repair_kit": { "name": "수리 도구", "hp": 2, "action": "repair" },
+	# 탐지 (I-011, 관측수)
+	"radar": { "name": "증기 레이더", "hp": 2, "action": "detect_wide" },
+	"scope": { "name": "망원 조준경", "hp": 2, "action": "detect_focus" },
 	# 적 전용 — 몸 부위·기계 부품 (I-009). 효과는 대응하는 아군 장비와 같고 이름만 다름
 	"walker_legs": { "name": "보행 다리", "hp": 2, "action": "move" },
 	"cutter_arm": { "name": "절단 팔", "hp": 3, "action": ["slash", "베기", 1, 1, 4, false, "object", 0, 2] },
@@ -56,6 +59,10 @@ static func make(p_id: String) -> Equipment:
 			e.action = MoveAction.new()
 		elif d.action is String and d.action == "repair":
 			e.action = RepairAction.new()
+		elif d.action is String and d.action == "detect_wide":
+			e.action = DetectAction.new(DetectAction.Mode.WIDE)
+		elif d.action is String and d.action == "detect_focus":
+			e.action = DetectAction.new(DetectAction.Mode.FOCUS)
 		else:
 			var a: Array = d.action
 			var kind := AttackAction.TargetKind.OBJECT if a[6] == "object" else AttackAction.TargetKind.TILE

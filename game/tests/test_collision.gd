@@ -347,6 +347,11 @@ func test_predict_overlaps_marks() -> String:
 
 # --- 게임 연결 -------------------------------------------------------------
 
+## 관측수(I-011, 돌격수 W 칸)를 맵 구석으로 — 돌격수 옆 칸을 쓰는 테스트용.
+func _move_observer_away(main: Node2D) -> void:
+	main.map.place_character(_unit(main, "관측수"), HexGrid.offset_to_axial(0, 8))
+
+
 func _make_main() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
@@ -414,6 +419,7 @@ func test_click_character_in_range_gives_order() -> String:
 
 func test_warning_marker_and_hover_update() -> String:
 	var main := _make_main()
+	_move_observer_away(main)
 	var warrior := _unit(main, "돌격수")
 	var goblin := _unit(main, "유적 파수기")
 	main.map.place_character(goblin, warrior.tile + E)
@@ -467,6 +473,7 @@ func test_execute_pushes_and_turn_advances_after_effects() -> String:
 
 func test_removed_character_gone_everywhere() -> String:
 	var main := _make_main()
+	_move_observer_away(main)
 	var map: HexMap = main.map
 	var warrior := _unit(main, "돌격수")
 	var goblin := _unit(main, "유적 파수기")
