@@ -37,8 +37,9 @@ func _ready() -> void:
 
 
 ## 캐릭터 정보를 채운다. usable: action.id → 사용 가능 여부, note: 버튼이 비활성인 이유,
-## order_text: 접수된 명령 설명 (없으면 "").
-func show_character(ch: Character, usable: Dictionary, note: String = "", order_text: String = "") -> void:
+## order_text: 접수된 명령 설명 (없으면 ""), plan_text: 적의 예정 행동 설명 (없으면 "").
+func show_character(ch: Character, usable: Dictionary, note: String = "", order_text: String = "",
+		plan_text: String = "") -> void:
 	character = ch
 	_swatch.color = Character.TEAM_COLORS[ch.team]
 	_name.text = ch.display_name
@@ -71,6 +72,13 @@ func show_character(ch: Character, usable: Dictionary, note: String = "", order_
 		ol.add_theme_font_size_override("font_size", 18)
 		ol.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 		_buttons.add_child(ol)
+	if plan_text != "":
+		var pl := Label.new()
+		pl.name = "PlanLabel"
+		pl.text = "예정된 행동: " + plan_text
+		pl.add_theme_font_size_override("font_size", 18)
+		pl.add_theme_color_override("font_color", Color(0.78, 0.6, 1.0))
+		_buttons.add_child(pl)
 	for action in ch.actions:
 		var b := Button.new()
 		b.text = action.display_name if order_text == "" else action.display_name + " (다시 명령)"
@@ -108,6 +116,10 @@ func get_info_text() -> String:
 	return _info.text
 
 
+func get_plan_label() -> Label:
+	return _buttons.get_node_or_null("PlanLabel")
+
+
 func get_order_label() -> Label:
 	return _buttons.get_node_or_null("OrderLabel")
 
@@ -115,5 +127,5 @@ func get_order_label() -> Label:
 ## 첫 선택 때 끊김 방지: 시작 시 패널을 거의 투명하게 화면 안에 한 번 그려서
 ## 글자(글리프)와 스타일을 미리 준비해 둔다.
 func prewarm(ch: Character) -> void:
-	show_character(ch, {}, "", "이동 → (0, 0)")
+	show_character(ch, {}, "", "이동 → (0, 0)", "베기 → (0, 0) 피해 3 대기")
 	prewarm_draw()

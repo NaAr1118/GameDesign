@@ -50,6 +50,11 @@ const HP_BAR_COLOR := Color(0.35, 0.9, 0.4)
 const HP_BAR_LOW_COLOR := Color(1.0, 0.75, 0.2)
 const HP_BAR_BG := Color(0.08, 0.08, 0.08, 0.85)
 
+## 적 예정 행동 표지 (머리 위 보라 상자)
+const INTENT_BG := Color(0.42, 0.22, 0.68, 0.95)
+const INTENT_FONT_SIZE := 12
+const INTENT_FADE_SEC := 0.2
+
 @export var display_name: String = "캐릭터"
 @export var team: Team = Team.PLAYER
 ## 충돌력 (기본 + 지속 장비). 이동 명령으로 도착한 칸에 있는 동안 +CollisionResolver.ARRIVAL_BONUS
@@ -80,6 +85,7 @@ var _ring: Node2D
 var _ring_tween: Tween
 
 var _label: Label
+var _intent: Label
 
 
 static func create(p_name: String, p_team: Team) -> Character:
@@ -163,6 +169,38 @@ func _draw_hp_bar() -> void:
 	if ratio > 0.0:
 		var color := HP_BAR_COLOR if ratio > 0.5 else HP_BAR_LOW_COLOR
 		draw_rect(Rect2(top_left, Vector2(w * ratio, HP_BAR_SIZE.y)), color)
+
+
+## 머리 위 예정 행동 표지. 빈 문자열이면 숨김. fade 면 0.2초에 걸쳐 나타남.
+func set_intent(text: String, fade := false) -> void:
+	if _intent == null:
+		if text == "":
+			return
+		_intent = Label.new()
+		_intent.name = "Intent"
+		_intent.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_intent.add_theme_font_size_override("font_size", INTENT_FONT_SIZE)
+		_intent.add_theme_color_override("font_color", Color.WHITE)
+		var style := StyleBoxFlat.new()
+		style.bg_color = INTENT_BG
+		style.set_corner_radius_all(4)
+		style.content_margin_left = 4
+		style.content_margin_right = 4
+		_intent.add_theme_stylebox_override("normal", style)
+		_intent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_intent)
+	_intent.text = text
+	_intent.visible = text != ""
+	_intent.reset_size()
+	_intent.position = Vector2(-_intent.size.x / 2.0, -radius - _intent.size.y - 2.0)
+	_intent.modulate.a = 1.0
+	if fade and _intent.visible and is_inside_tree():
+		_intent.modulate.a = 0.0
+		_intent.create_tween().tween_property(_intent, "modulate:a", 1.0, INTENT_FADE_SEC)
+
+
+func get_intent() -> String:
+	return _intent.text if _intent and _intent.visible else ""
 
 
 func hp_text() -> String:

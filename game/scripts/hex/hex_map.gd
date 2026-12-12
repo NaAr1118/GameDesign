@@ -6,6 +6,7 @@ extends Node2D
 ##   Tiles      — 모든 타일을 메시 하나로 (generate 때 1회 생성, 그리기 호출 1회)
 ##   Highlights — 행동 대상 칸 메시 (set_highlights 때만 재생성). 맥동은 투명도 트윈
 ##   Hover      — 육각형 하나(Polygon2D)를 마우스 아래 칸으로 옮기기만 함
+##   EnemyOrders — 적 예정 행동: 보라 화살표·선 (턴 시작 시 1회 그림, 나타날 때 투명도 트윈)
 ##   OrderArrows — 접수된 이동 명령 화살표 + 공격 명령 빨간 선 + 충돌 예상 `!` 마커 (명령이 바뀔 때만 다시 그림)
 ##   Characters — 캐릭터들 (씬에 있음)
 ##   Effects    — 충돌 번쩍임·'충돌!' 글자 (CollisionPlayer 가 만들고 트윈 후 제거)
@@ -39,6 +40,9 @@ const DRAG_THRESHOLD := 8.0
 @export var attack_fill_color := Color(1.0, 0.25, 0.2, 0.32)
 @export var attack_outline_color := Color(1.0, 0.4, 0.35, 1.0)
 @export var attack_line_color := Color(1.0, 0.3, 0.25)
+## 적 예정 행동 (보라)
+@export var enemy_color := Color(0.72, 0.45, 1.0)
+const ENEMY_FADE_SEC := 0.2
 ## 충돌 예상 `!` 마커
 @export var warning_color := Color(1.0, 0.55, 0.1)
 @export var warning_radius := 10.0
@@ -47,6 +51,10 @@ var _tiles: Dictionary[Vector2i, bool] = {}
 var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭터들
 var _arrows: Array = []
 var _attacks: Array = []  # [[from, to], ...] 공격 명령 선
+var _enemy_moves: Array = []
+var _enemy_attacks: Array = []
+var _enemy_layer: Node2D
+var _enemy_tween: Tween
 var _highlight_attack := false
 var _warnings: Dictionary = {}  # 칸 → 예상 인원 (충돌 예상 `!` 마커)
 var _hovered := Vector2i(999999, 999999)
@@ -73,12 +81,15 @@ func _ready() -> void:
 	_arrow_layer = Node2D.new()
 	_arrow_layer.name = "OrderArrows"
 	_arrow_layer.draw.connect(_draw_arrows)
+	_enemy_layer = Node2D.new()
+	_enemy_layer.name = "EnemyOrders"
+	_enemy_layer.draw.connect(_draw_enemy_orders)
 	_tile_layer.name = "Tiles"
 	_highlight_layer.name = "Highlights"
 	_hover_layer.name = "Hover"
-	for layer: Node2D in [_arrow_layer, _hover_layer, _highlight_layer, _tile_layer]:
+	for layer: Node2D in [_arrow_layer, _enemy_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
-		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, OrderArrows, Characters
+		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, EnemyOrders, OrderArrows, Characters
 	effects_root = Node2D.new()
 	effects_root.name = "Effects"
 	add_child(effects_root)  # Characters 위
@@ -270,40 +281,75 @@ func get_attack_lines() -> Array:
 	return _attacks.duplicate()
 
 
+## 적 예정 행동 표시 (보라). fade 면 0.2초에 걸쳐 나타남.
+func set_enemy_orders(moves: Array, attacks: Array, fade := false) -> void:
+	_enemy_moves = moves.duplicate()
+	_enemy_attacks = attacks.duplicate()
+	_enemy_layer.queue_redraw()
+	if _enemy_tween:
+		_enemy_tween.kill()
+	_enemy_layer.modulate.a = 1.0
+	if fade:
+		_enemy_layer.modulate.a = 0.0
+		_enemy_tween = create_tween()
+		_enemy_tween.tween_property(_enemy_layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
+
+
+func get_enemy_order_lines() -> Dictionary:
+	return { "moves": _enemy_moves.duplicate(), "attacks": _enemy_attacks.duplicate() }
+
+
+func _draw_enemy_orders() -> void:
+	for m in _enemy_moves:
+		_draw_move_arrow(_enemy_layer, m[0], m[1], enemy_color)
+	for m in _enemy_attacks:
+		_draw_attack_line(_enemy_layer, m[0], m[1], enemy_color)
+
+
 func _draw_arrows() -> void:
 	for m in _arrows:
-		var a := tile_to_local(m[0])
-		var b := tile_to_local(m[1])
-		var dir := (b - a).normalized()
-		var start := a + dir * 16.0
-		var tip := b - dir * 6.0
-		var head_base := tip - dir * 16.0
-		var side := Vector2(-dir.y, dir.x)
-		var head := PackedVector2Array([tip, head_base + side * 11.0, head_base - side * 11.0])
-		# 도착 칸 테두리
-		var ring := PackedVector2Array()
-		for p in HexGrid.corners(hex_size * 0.86):
-			ring.append(b + p)
-		ring.append(ring[0])
-		_arrow_layer.draw_polyline(ring, Color(arrow_color, 0.75), 2.5, true)
-		# 테두리 → 본체 순서로 그려 어떤 타일 색 위에서도 보이게
-		_arrow_layer.draw_line(start, head_base, arrow_outline_color, 10.0)
-		_arrow_layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
-		_arrow_layer.draw_line(start, head_base + dir, arrow_color, 5.0)
-		_arrow_layer.draw_colored_polygon(head, arrow_color)
+		_draw_move_arrow(_arrow_layer, m[0], m[1], arrow_color)
 	for m in _attacks:
-		var a := tile_to_local(m[0])
-		var b := tile_to_local(m[1])
-		var dir := (b - a).normalized()
-		var ring := PackedVector2Array()
-		for p in HexGrid.corners(hex_size * 0.86):
-			ring.append(b + p)
-		ring.append(ring[0])
-		_arrow_layer.draw_polyline(ring, attack_line_color, 3.0, true)
-		_arrow_layer.draw_line(a + dir * 16.0, b - dir * 12.0, arrow_outline_color, 7.0)
-		_arrow_layer.draw_line(a + dir * 16.0, b - dir * 12.0, attack_line_color, 3.5)
+		_draw_attack_line(_arrow_layer, m[0], m[1], attack_line_color)
 	for hex: Vector2i in _warnings:
 		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
+
+
+## 이동 화살표 + 도착 칸 테두리.
+func _draw_move_arrow(layer: Node2D, from: Vector2i, to: Vector2i, color: Color) -> void:
+	var a := tile_to_local(from)
+	var b := tile_to_local(to)
+	var dir := (b - a).normalized()
+	var start := a + dir * 16.0
+	var tip := b - dir * 6.0
+	var head_base := tip - dir * 16.0
+	var side := Vector2(-dir.y, dir.x)
+	var head := PackedVector2Array([tip, head_base + side * 11.0, head_base - side * 11.0])
+	# 도착 칸 테두리
+	var ring := PackedVector2Array()
+	for p in HexGrid.corners(hex_size * 0.86):
+		ring.append(b + p)
+	ring.append(ring[0])
+	layer.draw_polyline(ring, Color(color, 0.75), 2.5, true)
+	# 테두리 → 본체 순서로 그려 어떤 타일 색 위에서도 보이게
+	layer.draw_line(start, head_base, arrow_outline_color, 10.0)
+	layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
+	layer.draw_line(start, head_base + dir, color, 5.0)
+	layer.draw_colored_polygon(head, color)
+
+
+## 공격 선 + 대상 칸 테두리.
+func _draw_attack_line(layer: Node2D, from: Vector2i, to: Vector2i, color: Color) -> void:
+	var a := tile_to_local(from)
+	var b := tile_to_local(to)
+	var dir := (b - a).normalized()
+	var ring := PackedVector2Array()
+	for p in HexGrid.corners(hex_size * 0.86):
+		ring.append(b + p)
+	ring.append(ring[0])
+	layer.draw_polyline(ring, color, 3.0, true)
+	layer.draw_line(a + dir * 16.0, b - dir * 12.0, arrow_outline_color, 7.0)
+	layer.draw_line(a + dir * 16.0, b - dir * 12.0, color, 3.5)
 
 
 ## 충돌 예상 `!` 마커: 주황 원 + 느낌표 (글꼴 없이 도형으로).

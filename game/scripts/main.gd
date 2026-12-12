@@ -79,6 +79,7 @@ func _ready() -> void:
 	CollisionPlayer.prewarm(map)
 	AttackPlayer.prewarm(map)
 	_prewarm_execute_button()
+	_start_enemy_turn()
 
 
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
@@ -169,6 +170,46 @@ func execute_orders() -> void:
 	await turn_banner.play(turns.turn)
 	state = State.IDLE
 	_refresh_execute_button()
+	_start_enemy_turn()
+
+
+## 턴 시작: 적 명령을 정해 맵에 보라색으로 공개 (0.2초 페이드인).
+func _start_enemy_turn() -> void:
+	turns.plan_enemy_turn(map)
+	_show_enemy_plans(true)
+
+
+## 적 예정 행동 표시: 보라 화살표·선(맵) + 머리 위 표지. 계획이 바뀌었을 때만 다시 그림.
+func _show_enemy_plans(fade := false) -> void:
+	var moves := []
+	var attacks := []
+	for o in turns.get_enemy_orders():
+		if o.action.preview == "arrow":
+			moves.append([o.actor.tile, o.target])
+		elif o.action.preview == "attack":
+			attacks.append([o.actor.tile, o.target])
+	var lines := { "moves": moves, "attacks": attacks }
+	if not fade and lines == map.get_enemy_order_lines():
+		return
+	map.set_enemy_orders(moves, attacks, fade)
+	for ch in map.get_characters():
+		if ch.team != Character.Team.ENEMY:
+			continue
+		if not turns.has_enemy_plan(ch):
+			ch.set_intent("")
+		else:
+			var o := turns.get_enemy_plan(ch)
+			ch.set_intent(o.action.display_name if o else "대기", fade)
+
+
+## 적 예정 행동 설명: `베기 → (열, 행) 피해 3`, `이동 → (열, 행)`, `대기`.
+static func plan_text(o: Order) -> String:
+	if o == null:
+		return "대기"
+	var text := o.describe()
+	if o.action is AttackAction:
+		text += " 피해 %d" % (o.action as AttackAction).damage
+	return text
 
 
 ## 승부가 남: 입력을 모두 막고 결과 배너를 중앙에 띄운다 (턴 증가·턴 배너 없음).
@@ -249,7 +290,8 @@ func _refresh_panel() -> void:
 	elif selected.actions.is_empty():
 		note = "행동 장비가 없어 명령할 수 없습니다."
 	var order := turns.get_order(selected)
-	panel.show_character(selected, usable, note, order.describe() if order else "")
+	var plan := plan_text(turns.get_enemy_plan(selected)) if turns.has_enemy_plan(selected) else ""
+	panel.show_character(selected, usable, note, order.describe() if order else "", plan)
 
 
 func _on_orders_changed() -> void:
@@ -261,6 +303,7 @@ func _on_orders_changed() -> void:
 		elif order.action.preview == "attack":
 			attacks.append([order.actor.tile, order.target])
 	map.set_order_arrows(moves, turns.predict_collisions(map), attacks)
+	_show_enemy_plans()
 	map.refresh_hover()
 	_refresh_execute_button()
 
@@ -353,9 +396,18 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 		var order := turns.get_order(ch)
 		if order:
 			text += " · 명령: " + order.describe()
+		if turns.has_enemy_plan(ch):
+			text += " · 예정: " + plan_text(turns.get_enemy_plan(ch))
 	var warnings := map.get_collision_warnings()
 	if warnings.has(hex):
 		text += " · 충돌 예상 (%d명)" % warnings[hex]
+	var threats: Array[String] = []
+	for o in turns.get_enemy_orders():
+		if o.action is AttackAction and o.target == hex:
+			threats.append("%s %s (피해 %d)" % [o.actor.display_name, o.action.display_name,
+					(o.action as AttackAction).damage])
+	if not threats.is_empty():
+		text += " · 적 공격 예정: " + ", ".join(threats)
 	info_label.text = text
 	_update_friendly_fire_hint(hex)
 

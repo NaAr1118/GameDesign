@@ -21,6 +21,8 @@ var is_executing := false
 var outcome: Outcome = Outcome.NONE
 
 var _orders: Dictionary[Character, Order] = {}
+## 적의 예정 행동 (턴 시작 시 EnemyAI 가 결정, 플레이어는 바꿀 수 없음). 적 → Order, 대기면 null
+var _enemy_plans: Dictionary = {}
 var _running := 0
 ## 마지막 실행의 충돌 계산 결과 (테스트·디버그용)
 var last_result: Dictionary = {}
@@ -48,8 +50,49 @@ func get_orders() -> Array[Order]:
 	return result
 
 
+## 아군 명령 수 (`명령 실행 (N)` 표시용 — 적 명령은 세지 않음).
 func order_count() -> int:
 	return _orders.size()
+
+
+## 턴 시작: 적 명령을 정해 공개한다 (승부가 났으면 하지 않음).
+func plan_enemy_turn(map: HexMap) -> void:
+	_enemy_plans = {} if is_game_over() else EnemyAI.decide(map)
+	orders_changed.emit()
+
+
+func clear_enemy_plans() -> void:
+	_enemy_plans.clear()
+	orders_changed.emit()
+
+
+## 적의 예정 행동. 계획이 있으면 has_enemy_plan(ch) == true 이고 대기면 null.
+func get_enemy_plan(ch: Character) -> Order:
+	return _enemy_plans.get(ch) if has_enemy_plan(ch) else null
+
+
+## 유효한 계획이 있는지. 계획 뒤 위치가 바뀐 적(테스트·디버그 배치 변경)의 낡은 계획은 없는 것으로 본다.
+func has_enemy_plan(ch: Character) -> bool:
+	if not _enemy_plans.has(ch):
+		return false
+	var o: Order = _enemy_plans[ch]
+	return o == null or (is_instance_valid(o.actor) and o.actor.tile == o.origin)
+
+
+## 대기가 아닌 (유효한) 적 명령 목록.
+func get_enemy_orders() -> Array[Order]:
+	var result: Array[Order] = []
+	for o: Order in _enemy_plans.values():
+		if o != null and is_instance_valid(o.actor) and o.actor.tile == o.origin:
+			result.append(o)
+	return result
+
+
+## 실행될 모든 명령 (아군 + 적).
+func get_all_orders() -> Array[Order]:
+	var result := get_orders()
+	result.append_array(get_enemy_orders())
+	return result
 
 
 ## 접수된 모든 명령을 동시에 실행 → 전부 끝날 때까지 대기 → 턴 증가.
@@ -57,8 +100,9 @@ func execute_turn(map: HexMap) -> void:
 	if is_executing or is_game_over():
 		return
 	is_executing = true
-	var orders := get_orders()
+	var orders := get_all_orders()
 	_orders.clear()
+	_enemy_plans.clear()
 	orders_changed.emit()
 	last_result = compute_collisions(map, orders)
 	last_attack = {}
@@ -191,11 +235,12 @@ func predict_collisions(map: HexMap) -> Dictionary:
 	var start := {}
 	for ch in map.get_characters():
 		start[ch] = ch.tile
-	return CollisionResolver.predict_overlaps(start, move_targets(get_orders()))
+	return CollisionResolver.predict_overlaps(start, move_targets(get_all_orders()))
 
 
 func _on_character_removed(ch: Character) -> void:
 	_orders.erase(ch)
+	_enemy_plans.erase(ch)
 	character_removed.emit(ch)
 
 
