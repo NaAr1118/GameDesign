@@ -54,6 +54,8 @@ func play(events: Array) -> void:
 				await _bump(e.char, e.from, e.to, s)
 			"slide":
 				await _slide(e.char, e.to)
+			"cancel":
+				_cancel_text(e.char)  # 사거리 이탈 → 공격 취소 (기다리지 않음)
 			"remove":
 				await _fade_out(e.char)
 				# 한 충돌에서 함께 제거되는 캐릭터(연속된 remove)를 모두 지운 뒤 판정 → 동시 전멸 = 무승부
@@ -123,6 +125,13 @@ func _flash(at: Vector2) -> void:
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tl.tween_property(label, "modulate:a", 0.0, TEXT_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tl.chain().tween_callback(label.queue_free)
+
+
+func _cancel_text(ch: Character) -> void:
+	if not is_instance_valid(ch) or not ch.is_inside_tree():
+		return
+	AttackPlayer.float_text(_map, AttackPlayer.CANCEL_TEXT, AttackPlayer.MISS_FONT_SIZE,
+			AttackPlayer.MISS_COLOR, ch.position + Vector2(0, -34))
 
 
 static func _make_text() -> Label:

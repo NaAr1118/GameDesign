@@ -1,7 +1,8 @@
 class_name CharacterPanel
 extends SlidePanel
 ## 캐릭터 정보 패널 (오른쪽). 슬라이드·크기는 SlidePanel.
-## 위치·HP·충돌력, 장비 슬롯 4줄(빈 칸 `—`, 지속 장비는 툴팁), 하단에 행동 버튼(슬롯 순).
+## 위치·HP·충돌력, 장비 슬롯 4줄(장비 체력 `2/3`, 파괴 `— 파괴` 회색, 빈 칸 `—`, 툴팁), 하단에 행동 버튼(슬롯 순).
+## 파괴된 장비의 버튼은 비활성(툴팁 `장비 파괴됨`), 무력화된 캐릭터는 버튼 없음.
 ## 기획: design/systems/selection.md
 
 signal action_pressed(action: CharacterAction)
@@ -19,6 +20,9 @@ var _slots: VBoxContainer
 
 const SLOT_FONT_SIZE := 17
 const EMPTY_SLOT := "—"
+const BROKEN_TEXT := "파괴"
+const BROKEN_TOOLTIP := "장비 파괴됨"
+const BROKEN_COLOR := Color(0.5, 0.5, 0.53)
 
 
 func _ready() -> void:
@@ -54,12 +58,17 @@ func show_character(ch: Character, usable: Dictionary, note: String = "", order_
 			l.text = "  %d. %s" % [i + 1, EMPTY_SLOT]
 			l.tooltip_text = ""
 			l.add_theme_color_override("font_color", Color(0.55, 0.55, 0.6))
+		elif e.is_broken():
+			l.text = "  %d. %s — %s" % [i + 1, e.display_name, BROKEN_TEXT]
+			l.tooltip_text = e.description
+			l.add_theme_color_override("font_color", BROKEN_COLOR)
 		elif e.kind == Equipment.Kind.PASSIVE:
-			l.text = "  %d. %s (지속)" % [i + 1, e.display_name]
+			l.text = "  %d. %s (지속)  %d/%d" % [i + 1, e.display_name, e.durability, e.max_durability]
 			l.tooltip_text = e.description
 			l.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
 		else:
-			l.text = "  %d. %s — %s" % [i + 1, e.display_name, e.action.display_name]
+			l.text = "  %d. %s — %s  %d/%d" % [i + 1, e.display_name, e.action.display_name,
+					e.durability, e.max_durability]
 			l.tooltip_text = e.description
 			l.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
 	for child in _buttons.get_children():
@@ -79,10 +88,10 @@ func show_character(ch: Character, usable: Dictionary, note: String = "", order_
 		pl.add_theme_font_size_override("font_size", 18)
 		pl.add_theme_color_override("font_color", Color(0.78, 0.6, 1.0))
 		_buttons.add_child(pl)
-	for action in ch.actions:
+	for action in ([] if ch.is_incapacitated() else ch.actions):
 		var b := Button.new()
 		b.text = action.display_name if order_text == "" else action.display_name + " (다시 명령)"
-		b.tooltip_text = action.description
+		b.tooltip_text = action.description if ch.can_use_action(action) else BROKEN_TOOLTIP
 		b.custom_minimum_size = Vector2(0, 48)
 		b.add_theme_font_size_override("font_size", 20)
 		b.disabled = not usable.get(action.id, false)

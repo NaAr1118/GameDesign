@@ -25,7 +25,7 @@ func _unit(main: Node2D, unit_name: String) -> Character:
 func test_move_action_targets_adjacent_tiles_including_occupied() -> String:
 	var main := _make_main()
 	var map: HexMap = main.map
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	var action := MoveAction.new()
 	var targets := action.get_target_tiles(map, warrior)
 	var err := ""
@@ -65,7 +65,7 @@ func test_focus_position_puts_character_in_visible_area() -> String:
 
 func test_select_zooms_and_opens_panel() -> String:
 	var main := _make_main()
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	main._on_tile_clicked(warrior.tile, MOUSE_BUTTON_LEFT)
 	await _wait()
 	var err := ""
@@ -89,7 +89,7 @@ func test_select_zooms_and_opens_panel() -> String:
 
 func test_move_button_shows_targets_and_unzooms() -> String:
 	var main := _make_main()
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	main.select_character(warrior)
 	await _wait()
 	main.panel.get_action_button("move").pressed.emit()
@@ -111,7 +111,7 @@ func test_move_button_shows_targets_and_unzooms() -> String:
 
 func test_choose_target_registers_order_without_moving() -> String:
 	var main := _make_main()
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	var from := warrior.tile
 	main.select_character(warrior)
 	main.begin_action(warrior.actions[0])
@@ -138,7 +138,7 @@ func test_choose_target_registers_order_without_moving() -> String:
 
 
 func _start_targeting(main: Node2D) -> Character:
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	main.select_character(warrior)
 	main.begin_action(warrior.actions[0])
 	return warrior
@@ -213,7 +213,7 @@ func test_targeting_escape_cancels() -> String:
 func test_targeting_click_other_character_selects_it() -> String:
 	var main := _make_main()
 	var warrior := _start_targeting(main)
-	var goblin := _unit(main, "고블린")
+	var goblin := _unit(main, "유적 파수기")
 	main._on_tile_clicked(goblin.tile, MOUSE_BUTTON_LEFT)
 	await _wait()
 	var err := ""
@@ -233,7 +233,7 @@ func test_targeting_click_other_character_selects_it() -> String:
 
 func test_click_empty_deselects() -> String:
 	var main := _make_main()
-	main.select_character(_unit(main, "전사"))
+	main.select_character(_unit(main, "돌격수"))
 	main._on_tile_clicked(HexGrid.offset_to_axial(6, 8), MOUSE_BUTTON_LEFT)
 	await _wait()
 	var err := ""
@@ -247,7 +247,7 @@ func test_click_empty_deselects() -> String:
 
 func test_enemy_cannot_be_commanded() -> String:
 	var main := _make_main()
-	var goblin := _unit(main, "고블린")
+	var goblin := _unit(main, "유적 파수기")
 	main.select_character(goblin)
 	var err := ""
 	if not main.panel.get_action_button("move").disabled:
@@ -261,14 +261,14 @@ func test_enemy_cannot_be_commanded() -> String:
 
 func test_panel_refresh_twice_in_one_frame_keeps_buttons() -> String:
 	var main := _make_main()
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	main.select_character(warrior)
-	main.select_character(_unit(main, "궁수"))  # 같은 프레임에 패널 두 번 갱신
+	main.select_character(_unit(main, "사수"))  # 같은 프레임에 패널 두 번 갱신
 	var b: Button = main.panel.get_action_button("move")
 	var err := ""
 	if b == null:
 		err = "같은 프레임 재갱신 후 이동 버튼을 찾을 수 없음"
-	elif main.panel.get_node("%ActionButtons").get_child_count() != _unit(main, "궁수").actions.size():
+	elif main.panel.get_node("%ActionButtons").get_child_count() != _unit(main, "사수").actions.size():
 		err = "버튼이 중복됨: %d" % main.panel.get_node("%ActionButtons").get_child_count()
 	main.queue_free()
 	return err
@@ -291,7 +291,7 @@ func _mouse_motion(pos: Vector2, relative: Vector2) -> InputEventMouseMotion:
 
 func test_drag_pans_camera_and_keeps_zoom() -> String:
 	var main := _make_main()
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	main.select_character(warrior)
 	await _wait()
 	var cam: Camera2D = main.camera
@@ -323,7 +323,7 @@ func test_drag_is_ignored_when_not_zoomed() -> String:
 
 func test_drag_is_clamped_to_map_bounds() -> String:
 	var main := _make_main()
-	main.select_character(_unit(main, "전사"))
+	main.select_character(_unit(main, "돌격수"))
 	await _wait()
 	main.pan_camera(Vector2(100000, 100000))
 	var bounds: Rect2 = main.map.get_bounds()
@@ -338,10 +338,10 @@ func test_drag_is_clamped_to_map_bounds() -> String:
 
 func test_pan_resets_on_reselect_and_deselect() -> String:
 	var main := _make_main()
-	main.select_character(_unit(main, "전사"))
+	main.select_character(_unit(main, "돌격수"))
 	await _wait()
 	main.pan_camera(Vector2(-90, 0))
-	main.select_character(_unit(main, "궁수"))
+	main.select_character(_unit(main, "사수"))
 	await _wait()
 	var err := ""
 	if main.camera.offset.length() > 0.01:
@@ -388,7 +388,7 @@ func test_map_drag_does_not_click() -> String:
 
 func test_select_opens_empty_left_panel_and_centers_character() -> String:
 	var main := _make_main()
-	var warrior := _unit(main, "전사")
+	var warrior := _unit(main, "돌격수")
 	main.select_character(warrior)
 	await _wait()
 	var left: SlidePanel = main.left_panel
@@ -419,7 +419,7 @@ func test_select_opens_empty_left_panel_and_centers_character() -> String:
 
 func test_action_button_closes_left_panel() -> String:
 	var main := _make_main()
-	main.select_character(_unit(main, "전사"))
+	main.select_character(_unit(main, "돌격수"))
 	await _wait()
 	main.begin_action(main.selected.actions[0])
 	await _wait()

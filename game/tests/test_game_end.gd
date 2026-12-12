@@ -21,7 +21,7 @@ func _make_main() -> Node2D:
 func _chars(teams: Array) -> Array[Character]:
 	var result: Array[Character] = []
 	for t: Character.Team in teams:
-		result.append(Character.create("오크", t))
+		result.append(Character.create("바위 갑각수", t))
 	return result
 
 
@@ -65,9 +65,9 @@ func _setup(main: Node2D, units: Array) -> Dictionary:
 func test_player_stops_after_deciding_removal() -> String:
 	var main := _make_main()
 	var a := HexGrid.offset_to_axial(5, 4)
-	var u := _setup(main, [["전사", P, a], ["고블린", X, a + E]])
-	var warrior: Character = u["전사"]
-	var goblin: Character = u["고블린"]
+	var u := _setup(main, [["돌격수", P, a], ["유적 파수기", X, a + E]])
+	var warrior: Character = u["돌격수"]
+	var goblin: Character = u["유적 파수기"]
 	var player := CollisionPlayer.new(main.map)
 	var calls := [0]
 	player.stop_check = func() -> bool:
@@ -89,7 +89,7 @@ func test_player_stops_after_deciding_removal() -> String:
 func test_simultaneous_removal_judged_once_as_draw() -> String:
 	var main := _make_main()
 	var a := HexGrid.offset_to_axial(5, 4)
-	var u := _setup(main, [["전사", P, a], ["고블린", X, a + E]])
+	var u := _setup(main, [["돌격수", P, a], ["유적 파수기", X, a + E]])
 	var player := CollisionPlayer.new(main.map)
 	var results := []
 	player.stop_check = func() -> bool:
@@ -97,8 +97,8 @@ func test_simultaneous_removal_judged_once_as_draw() -> String:
 		results.append(o)
 		return o != TurnManager.Outcome.NONE
 	await player.play([
-		{ "type": "remove", "char": u["전사"] },
-		{ "type": "remove", "char": u["고블린"] },
+		{ "type": "remove", "char": u["돌격수"] },
+		{ "type": "remove", "char": u["유적 파수기"] },
 	])
 	var err := ""
 	if results != [TurnManager.Outcome.DRAW]:
@@ -132,7 +132,7 @@ func _execute(main: Node2D) -> void:
 
 func test_last_enemy_removed_victory_and_input_blocked() -> String:
 	var main := _make_main()
-	var u := _pin_scenario(main, ["고블린", X], P)
+	var u := _pin_scenario(main, ["유적 파수기", X], P)
 	var turns: TurnManager = main.turns
 	var turn_signals := [0]
 	turns.turn_changed.connect(func(_t: int) -> void: turn_signals[0] += 1)
@@ -189,7 +189,7 @@ func test_last_enemy_removed_victory_and_input_blocked() -> String:
 
 func test_last_player_removed_defeat() -> String:
 	var main := _make_main()
-	_pin_scenario(main, ["궁수", P], X)
+	_pin_scenario(main, ["사수", P], X)
 	await _execute(main)
 	var err := ""
 	if main.turns.outcome != TurnManager.Outcome.DEFEAT:
@@ -207,7 +207,7 @@ func test_no_decision_turn_continues() -> String:
 	var main := _make_main()
 	var warrior: Character = null
 	for ch in main.map.get_characters():
-		if ch.display_name == "전사":
+		if ch.display_name == "돌격수":
 			warrior = ch
 	main.turns.set_order(Order.new(warrior, warrior.actions[0], warrior.tile + E))
 	await _execute(main)

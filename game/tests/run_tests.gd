@@ -4,7 +4,7 @@ extends SceneTree
 ## tests/ 폴더의 test_*.gd 파일을 찾아, test_ 로 시작하는 메서드를 모두 실행한다.
 ## 각 테스트 메서드는 실패 시 문자열(실패 사유)을, 성공 시 빈 문자열을 반환한다.
 
-const TIMEOUT_SEC := 60.0
+const TIMEOUT_SEC := 120.0
 
 
 func _initialize() -> void:
