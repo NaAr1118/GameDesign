@@ -1,10 +1,10 @@
 # I-008 정비공 · 장비 수리
 
-- 상태: 📝 todo
+- 상태: ✅ done
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [장비 / 공격·피격](../../design/systems/combat.md), [캐릭터](../../design/systems/character.md), [선택 / 정보 패널](../../design/systems/selection.md), [턴 / 명령 접수](../../design/systems/turn.md)
 - 관련 아이디어: [I-006](../done/I-006-targeting-types.md) (오브젝트 지정형 — **선행**), [I-007](../done/I-007-equipment-durability.md) (장비 체력·무력화 — **선행**)
-- 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
+- 구현: R-019, 빌드 #55, 2026-12-12
 
 ## 의도
 
@@ -117,16 +117,16 @@ I-007 로 장비가 부서지고 캐릭터가 무력화될 수 있게 되었다.
 
 ## 완료 기준
 
-- [ ] 정비공이 (1, 4)에 시작, 장비·충돌력·체력 표대로 (테스트)
-- [ ] 수리 버튼 → 사거리 1~2 아군(자신·무력화 포함) 초록 하이라이트, 적 제외 (테스트)
-- [ ] 아군 클릭 → 장비 선택 창(체력·파괴·가득 표시), 장비 클릭으로 접수, 우클릭/ESC 로 대상 지정 복귀 (테스트)
-- [ ] 실행: 공격 피해 후 수리 +2 (최대까지), 여러 수리 합산 (테스트)
-- [ ] 파괴된 장비 복구 → 행동·지속 효과 재활성, 같은 턴 밀침 충돌력 반영 (테스트)
-- [ ] 같은 턴 피해로 전부 파괴될 장비를 수리하면 무력화되지 않음 (테스트)
-- [ ] 무력화 아군 수리 → 해제·카운트 초기화 (테스트)
-- [ ] 사거리 이탈·대상 제거 시 수리 취소 (I-006 규칙) (테스트)
-- [ ] UI: 초록 선·링, `수리 → 전사 (검)`, 호버 `수리 예정`, `+2`·`검 복구` 글자 (verify_web)
-- [ ] 콘솔 에러 없음, perf_web.js 기준값 비교
+- [x] 정비공이 (1, 4)에 시작, 장비·충돌력·체력 표대로 (테스트) — `test_repair.test_mechanic_start_and_stats`
+- [x] 수리 버튼 → 사거리 1~2 아군(자신·무력화 포함) 초록 하이라이트, 적 제외 (테스트) — `test_repair.test_repair_targets_allies_including_self_and_incapacitated` (거리 3·적 제외, 초록 하이라이트)
+- [x] 아군 클릭 → 장비 선택 창(체력·파괴·가득 표시), 장비 클릭으로 접수, 우클릭/ESC 로 대상 지정 복귀 (테스트) — `test_repair.test_gear_picker_flow_and_order_texts`
+- [x] 실행: 공격 피해 후 수리 +2 (최대까지), 여러 수리 합산 (테스트) — `test_repair.test_resolver_repair_after_damage_sum_and_cap`
+- [x] 파괴된 장비 복구 → 행동·지속 효과 재활성, 같은 턴 밀침 충돌력 반영 (테스트) — `test_repair.test_execute_repair_revives_and_restores_passive`(철갑 복구 → 충돌력 6), `test_repair.test_restored_iron_counts_in_same_turn_push`(대조군 포함)
+- [x] 같은 턴 피해로 전부 파괴될 장비를 수리하면 무력화되지 않음 (테스트) — `test_repair.test_resolver_repair_after_damage_sum_and_cap` (disabled 미발생)
+- [x] 무력화 아군 수리 → 해제·카운트 초기화 (테스트) — `test_repair.test_execute_repair_revives_and_restores_passive` (revived, incap 해제·카운트 초기화)
+- [x] 사거리 이탈·대상 제거 시 수리 취소 (I-006 규칙) (테스트) — `test_repair.test_repair_cancelled_by_range_or_removal`
+- [x] UI: 초록 선·링, `수리 → 전사 (검)`, 호버 `수리 예정`, `+2`·`검 복구` 글자 (verify_web) — verify_web(seed=1): 장비 선택 창 `3. 방패 1/4`, 초록 선·링, 호버 `수리 예정: 방패 +2`, 실행 클립 `+2`·`방패 복구`
+- [x] 콘솔 에러 없음, perf_web.js 기준값 비교 — 콘솔 에러 없음, perf_web 그리기 호출 +9(정비공 1명 추가분)·프레임 시간 오차 범위 → 기준값 갱신(#55)
 
 ## 열린 질문
 
@@ -134,10 +134,17 @@ I-007 로 장비가 부서지고 캐릭터가 무력화될 수 있게 되었다.
 
 ## 구현 결과
 
-(구현 세션이 done 으로 옮길 때 채움: 구현 중 추가 결정·변경된 점, 완료 기준 확인 결과, 남은 미결 사항)
+- 계획대로 구현. 상세 동작은 [combat.md 수리 절](../../design/systems/combat.md) 이 정답.
+- 구현 중 결정:
+  - 수리 대상 판정에서 **자기 자신은 이동 후에도 항상 사거리 안** (추적기의 최소 거리 0).
+  - 장비 선택 창 상태(`CHOOSING_SLOT`) 동안 `명령 실행` 버튼은 막힘.
+  - 수리량이 실제로 0(가득 참)이면 `+N` 글자를 띄우지 않음.
+  - 검증 재현을 위해 `verify_web.js` 에 `VERIFY_QUERY`(예: `?seed=1`) 환경 변수 추가.
+- 남은 미결: 피해 글자와 수리 글자가 같은 캐릭터 위에서 조금 겹친다 (읽을 수는 있음, 필요하면 위치 조정).
 
 ## 변경 이력
 
 | 날짜 | 세션 | 내용 |
 |---|---|---|
 | 2026-12-12 | 아이디어 | 작성 |
+| 2026-12-12 | 구현 | R-019 / 빌드 #55 구현 완료, done 으로 이동 |

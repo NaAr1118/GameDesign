@@ -6,6 +6,7 @@ enum State {
 	IDLE,       ## 선택 없음
 	SELECTED,   ## 캐릭터 선택됨: 확대 + 정보 패널
 	TARGETING,  ## 행동 대상 칸 선택 중: 확대 해제 + 대상 칸 하이라이트
+	CHOOSING_SLOT,  ## 수리 대상 아군의 장비 선택 창이 열림 (I-008)
 	BUSY,       ## 명령 실행 / 턴 배너 중: 입력 무시
 	GAME_OVER,  ## 승부가 남: 모든 입력 무시 (새로고침으로 다시 시작)
 }
@@ -28,11 +29,12 @@ const CAMERA_DURATION := 0.35
 
 ## 시작 배치 (offset 좌표 col,row → 이름, 팀)
 const START_UNITS := [
-	{ "name": "전사", "team": Character.Team.PLAYER, "col": 2, "row": 3 },
-	{ "name": "궁수", "team": Character.Team.PLAYER, "col": 1, "row": 5 },
-	{ "name": "마법사", "team": Character.Team.PLAYER, "col": 2, "row": 6 },
-	{ "name": "고블린", "team": Character.Team.ENEMY, "col": 9, "row": 2 },
-	{ "name": "오크", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
+	{ "name": "돌격수", "team": Character.Team.PLAYER, "col": 2, "row": 3 },
+	{ "name": "사수", "team": Character.Team.PLAYER, "col": 1, "row": 5 },
+	{ "name": "척탄수", "team": Character.Team.PLAYER, "col": 2, "row": 6 },
+	{ "name": "정비공", "team": Character.Team.PLAYER, "col": 1, "row": 4 },
+	{ "name": "유적 파수기", "team": Character.Team.ENEMY, "col": 9, "row": 2 },
+	{ "name": "바위 갑각수", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
 ]
 
 var state: State = State.IDLE
@@ -41,6 +43,9 @@ var pending_action: CharacterAction
 var target_tiles: Array[Vector2i] = []
 
 var _camera_tween: Tween
+## 수리 장비 선택 창 (UI 레이어에 코드로 추가) / 창을 연 대상 아군
+var gear_picker: GearPicker
+var repair_target: Character
 var _hint_base := ""
 
 @onready var map: HexMap = $HexMap
@@ -71,6 +76,9 @@ func _ready() -> void:
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
 	map.tile_clicked.connect(_on_tile_clicked)
 	map.map_dragged.connect(pan_camera)
+	gear_picker = GearPicker.new()
+	$UI.add_child(gear_picker)
+	gear_picker.slot_chosen.connect(choose_slot)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
 	turns.orders_changed.connect(_on_orders_changed)
@@ -85,6 +93,7 @@ func _ready() -> void:
 	turn_banner.prewarm()
 	CollisionPlayer.prewarm(map)
 	AttackPlayer.prewarm(map)
+	gear_picker.prewarm(map.get_characters()[0])
 	_prewarm_execute_button()
 	_start_enemy_turn()
 
@@ -115,6 +124,8 @@ func deselect() -> void:
 	target_tiles.clear()
 	map.clear_highlights()
 	map.hide_area_preview()
+	gear_picker.close()
+	repair_target = null
 	hint_label.visible = false
 	state = State.IDLE
 	_set_side_panels(false)
@@ -137,9 +148,11 @@ func begin_action(action: CharacterAction) -> void:
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
-	map.set_highlights(tiles, action is AttackAction)
+	map.set_highlights(tiles, action is AttackAction, action is RepairAction)
 	_set_side_panels(false)
 	_hint_base = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	if action is RepairAction:
+		_hint_base = "%s: 수리할 아군을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
 		_hint_base += "\n기존 명령은 취소되었습니다"
 	hint_label.text = _hint_base
@@ -155,9 +168,12 @@ func cancel_targeting() -> void:
 		deselect()
 
 
-## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서).
+## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서). 수리는 장비 선택 창을 연다.
 func choose_target(hex: Vector2i) -> void:
-	if state != State.TARGETING or not hex in target_tiles:
+	if state not in [State.TARGETING, State.CHOOSING_SLOT] or not hex in target_tiles:
+		return
+	if pending_action is RepairAction:
+		open_gear_picker(map.get_character_at(hex))
 		return
 	var target_char: Character = null
 	if pending_action is AttackAction and (pending_action as AttackAction).is_object():
@@ -166,9 +182,37 @@ func choose_target(hex: Vector2i) -> void:
 	deselect()
 
 
+## 수리 대상 아군의 장비 선택 창을 연다 (그 캐릭터 옆).
+func open_gear_picker(ch: Character) -> void:
+	if ch == null:
+		return
+	repair_target = ch
+	state = State.CHOOSING_SLOT
+	gear_picker.open(ch, ch.get_global_transform_with_canvas().origin)
+
+
+## 장비 선택 창에서 장비를 고름 → 수리 명령 접수.
+func choose_slot(slot: int) -> void:
+	if state != State.CHOOSING_SLOT or repair_target == null:
+		return
+	var order := Order.new(selected, pending_action, repair_target.tile, repair_target)
+	order.slot = slot
+	turns.set_order(order)
+	deselect()
+
+
+## 장비 선택 창 닫고 대상 지정 단계로 (우클릭 / ESC / 창 밖 클릭).
+func back_to_targeting() -> void:
+	if state != State.CHOOSING_SLOT:
+		return
+	gear_picker.close()
+	repair_target = null
+	state = State.TARGETING
+
+
 ## '명령 실행' 버튼: 접수된 명령을 일제히 실행 → 턴 변경 배너.
 func execute_orders() -> void:
-	if state in [State.TARGETING, State.BUSY, State.GAME_OVER]:
+	if state in [State.TARGETING, State.CHOOSING_SLOT, State.BUSY, State.GAME_OVER]:
 		return
 	if state == State.SELECTED:
 		deselect()
@@ -253,6 +297,12 @@ func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 	match state:
 		State.BUSY, State.GAME_OVER:
 			return
+		State.CHOOSING_SLOT:
+			# 다른 수리 대상 아군 좌클릭 → 그 아군의 창 / 그 밖의 클릭·우클릭 → 대상 지정으로 돌아감
+			if button == MOUSE_BUTTON_LEFT and hex in target_tiles:
+				open_gear_picker(map.get_character_at(hex))
+			else:
+				back_to_targeting()
 		State.TARGETING:
 			# 범위 안 좌클릭 → 명령 접수 (캐릭터가 있는 칸이어도) / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
 			# 그 밖의 좌클릭, 우클릭 → 취소 (선택 해제)
@@ -294,7 +344,9 @@ func _clamp_pan(offset: Vector2) -> Vector2:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if state == State.TARGETING:
+		if state == State.CHOOSING_SLOT:
+			back_to_targeting()
+		elif state == State.TARGETING:
 			cancel_targeting()
 		elif state == State.SELECTED:
 			deselect()
@@ -325,12 +377,15 @@ func _refresh_panel() -> void:
 func _on_orders_changed() -> void:
 	var moves := []
 	var attacks := []
+	var repairs := []
 	for order in turns.get_orders():
 		if order.action.preview == "arrow":
 			moves.append([order.actor.tile, order.target])
 		elif order.action.preview == "attack":
 			attacks.append(attack_line(order))
-	map.set_order_arrows(moves, turns.predict_collisions(map), attacks)
+		elif order.action.preview == "repair":
+			repairs.append([order.actor.tile, order.target_tile()])
+	map.set_order_arrows(moves, turns.predict_collisions(map), attacks, repairs)
 	_show_enemy_plans()
 	map.refresh_hover()
 	_refresh_execute_button()
@@ -357,7 +412,7 @@ func _prewarm_execute_button() -> void:
 
 func _refresh_execute_button() -> void:
 	execute_button.text = "명령 실행 (%d)" % turns.order_count()
-	execute_button.disabled = state in [State.TARGETING, State.BUSY, State.GAME_OVER]
+	execute_button.disabled = state in [State.TARGETING, State.CHOOSING_SLOT, State.BUSY, State.GAME_OVER]
 
 
 ## 선택 캐릭터가 '양옆 패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
@@ -426,6 +481,13 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 			text += " · 명령: " + order.describe()
 		if turns.has_enemy_plan(ch):
 			text += " · 예정: " + plan_text(turns.get_enemy_plan(ch))
+		var fixes: Array[String] = []
+		for o in turns.get_orders():
+			var e := o.slot_equipment()
+			if e and o.target_character == ch:
+				fixes.append("%s +%d" % [e.display_name, (o.action as RepairAction).amount])
+		if not fixes.is_empty():
+			text += " · 수리 예정: " + ", ".join(fixes)
 	var warnings := map.get_collision_warnings()
 	if warnings.has(hex):
 		text += " · 충돌 예상 (%d명)" % warnings[hex]

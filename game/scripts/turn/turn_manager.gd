@@ -121,10 +121,11 @@ func execute_turn(map: HexMap) -> void:
 	last_result = compute_collisions(map, orders, rng)
 	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
 	var attacks := attack_orders(orders)
+	var repairs := repair_orders(orders)  # 수리도 오브젝트 지정형 — 같은 규칙으로 취소 (I-008)
 	var start := {}
 	for ch in map.get_characters():
 		start[ch] = ch.tile
-	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events, attacks)
+	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events, attacks + repairs)
 	last_result.events = tracked.events
 	last_result["cancelled"] = tracked.cancelled
 	last_attack = {}
@@ -142,16 +143,20 @@ func execute_turn(map: HexMap) -> void:
 		_end_game()
 		return
 	var final_positions: Dictionary = last_result.positions
-	# 3~5단계: 공격 판정 → HP 0 동시 제거 → 밀침 (취소되지 않은 공격만)
+	# 3~6단계: 공격 피해 → 수리 → 무력화 판정 → 밀침 (취소되지 않은 공격·수리만)
 	var live: Array = []
 	for i in attacks.size():
 		if not tracked.cancelled.has(i):
 			live.append(attacks[i])
-	if not live.is_empty():
-		last_attack = compute_attacks(map, live, last_result.arrived, rng.randi(), rng)
+	var live_repairs: Array = []
+	for j in repairs.size():
+		if not tracked.cancelled.has(attacks.size() + j):
+			live_repairs.append(repairs[j])
+	if not live.is_empty() or not live_repairs.is_empty():
+		last_attack = compute_attacks(map, live, last_result.arrived, rng.randi(), rng, live_repairs)
 		var ap := AttackPlayer.new(map)
 		await ap.play(last_attack.attack)
-		if not (last_attack.attack.disabled as Array).is_empty():
+		if not (last_attack.attack.disabled as Array).is_empty() or not (last_attack.attack.revived as Array).is_empty():
 			outcome = judge(map.get_characters())
 		if is_game_over():
 			_end_game()
@@ -253,22 +258,34 @@ static func attack_orders(orders: Array[Order]) -> Array:
 	return result
 
 
+## 수리 명령 목록 (AttackTracker 입력 형식 겸 AttackResolver repairs 형식). 자기 수리는 최소 사거리 0.
+static func repair_orders(orders: Array[Order]) -> Array:
+	var result: Array = []
+	for order in orders:
+		if order.action is RepairAction:
+			var a := order.action as RepairAction
+			result.append({ "attacker": order.actor, "actor": order.actor, "kind": "object",
+					"target": order.target_character, "tile": order.target, "slot": order.slot, "amount": a.amount,
+					"min": 0 if order.target_character == order.actor else a.min_range, "max": a.max_range })
+	return result
+
+
 ## 현재 맵(충돌 해소 후)에서 공격 판정 + 밀침 계산 (순수 계산, 화면 변화 없음).
 ## arrived: 충돌 결과의 '도착 칸에 남아 있는 캐릭터' (밀침 충돌에서 도착 보너스, 무력화되면 없음).
 ## damage_seed: 피해 분배 시드. 밀침 충돌력은 판정 후 장비 상태 기준 (파괴 즉시 반영).
 static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {}, damage_seed: int = 0,
-		rng: RandomNumberGenerator = null) -> Dictionary:
+		rng: RandomNumberGenerator = null, repairs: Array = []) -> Dictionary:
 	var positions := {}
 	var gear := {}
 	for ch in map.get_characters():
 		positions[ch] = ch.tile
 		gear[ch] = AttackResolver.gear_of(ch)
-	var attack := AttackResolver.resolve(positions, attacks, gear, damage_seed)
+	var attack := AttackResolver.resolve(positions, attacks, gear, damage_seed, Character.MIN_DAMAGE, repairs)
 	var power := {}
 	var still_arrived := {}
 	for ch in map.get_characters():
 		power[ch] = AttackResolver.power_after(ch, attack.gear[ch]) if attack.gear.has(ch) else ch.collision_power
-		var incap: bool = ch in attack.disabled or ch.is_incapacitated()
+		var incap: bool = ch in attack.disabled or (ch.is_incapacitated() and not ch in attack.revived)
 		if arrived.has(ch) and not incap:
 			still_arrived[ch] = arrived[ch]
 	var push := CollisionResolver.resolve_pushes(positions, still_arrived, attack.pushes, power,
