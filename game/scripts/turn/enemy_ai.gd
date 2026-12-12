@@ -2,7 +2,8 @@ class_name EnemyAI
 extends RefCounted
 ## 적 행동 결정 (예고형) — 턴 시작 시 적마다 명령 1개 또는 대기. 결정적 (난수 없음).
 ## ① 공격: 공격 기술 사거리 안에 아군이 있으면 — 대상 아군: 가까운 → HP 낮은 → (행, 열),
-##    기술: 그 아군에게 닿는 것 중 피해 큰 → 슬롯 순. 대상 = 그 아군의 칸
+##    기술: 그 아군에게 닿는 것 중 피해 큰 → 슬롯 순. 오브젝트 지정형은 그 아군 캐릭터, 타일 지정형은 그 아군의 칸.
+##    범위형은 범위에 자신·다른 적이 들어가는 중심이면 쓰지 않음
 ## ② 이동: 인접 칸 중 가장 가까운 아군까지의 거리가 가장 짧아지는 칸 (현재보다 가까워져야 함).
 ##    제외: 맵 밖, 적이 서 있는 칸, 다른 적이 이미 고른 칸. 동률은 (행, 열) 순. 아군 칸은 허용(돌진)
 ## ③ 대기
@@ -26,7 +27,7 @@ static func decide(map: HexMap) -> Dictionary:
 	var taken := {}
 	var plans := {}
 	for e in enemies:
-		var order := _attack_order(e, players)
+		var order := _attack_order(e, players, enemy_tiles)
 		if order == null:
 			order = _move_order(map, e, players, enemy_tiles, taken)
 			if order:
@@ -35,7 +36,7 @@ static func decide(map: HexMap) -> Dictionary:
 	return plans
 
 
-static func _attack_order(e: Character, players: Array[Character]) -> Order:
+static func _attack_order(e: Character, players: Array[Character], enemy_tiles: Dictionary) -> Order:
 	var sorted := players.duplicate()
 	sorted.sort_custom(func(a: Character, b: Character) -> bool:
 		var da := HexGrid.distance(e.tile, a.tile)
@@ -46,15 +47,17 @@ static func _attack_order(e: Character, players: Array[Character]) -> Order:
 			return a.hp < b.hp
 		return CollisionResolver._hex_before(a.tile, b.tile))
 	for p: Character in sorted:
-		var d := HexGrid.distance(e.tile, p.tile)
 		var best: AttackAction = null
 		for a in e.actions:  # 슬롯 순 → 같은 피해면 앞 슬롯 유지
 			if a is AttackAction:
 				var atk := a as AttackAction
-				if d >= atk.min_range and d <= atk.max_range and (best == null or atk.damage > best.damage):
-					best = atk
+				if not atk.in_range(e.tile, p.tile) or (best != null and atk.damage <= best.damage):
+					continue
+				if atk.area > 0 and atk.area_tiles(p.tile).any(func(t: Vector2i) -> bool: return enemy_tiles.has(t)):
+					continue  # 범위에 자신·다른 적
+				best = atk
 		if best:
-			return Order.new(e, best, p.tile)
+			return Order.new(e, best, p.tile, p if best.is_object() else null)
 	return null
 
 

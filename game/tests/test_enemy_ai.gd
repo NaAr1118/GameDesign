@@ -168,7 +168,7 @@ func test_warning_includes_enemy_move_and_hover_panel() -> String:
 	main._on_hovered_tile_changed(O + E, true)
 	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 검적 베기 (피해 3)"):
 		err = "공격 칸 호버: %s" % main.info_label.text
-	if err == "" and main.map.get_enemy_order_lines().attacks != [[O, O + E]]:
+	if err == "" and main.map.get_enemy_order_lines().attacks != [[O, O + E, "object", 0]]:
 		err = "보라 공격 선: %s" % main.map.get_enemy_order_lines()
 	main.queue_free()
 	return err
@@ -194,18 +194,19 @@ func test_enemy_charge_arrival_bonus_executes_with_player_orders() -> String:
 func test_enemy_attack_hits_or_misses_after_dodge() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["검적", X, O, ["sword"]], ["궁수", P, O + E], ["전사", P, O + W]])
-	# 같은 거리·같은 HP? 전사 10 / 궁수 6 → HP 낮은 궁수 칸을 베기 예정. 궁수가 피함 → 빗나감
+	# 같은 거리: 전사 10 / 궁수 6 → HP 낮은 궁수를 베기 예정 (오브젝트 지정형 — 궁수 캐릭터).
+	# 궁수가 2칸 거리로 피함 → 도착 순간 사거리 밖 → 취소 (I-006)
 	var plan := _plan(main, u["검적"])
 	var err := ""
-	if plan == null or plan.target != O + E:
+	if plan == null or plan.target_character != u["궁수"]:
 		err = "예정: %s" % main.plan_text(plan)
 	else:
 		main.turns.set_order(Order.new(u["궁수"], u["궁수"].get_action("move"), O + E + E))
 		await _execute(main)
 		if u["궁수"].hp != 6:
 			err = "피한 궁수가 맞음: HP %d" % u["궁수"].hp
-		elif not main.turns.last_attack.attack.hits.any(func(h: Dictionary) -> bool: return h.target == null):
-			err = "빗나감 판정 없음"
+		elif main.turns.last_result.cancelled.size() != 1:
+			err = "사거리 이탈 취소 없음: %s" % main.turns.last_result.cancelled
 	# 피하지 않으면 맞음 (가죽 갑옷 -1 → 2)
 	if err == "":
 		while main.turn_banner.is_playing:

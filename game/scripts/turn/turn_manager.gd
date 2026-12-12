@@ -105,6 +105,14 @@ func execute_turn(map: HexMap) -> void:
 	_enemy_plans.clear()
 	orders_changed.emit()
 	last_result = compute_collisions(map, orders)
+	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
+	var attacks := attack_orders(orders)
+	var start := {}
+	for ch in map.get_characters():
+		start[ch] = ch.tile
+	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events, attacks)
+	last_result.events = tracked.events
+	last_result["cancelled"] = tracked.cancelled
 	last_attack = {}
 	# 1단계: 모든 이동을 동시에 끝까지
 	_running = 0
@@ -120,10 +128,13 @@ func execute_turn(map: HexMap) -> void:
 		_end_game()
 		return
 	var final_positions: Dictionary = last_result.positions
-	# 3~5단계: 공격 판정 → HP 0 동시 제거 → 밀침
-	var attacks := attack_orders(orders)
-	if not attacks.is_empty():
-		last_attack = compute_attacks(map, attacks, last_result.arrived)
+	# 3~5단계: 공격 판정 → HP 0 동시 제거 → 밀침 (취소되지 않은 공격만)
+	var live: Array = []
+	for i in attacks.size():
+		if not tracked.cancelled.has(i):
+			live.append(attacks[i])
+	if not live.is_empty():
+		last_attack = compute_attacks(map, live, last_result.arrived)
 		var ap := AttackPlayer.new(map)
 		ap.character_removed.connect(_on_character_removed)
 		await ap.play(last_attack.attack)
@@ -191,14 +202,16 @@ static func compute_collisions(map: HexMap, orders: Array[Order]) -> Dictionary:
 	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set())
 
 
-## 공격 명령 목록 (AttackResolver 입력 형식).
+## 공격 명령 목록 (AttackTracker / AttackResolver 입력 형식).
 static func attack_orders(orders: Array[Order]) -> Array:
 	var result: Array = []
 	for order in orders:
 		if order.action is AttackAction:
 			var a := order.action as AttackAction
 			result.append({ "attacker": order.actor, "origin": order.origin, "tile": order.target,
-					"damage": a.damage, "push": a.push })
+					"damage": a.damage, "push": a.push, "kind": "object" if a.is_object() else "tile",
+					"target": order.target_character, "area": a.area,
+					"min": a.min_range, "max": a.max_range })
 	return result
 
 

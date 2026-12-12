@@ -3,7 +3,7 @@
 - 상태: 📝 todo
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [장비 / 공격·피격](../../design/systems/combat.md), [캐릭터](../../design/systems/character.md), [선택 / 정보 패널](../../design/systems/selection.md), [턴 / 명령 접수](../../design/systems/turn.md)
-- 관련 아이디어: [I-006](I-006-targeting-types.md) (오브젝트 지정형 — **선행**), [I-007](I-007-equipment-durability.md) (장비 체력·무력화 — **선행**)
+- 관련 아이디어: [I-006](../done/I-006-targeting-types.md) (오브젝트 지정형 — **선행**), [I-007](I-007-equipment-durability.md) (장비 체력·무력화 — **선행**)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도
