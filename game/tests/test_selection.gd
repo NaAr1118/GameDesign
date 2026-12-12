@@ -386,12 +386,12 @@ func test_map_drag_does_not_click() -> String:
 	return err
 
 
-func test_select_opens_empty_left_panel_and_centers_character() -> String:
+func test_select_opens_status_panel_and_centers_character() -> String:
 	var main := _make_main()
 	var warrior := _unit(main, "돌격수")
 	main.select_character(warrior)
 	await _wait()
-	var left: SlidePanel = main.left_panel
+	var left: StatusPanel = main.status_panel
 	var view: Vector2 = main.get_viewport_rect().size
 	var err := ""
 	var screen: Vector2 = main.get_viewport().get_canvas_transform() * warrior.global_position
@@ -401,8 +401,8 @@ func test_select_opens_empty_left_panel_and_centers_character() -> String:
 		err = "왼쪽 패널 위치 %f" % left.position.x
 	elif not left.size.is_equal_approx(main.panel.size):
 		err = "왼쪽 패널 크기 %s != 오른쪽 %s" % [left.size, main.panel.size]
-	elif left.get_child_count() != 0:
-		err = "왼쪽 패널에 내용이 있음 (%d개)" % left.get_child_count()
+	elif left.character != warrior or main.panel.character != warrior:
+		err = "양쪽 패널이 선택 캐릭터를 보이지 않음"
 	elif screen.distance_to(view / 2.0) > 1.0:
 		err = "캐릭터 화면 위치 %s 가 중앙 %s 아님" % [screen, view / 2.0]
 	elif main.info_label.visible or main.build_label.visible or main.title_label.visible:
@@ -417,16 +417,64 @@ func test_select_opens_empty_left_panel_and_centers_character() -> String:
 	return err
 
 
-func test_action_button_closes_left_panel() -> String:
+func test_action_button_closes_status_panel() -> String:
 	var main := _make_main()
 	main.select_character(_unit(main, "돌격수"))
 	await _wait()
 	main.begin_action(main.selected.actions[0])
 	await _wait()
 	var err := ""
-	if main.left_panel.is_open or main.left_panel.visible:
+	if main.status_panel.is_open or main.status_panel.visible:
 		err = "대상 지정 중 왼쪽 패널이 열려 있음"
 	elif not main.build_label.visible:
 		err = "대상 지정 중 빌드 번호가 숨겨짐"
+	main.queue_free()
+	return err
+
+
+## R-021: 왼쪽 = 캐릭터 정보(이름·능력치·장비), 오른쪽 = 전투·조작(명령·행동 버튼).
+func test_panels_split_status_and_controls() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "돌격수")
+	main.select_character(warrior)
+	var status: StatusPanel = main.status_panel
+	var control: ActionPanel = main.panel
+	var err := ""
+	if not status.find_children("*", "Button", true, false).is_empty():
+		err = "왼쪽 패널에 버튼이 있음"
+	elif not status.get_info_text().contains("HP 13/13") or not status.get_info_text().contains("충돌력 6"):
+		err = "왼쪽 능력치: %s" % status.get_info_text()
+	elif not status.get_slot_texts()[1].contains("톱날검 — 베기"):
+		err = "왼쪽 장비: %s" % [status.get_slot_texts()]
+	elif control.get_action_button("slash") == null or control.get_action_button("move") == null:
+		err = "오른쪽 행동 버튼 없음"
+	elif control.find_children("Slot*", "Label", true, false).size() > 0 or control.find_children("InfoLabel", "", true, false).size() > 0:
+		err = "오른쪽 패널에 스테이터스가 있음"
+	elif control.get_node_or_null("%Commands/NoOrderLabel") == null:
+		err = "명령 없음 표시 없음"
+	# 명령 접수 → 오른쪽에 접수된 명령
+	if err == "":
+		main.select_character(warrior)
+		main.begin_action(warrior.get_action("move"))
+		main.choose_target(HexGrid.neighbors(warrior.tile)[0])
+		main.select_character(warrior)
+		if control.get_order_label() == null or control.get_node_or_null("%Commands/NoOrderLabel") != null:
+			err = "오른쪽 접수된 명령 표시"
+	# 무력화: 왼쪽 상태 줄, 오른쪽 안내·버튼 없음
+	if err == "":
+		var archer := _unit(main, "사수")
+		archer.set_total_hp(0)
+		main.select_character(archer)
+		if not status.get_state_text().contains("무력화 (3턴 뒤 제거)"):
+			err = "왼쪽 무력화 상태: '%s'" % status.get_state_text()
+		elif not control.get_note_text().contains("무력화됨") or control.get_action_button("move") != null:
+			err = "오른쪽 무력화 안내/버튼"
+	# 적: 오른쪽에 예정된 행동, 명령 없음 표시는 없음
+	if err == "":
+		main.select_character(_unit(main, "유적 파수기"))
+		if control.get_plan_label() == null or control.get_node_or_null("%Commands/NoOrderLabel") != null:
+			err = "적 선택 시 오른쪽 예정 행동"
+		elif status.get_state_text() != "":
+			err = "적 상태 줄이 보임"
 	main.queue_free()
 	return err
