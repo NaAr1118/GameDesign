@@ -2,17 +2,22 @@ class_name TurnManager
 extends Node
 ## 턴 진행과 명령 접수 관리.
 ## - 캐릭터마다 명령은 최대 1개. 새 명령을 접수하면 기존 명령은 교체된다.
-## - execute_turn(): 접수된 명령을 '일제히' 실행하고, 모두 끝나면 턴을 1 올린다.
+## - execute_turn(): 접수된 명령을 '일제히' 실행 → 겹친 칸을 충돌로 해소 → 턴을 1 올린다.
+##   충돌 결과는 실행 전에 CollisionResolver 로 미리 계산하고, 연출은 CollisionPlayer 가 재생한다.
 ## 기획: design/systems/turn.md
 
 signal orders_changed
 signal turn_changed(turn: int)
+## 충돌로 필드에서 제거됨 (노드는 곧 해제됨)
+signal character_removed(ch: Character)
 
 var turn: int = 1
 var is_executing := false
 
 var _orders: Dictionary[Character, Order] = {}
 var _running := 0
+## 마지막 실행의 충돌 계산 결과 (테스트·디버그용)
+var last_result: Dictionary = {}
 
 
 func set_order(order: Order) -> void:
@@ -47,14 +52,61 @@ func execute_turn(map: HexMap) -> void:
 	var orders := get_orders()
 	_orders.clear()
 	orders_changed.emit()
+	last_result = compute_collisions(map, orders)
+	# 1단계: 모든 이동을 동시에 끝까지
 	_running = orders.size()
 	for order in orders:
 		_run(order, map)  # await 하지 않음 → 동시에 시작
 	while _running > 0:
 		await get_tree().process_frame
+	# 2단계: 겹침 해소 연출 (점유 정보도 함께 갱신)
+	var player := CollisionPlayer.new(map)
+	player.character_removed.connect(_on_character_removed)
+	await player.play(last_result.events)
+	_check_result(map)
 	turn += 1
 	is_executing = false
 	turn_changed.emit(turn)
+
+
+## 현재 맵 상태와 명령으로 충돌 결과를 계산 (순수 계산, 화면 변화 없음).
+static func compute_collisions(map: HexMap, orders: Array[Order]) -> Dictionary:
+	var start := {}
+	var power := {}
+	for ch in map.get_characters():
+		start[ch] = ch.tile
+		power[ch] = ch.collision_power
+	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set())
+
+
+## 이동 명령의 대상 칸 (캐릭터 → 칸).
+static func move_targets(orders: Array[Order]) -> Dictionary:
+	var targets := {}
+	for order in orders:
+		if order.action is MoveAction:
+			targets[order.actor] = order.target
+	return targets
+
+
+## 명령 접수 상태의 충돌 예상 칸 (`!` 마커): 칸 → 예상 인원.
+func predict_collisions(map: HexMap) -> Dictionary:
+	var start := {}
+	for ch in map.get_characters():
+		start[ch] = ch.tile
+	return CollisionResolver.predict_overlaps(start, move_targets(get_orders()))
+
+
+func _on_character_removed(ch: Character) -> void:
+	_orders.erase(ch)
+	character_removed.emit(ch)
+
+
+## 연출이 끝난 맵 상태가 계산 결과와 같은지 확인 (다르면 오류 출력).
+func _check_result(map: HexMap) -> void:
+	var positions: Dictionary = last_result.positions
+	for ch in map.get_characters():
+		if not positions.has(ch) or positions[ch] != ch.tile:
+			push_error("충돌 연출 결과가 계산과 다름: %s" % ch.display_name)
 
 
 func _run(order: Order, map: HexMap) -> void:
