@@ -49,7 +49,9 @@ static func _check(pos: Dictionary, attacks: Array, cancelled: Dictionary, out: 
 		if not pos.has(a.attacker):
 			continue
 		var ok := true
-		if object:
+		if a.kind == "self":
+			ok = true  # 자기 중심 (광역 탐지): 위치와 무관
+		elif object:
 			ok = pos.has(a.target) and _in_range(pos[a.attacker], pos[a.target], a)
 		else:
 			ok = _in_range(pos[a.attacker], a.tile, a)

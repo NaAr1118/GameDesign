@@ -1,21 +1,10 @@
-extends Node
+extends GameTest
 ## 턴: 명령 접수 / 재명령 교체 / 일제 실행 / 턴 배너 테스트.
 
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
 
 
-func _wait(sec: float) -> void:
-	await get_tree().create_timer(sec).timeout
-
-
-func _unit(main: Node2D, unit_name: String) -> Character:
-	for ch in main.map.get_characters():
-		if ch.display_name == unit_name:
-			return ch
-	return null
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 ## UI 흐름 그대로 명령 접수: 선택 → 이동 버튼 → 대상 칸.
@@ -85,7 +74,7 @@ func test_panel_has_no_cancel_order_button() -> String:
 	return err
 
 
-func test_execute_moves_all_simultaneously_then_turn_changes() -> String:
+func test_execute_moves_all_simultaneously_then_phase_changes() -> String:
 	var main := _make_main()
 	var warrior := _unit(main, "돌격수")
 	var archer := _unit(main, "사수")
@@ -106,24 +95,22 @@ func test_execute_moves_all_simultaneously_then_turn_changes() -> String:
 		err = "실행 중 버튼이 비활성화되지 않음"
 	elif not main.map.get_order_arrows().is_empty():
 		err = "실행 시작 후 화살표가 남아 있음"
-	await _wait(0.3)  # 이동 완료, 배너 시작
+	await _wait(0.3)  # 이동 완료, 다이얼 한 칸 풀림 (I-010: 페이즈 변경은 배너 없음)
 	if err == "":
 		if warrior.tile != w_to or archer.tile != a_to:
 			err = "목표 칸에 도착하지 않음"
 		elif mage.tile != mage_tile:
 			err = "명령 없는 캐릭터가 움직임"
-		elif main.turns.turn != 2 or main.turn_label.text != "Turn 2":
-			err = "턴이 바뀌지 않음: %d / %s" % [main.turns.turn, main.turn_label.text]
-		elif not main.turn_banner.is_playing:
-			err = "턴 배너가 재생되지 않음"
-		elif main.state != main.State.BUSY:
-			err = "배너 중 입력이 막히지 않음"
-	await _wait(1.3)
+		elif main.turns.turn != 1 or main.turns.phase != 2 or main.turn_label.text != "턴 1 · 페이즈 2/9 · 명령 단계":
+			err = "페이즈가 바뀌지 않음: %d-%d / %s" % [main.turns.turn, main.turns.phase, main.turn_label.text]
+		elif main.turn_banner.is_playing:
+			err = "페이즈 변경에 배너가 나옴"
+	await _wait(0.5)
 	if err == "":
-		if main.turn_banner.is_playing or main.turn_banner.visible:
-			err = "배너가 끝나지 않음"
-		elif main.state != main.State.IDLE or main.execute_button.disabled:
-			err = "배너 후 입력 가능 상태로 돌아오지 않음"
+		if main.state != main.State.IDLE or main.execute_button.disabled:
+			err = "실행 후 입력 가능 상태로 돌아오지 않음"
+		elif main.phase_dial.lit != 8:
+			err = "다이얼 눈금 %d (기대 8)" % main.phase_dial.lit
 		elif main.turns.order_count() != 0 or main.execute_button.text != "명령 실행 (0)":
 			err = "실행 후 명령이 비워지지 않음"
 	main.queue_free()
@@ -156,18 +143,18 @@ func test_two_characters_to_same_tile_no_overlap_after_execute() -> String:
 			err = "사수가 밀려나지 않음 (겹침 남음)"
 		elif main.map.get_characters_at(common).size() != 1:
 			err = "칸의 캐릭터 수 %d" % main.map.get_characters_at(common).size()
-		elif main.map.get_characters().size() != 6:
+		elif main.map.get_characters().size() != 7:
 			err = "전체 캐릭터 수 %d" % main.map.get_characters().size()
 	await _wait(1.3)
 	main.queue_free()
 	return err
 
 
-func test_execute_with_no_orders_still_advances_turn() -> String:
+func test_execute_with_no_orders_still_advances_phase() -> String:
 	var main := _make_main()
 	main.execute_orders()
-	await _wait(1.5)
-	var err := "" if main.turns.turn == 2 and main.state == main.State.IDLE else "명령 없이 실행 시 턴이 넘어가지 않음"
+	await _wait(1.0)
+	var err := "" if main.turns.phase == 2 and main.state == main.State.IDLE else "명령 없이 실행 시 페이즈가 넘어가지 않음"
 	main.queue_free()
 	return err
 
@@ -188,10 +175,37 @@ func test_turn_banner_path() -> String:
 			err = "0.3초 정지 중 중앙에 있지 않음: %f" % banner.position.x
 		elif absf(banner.position.y - center_y) > 1.0:
 			err = "세로 중앙 아님: %f" % banner.position.y
-		elif banner.get_title() != "Turn 3":
+		elif banner.get_title() != "턴 3":
 			err = "텍스트: %s" % banner.get_title()
 	await _wait(TurnBanner.HOLD_SEC + TurnBanner.MOVE_OUT_SEC)
 	if err == "" and (banner.visible or banner.position.x < view.x):
 		err = "오른쪽 화면 밖으로 사라지지 않음"
+	main.queue_free()
+	return err
+
+
+## R-026: 행동 종류별 명령 목록은 원래 순서를 지킨다 (AttackTracker 취소 번호와 맞춤).
+func test_orders_of_filters_by_action_type_in_order() -> String:
+	var main := _make_main()
+	var a := _unit(main, "돌격수")
+	var b := _unit(main, "사수")
+	var c := _unit(main, "척탄수")
+	var mech := _unit(main, "정비공")
+	var orders: Array[Order] = [
+		Order.new(b, b.get_action("shoot"), c.tile, c),
+		Order.new(a, a.actions[0], a.tile + Vector2i(1, 0)),
+		Order.new(mech, mech.get_action("repair"), a.tile, a),
+		Order.new(c, c.get_action("fireball"), a.tile),
+	]
+	var err := ""
+	var attacks := TurnManager.orders_of(orders, AttackAction)
+	var repairs := TurnManager.orders_of(orders, RepairAction)
+	var moves := TurnManager.orders_of(orders, MoveAction)
+	if attacks.size() != 2 or attacks[0].actor != b or attacks[1].actor != c:
+		err = "공격 목록 %s" % [attacks.map(func(o: Order) -> String: return o.actor.display_name)]
+	elif repairs.size() != 1 or repairs[0].actor != mech:
+		err = "수리 목록 %d개" % repairs.size()
+	elif moves.size() != 1 or moves[0].actor != a:
+		err = "이동 목록 %d개" % moves.size()
 	main.queue_free()
 	return err

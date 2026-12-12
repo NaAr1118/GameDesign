@@ -20,7 +20,7 @@ var area: int = 0
 
 
 func _init(p_id: String, p_name: String, p_min: int, p_max: int, p_damage: int, p_push := false,
-		p_kind: TargetKind = TargetKind.TILE, p_area := 0) -> void:
+		p_kind: TargetKind = TargetKind.TILE, p_area := 0, p_charge := 1) -> void:
 	id = p_id
 	display_name = p_name
 	min_range = p_min
@@ -29,11 +29,13 @@ func _init(p_id: String, p_name: String, p_min: int, p_max: int, p_damage: int, 
 	push = p_push
 	target_kind = p_kind
 	area = p_area
+	charge_steps = p_charge
 	preview = "attack"
 	var dist := "인접 1칸" if p_max == 1 else "거리 %d~%d칸" % [p_min, p_max]
 	var what := "캐릭터" if p_kind == TargetKind.OBJECT else "칸"
-	description = "%s의 %s 공격 (피해 %d)%s — 이동·충돌 후 판정\n%s" % [dist, what, p_damage,
-			", 대상을 1칸 밀침" if p_push else "", target_text()]
+	var charge := "충전 %d페이즈 — 마지막 페이즈에 판정" % p_charge if p_charge > 1 else "이동·충돌 후 판정"
+	description = "%s의 %s 공격 (피해 %d)%s — %s\n%s" % [dist, what, p_damage,
+			", 대상을 1칸 밀침" if p_push else "", charge, target_text()]
 
 
 func is_object() -> bool:

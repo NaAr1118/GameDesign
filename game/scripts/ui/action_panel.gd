@@ -30,9 +30,10 @@ func _ready() -> void:
 
 
 ## 조작 정보를 채운다. usable: action.id → 사용 가능 여부, note: 버튼이 비활성인 이유,
-## order_text: 접수된 명령 설명 (없으면 ""), plan_text: 적의 예정 행동 설명 (없으면 "").
+## order_text: 접수된 명령 설명 (없으면 ""), plan_text: 적의 예정 행동 설명 (없으면 ""),
+## reasons: action.id → 비활성 버튼 툴팁 (예: `남은 페이즈 부족`, I-010).
 func show_character(ch: Character, usable: Dictionary, note: String = "", order_text: String = "",
-		plan_text: String = "") -> void:
+		plan_text: String = "", reasons: Dictionary = {}) -> void:
 	character = ch
 	_swatch.color = Character.TEAM_COLORS[ch.team]
 	_name.text = ch.display_name
@@ -48,8 +49,10 @@ func show_character(ch: Character, usable: Dictionary, note: String = "", order_
 		_add_label(_commands, "NoOrderLabel", NONE_TEXT, NONE_COLOR)
 	for action in ([] if ch.is_incapacitated() else ch.actions):
 		var b := Button.new()
-		b.text = action.display_name if order_text == "" else action.display_name + " (다시 명령)"
+		b.text = action.button_text() if order_text == "" else action.button_text() + " (다시 명령)"
 		b.tooltip_text = action.description if ch.can_use_action(action) else BROKEN_TOOLTIP
+		if reasons.has(action.id):
+			b.tooltip_text = reasons[action.id]
 		b.custom_minimum_size = Vector2(0, 48)
 		b.add_theme_font_size_override("font_size", 20)
 		b.disabled = not usable.get(action.id, false)
@@ -94,6 +97,7 @@ func get_note_text() -> String:
 ## 첫 선택 때 끊김 방지: 시작 시 패널을 거의 투명하게 화면 안에 한 번 그려서
 ## 글자(글리프)와 스타일을 미리 준비해 둔다.
 func prewarm(ch: Character) -> void:
-	show_character(ch, {}, "", "이동 → (0, 0)", "베기 → (0, 0) 피해 3 대기")
+	show_character(ch, {}, "충전 중: 베기 (1/2) — 명령할 수 없음 0123456789", "이동 → (0, 0)",
+			"베기 → (0, 0) 피해 3 대기 (3페이즈 중 1)")
 	_add_label(_commands, "NoOrderLabel", NONE_TEXT, NONE_COLOR)
 	prewarm_draw()

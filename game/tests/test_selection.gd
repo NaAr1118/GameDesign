@@ -1,24 +1,11 @@
-extends Node
+extends GameTest
 ## 캐릭터 선택 → 정보 패널 → 이동 명령 흐름 테스트.
 
 const Main := preload("res://scripts/main.gd")
 
 
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
-
-
-func _wait(sec: float = 0.5) -> void:
-	await get_tree().create_timer(sec).timeout
-
-
-func _unit(main: Node2D, unit_name: String) -> Character:
-	for ch in main.map.get_characters():
-		if ch.display_name == unit_name:
-			return ch
-	return null
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 ## I-001: 캐릭터가 있는 인접 칸도 이동 대상 (맵 밖만 제외).
@@ -465,7 +452,7 @@ func test_panels_split_status_and_controls() -> String:
 		var archer := _unit(main, "사수")
 		archer.set_total_hp(0)
 		main.select_character(archer)
-		if not status.get_state_text().contains("무력화 (3턴 뒤 제거)"):
+		if not status.get_state_text().contains("무력화 (9페이즈 뒤 제거)"):
 			err = "왼쪽 무력화 상태: '%s'" % status.get_state_text()
 		elif not control.get_note_text().contains("무력화됨") or control.get_action_button("move") != null:
 			err = "오른쪽 무력화 안내/버튼"

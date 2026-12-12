@@ -47,7 +47,7 @@ func _ready() -> void:
 ## 배너 연출. 끝날 때까지 await 가능.
 func play(turn: int) -> void:
 	is_playing = true
-	_set_text("Turn %d" % turn, "", TITLE_FONT_SIZE)
+	_set_text("턴 %d" % turn, "", TITLE_FONT_SIZE)
 	var tween := _enter()
 	tween.tween_interval(HOLD_SEC)
 	tween.tween_property(self, "position:x", end_x(get_viewport_rect().size), MOVE_OUT_SEC) \

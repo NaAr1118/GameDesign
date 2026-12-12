@@ -1,13 +1,17 @@
 class_name TurnManager
 extends Node
-## 턴 진행과 명령 접수 관리.
-## - 캐릭터마다 명령은 최대 1개. 새 명령을 접수하면 기존 명령은 교체된다.
-## - execute_turn(): 접수된 이동을 '일제히' 실행 → 겹친 칸을 충돌로 해소 → 공격 판정(장비 피해·무력화·밀침)
-##   → 턴 종료(무력화 카운트 감소·제한 시간 제거) → 턴을 1 올린다.
+## 턴 · 페이즈 진행과 명령 접수 관리 (I-010).
+## - 한 턴 = PHASES_PER_TURN(9) 페이즈. 페이즈 = 명령 단계(적 명령 공개 → 명령 접수) + 수행 단계(execute_phase).
+## - 캐릭터마다 명령은 최대 1개. 새 명령을 접수하면 기존 명령은 교체된다 (이전 페이즈부터 충전 중인 명령은 바꿀 수 없음).
+## - execute_phase(): 처리 순서 = 접수된 이동을 '일제히' 실행 → 겹친 칸을 충돌로 해소 → 공격 판정(장비 피해·수리·무력화·밀침)
+##   → 페이즈 종료(충전 취소 검사, 무력화 카운트 감소·제한 시간 제거) → 페이즈 +1 (9 다음은 다음 턴의 페이즈 1).
+##   충전 행동(charge_steps ≥ 2)은 마지막 페이즈에만 효과가 나고, 그 전 페이즈에는 사거리만 다시 잰다 (벗어나면 취소).
 ##   충돌 결과는 실행 전에 CollisionResolver 로 미리 계산하고, 연출은 CollisionPlayer 가 재생한다.
 ## 기획: design/systems/turn.md
 
 signal orders_changed
+## 다음 페이즈로 넘어감 (수행 단계가 끝난 뒤). 턴이 바뀌면 turn_changed 도 함께
+signal phase_changed(turn: int, phase: int)
 signal turn_changed(turn: int)
 ## 충돌로 필드에서 제거됨 (노드는 곧 해제됨)
 signal character_removed(ch: Character)
@@ -17,7 +21,12 @@ signal game_over(outcome: Outcome)
 ## 승부 결과. NONE = 진행 중
 enum Outcome { NONE, VICTORY, DEFEAT, DRAW }
 
+## 한 턴의 페이즈 수
+const PHASES_PER_TURN := 9
+
 var turn: int = 1
+## 이번 턴의 몇 번째 페이즈인지 (1 ~ PHASES_PER_TURN)
+var phase: int = 1
 var is_executing := false
 var outcome: Outcome = Outcome.NONE
 
@@ -29,6 +38,13 @@ var _running := 0
 var last_result: Dictionary = {}
 ## 마지막 실행의 공격 계산 결과 { attack: AttackResolver 결과, push: 밀침 충돌 결과 } (공격 없으면 {})
 var last_attack: Dictionary = {}
+## 전투 보정 (I-011): 모든 적의 보안 단계에 더함. 지금 맵 0, 주소 뒤 `?security=N` (테스트)
+var security_bonus := 0
+## 탐지 표식 (I-011): 적 → { "level": 낮춘 단계, "fresh": 이번 페이즈에 걸렸는지 }.
+## 그 적의 현재 행동이 끝날 때까지 (이번 페이즈에 끝나는 행동이면 다음 페이즈에 고르는 행동까지) — _age_marks
+var _marks: Dictionary = {}
+## 마지막 실행의 탐지 결과 [{ actor, wide, hits: [적] }] (테스트·디버그용)
+var last_detect: Array = []
 ## 게임 난수 (충돌 비켜나기·피해 분배). 시작 시 무작위 시드, set_seed 로 고정 (`?seed=N`, 테스트)
 var rng := RandomNumberGenerator.new()
 var rng_seed := 0
@@ -44,14 +60,82 @@ func set_seed(value: int) -> void:
 	rng.seed = value
 
 
+## 보안 단계 (I-011) — 기본값 + 전투 보정을 0~3 으로 자른 값 (탐지 표식 무시). 아군은 0.
+func base_security(ch: Character) -> int:
+	if ch.team != Character.Team.ENEMY:
+		return 0
+	return clampi(ch.security + security_bonus, 0, Character.MAX_SECURITY)
+
+
+## 실제 보안 단계: 기본 단계, 탐지 표식이 있으면 표식 단계 이하로.
+func security_level(ch: Character) -> int:
+	var level := base_security(ch)
+	if _marks.has(ch):
+		level = mini(level, int(_marks[ch].level))
+	return level
+
+
+## 탐지 표식이 있는지 (눈 아이콘·패널 `(탐지)`).
+func is_detected(ch: Character) -> bool:
+	return _marks.has(ch)
+
+
+## 탐지 표식을 건다: 겹치면 더 낮은 단계. 이번 페이즈 표식 (fresh) — 지금 행동이 끝나도 다음 행동까지 유지.
+func mark_detected(ch: Character, level: int) -> void:
+	if _marks.has(ch):
+		level = mini(level, int(_marks[ch].level))
+	_marks[ch] = { "level": level, "fresh": true }
+
+
+## 페이즈 종료 시 표식 정리: 이번 페이즈에 걸린 표식은 다음 행동까지 넘기고(fresh 해제),
+## 그 밖의 표식은 그 적의 행동이 다음 페이즈로 넘어가지(충전 계속) 않았으면 끝난다. 제거된 적의 표식도 지움.
+func _age_marks(map: HexMap) -> void:
+	var on_map := map.get_characters()
+	for e: Character in _marks.keys():
+		if not is_instance_valid(e) or not e in on_map:
+			_marks.erase(e)
+		elif _marks[e].fresh:
+			_marks[e].fresh = false
+		elif not _enemy_plans.has(e):
+			_marks.erase(e)
+
+
+## 남은 페이즈 수 (이번 페이즈 포함). 충전 페이즈 수가 이보다 큰 행동은 고를 수 없다.
+func remaining_phases() -> int:
+	return PHASES_PER_TURN - phase + 1
+
+
+## 이 행동을 이번 페이즈에 명령할 수 있는지 (턴 안에서 끝나야 함).
+func fits_in_turn(action: CharacterAction) -> bool:
+	return action.charge_steps <= remaining_phases()
+
+
 func set_order(order: Order) -> void:
+	if is_charging(order.actor):
+		return  # 충전 중에는 명령을 받지 않음
 	_orders[order.actor] = order
 	orders_changed.emit()
 
 
 func cancel_order(ch: Character) -> void:
+	if is_charging(ch):
+		return  # 스스로 취소할 수 없음
 	if _orders.erase(ch):
 		orders_changed.emit()
+
+
+## 이전 페이즈부터 충전 중인지 (아군·적). 충전 중이면 명령을 받지 않는다.
+func is_charging(ch: Character) -> bool:
+	var o := get_any_order(ch)
+	return o != null and o.is_locked()
+
+
+## 캐릭터의 현재 명령 (아군 명령 또는 적 계획, 없으면 null).
+func get_any_order(ch: Character) -> Order:
+	var o: Order = _orders.get(ch)
+	if o == null and _enemy_plans.has(ch):
+		o = _enemy_plans[ch]
+	return o
 
 
 func get_order(ch: Character) -> Order:
@@ -69,9 +153,22 @@ func order_count() -> int:
 	return _orders.size()
 
 
-## 턴 시작: 적 명령을 정해 공개한다 (승부가 났으면 하지 않음).
-func plan_enemy_turn(map: HexMap) -> void:
-	_enemy_plans = {} if is_game_over() else EnemyAI.decide(map)
+## 페이즈 시작: 충전 중이 아닌 적의 명령을 정해 공개한다 (승부가 났으면 하지 않음).
+## 충전 중인 적의 계획은 그대로 둔다 (위치가 바뀐 낡은 계획은 다시 정함 — 디버그 배치 변경).
+func plan_enemy_phase(map: HexMap) -> void:
+	if is_game_over():
+		_enemy_plans = {}
+		orders_changed.emit()
+		return
+	var kept := {}
+	for e in _enemy_plans:
+		var o: Order = _enemy_plans[e]
+		if o != null and o.is_locked() and has_enemy_plan(e):
+			kept[e] = o
+	var plans := EnemyAI.decide(map, remaining_phases(), kept)
+	for e in kept:
+		plans[e] = kept[e]
+	_enemy_plans = plans
 	orders_changed.emit()
 
 
@@ -109,27 +206,62 @@ func get_all_orders() -> Array[Order]:
 	return result
 
 
-## 접수된 모든 명령을 동시에 실행 → 전부 끝날 때까지 대기 → 턴 증가.
-func execute_turn(map: HexMap) -> void:
+## 수행 단계: 접수된 모든 명령을 동시에 처리 → 전부 끝날 때까지 대기 → 다음 페이즈.
+## 충전 중인 명령은 사거리만 재고(벗어나면 취소), 마지막 페이즈의 명령만 효과를 낸다.
+## 살아남은 충전 명령은 다음 페이즈로 넘어간다 (충전 단계 +1).
+func execute_phase(map: HexMap) -> void:
 	if is_executing or is_game_over():
 		return
 	is_executing = true
+	# 페이즈 사이에 장비가 파괴되었거나 무력화된 캐릭터의 충전 명령은 먼저 취소 (I-010)
+	for o in get_all_orders():
+		if o.is_locked() and (o.actor.is_incapacitated() or not o.actor.can_use_action(o.action)):
+			CollisionPlayer.cancel_text(map, o.actor)
+			_orders.erase(o.actor)
+			_enemy_plans.erase(o.actor)
 	var orders := get_all_orders()
+	var player_orders := get_orders()
 	_orders.clear()
 	_enemy_plans.clear()
 	orders_changed.emit()
 	last_result = compute_collisions(map, orders, rng)
 	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
-	var attacks := attack_orders(orders)
-	var repairs := repair_orders(orders)  # 수리도 오브젝트 지정형 — 같은 규칙으로 취소 (I-008)
+	var attack_list := orders_of(orders, AttackAction)
+	var repair_list := orders_of(orders, RepairAction)
+	var attacks := attack_orders(attack_list)
+	var repairs := repair_orders(repair_list)  # 수리도 오브젝트 지정형 — 같은 규칙으로 취소 (I-008)
+	var detect_list := orders_of(orders, DetectAction)  # 탐지 (I-011): 정밀은 오브젝트 지정형 — 같은 규칙으로 취소
+	var detects := detect_orders(detect_list)
 	var start := {}
 	for ch in map.get_characters():
 		start[ch] = ch.tile
-	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events, attacks + repairs)
+	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events, attacks + repairs + detects)
 	last_result.events = tracked.events
 	last_result["cancelled"] = tracked.cancelled
 	last_attack = {}
-	# 1단계: 모든 이동을 동시에 끝까지
+	# 살아남은 명령: 이번에 효과를 내는 것(live)과 다음 페이즈로 넘어가는 충전 명령(carry)
+	var live: Array = []
+	var live_repairs: Array = []
+	var carry: Array[Order] = []
+	for i in attacks.size():
+		if tracked.cancelled.has(i):
+			continue
+		if attack_list[i].fires_now():
+			live.append(attacks[i])
+		else:
+			carry.append(attack_list[i])
+	for j in repairs.size():
+		if tracked.cancelled.has(attacks.size() + j):
+			continue
+		if repair_list[j].fires_now():
+			live_repairs.append(repairs[j])
+		else:
+			carry.append(repair_list[j])
+	var live_detects: Array[Order] = []
+	for k in detects.size():
+		if not tracked.cancelled.has(attacks.size() + repairs.size() + k):
+			live_detects.append(detect_list[k])
+	# 처리 순서 1: 모든 이동을 동시에 끝까지
 	_running = 0
 	for order in orders:
 		if order.action is MoveAction:
@@ -137,21 +269,17 @@ func execute_turn(map: HexMap) -> void:
 			_run(order, map)  # await 하지 않음 → 동시에 시작
 	while _running > 0:
 		await get_tree().process_frame
-	# 2단계: 겹침 해소 연출 (점유 정보도 함께 갱신)
+	# 처리 순서 2: 겹침 해소 연출 (점유 정보도 함께 갱신)
 	await _play_collisions(map, last_result.events)
 	if is_game_over():
 		_end_game()
 		return
 	var final_positions: Dictionary = last_result.positions
-	# 3~6단계: 공격 피해 → 수리 → 무력화 판정 → 밀침 (취소되지 않은 공격·수리만)
-	var live: Array = []
-	for i in attacks.size():
-		if not tracked.cancelled.has(i):
-			live.append(attacks[i])
-	var live_repairs: Array = []
-	for j in repairs.size():
-		if not tracked.cancelled.has(attacks.size() + j):
-			live_repairs.append(repairs[j])
+	# 탐지 (I-011): 공격 처리와 같은 때, 지금 위치로 판정 → 표식 (보이는 건 다음 페이즈부터)
+	last_detect = apply_detects(map, live_detects)
+	if not last_detect.is_empty():
+		DetectPlayer.play(map, last_detect)
+	# 처리 순서 3~6: 공격 피해 → 수리 → 무력화 판정 → 밀침 (취소되지 않은, 이번 페이즈에 효과가 나는 공격·수리만)
 	if not live.is_empty() or not live_repairs.is_empty():
 		last_attack = compute_attacks(map, live, last_result.arrived, rng.randi(), rng, live_repairs)
 		var ap := AttackPlayer.new(map)
@@ -167,13 +295,57 @@ func execute_turn(map: HexMap) -> void:
 			return
 		final_positions = last_attack.push.positions
 	_check_result(map, final_positions)
+	# 충전 취소 (I-010): 장비 파괴·무력화·제거된 캐릭터의 충전, 제거된 대상을 노린 충전
+	carry = _cancel_broken_charges(map, carry)
 	await _end_turn_incapacitated(map)
 	if is_game_over():
 		_end_game()
 		return
-	turn += 1
+	_carry_over(map, carry, player_orders)
+	_age_marks(map)
+	phase += 1
+	var new_turn := phase > PHASES_PER_TURN
+	if new_turn:
+		phase = 1
+		turn += 1
 	is_executing = false
-	turn_changed.emit(turn)
+	phase_changed.emit(turn, phase)
+	if new_turn:
+		turn_changed.emit(turn)
+
+
+## 충전 명령 중 행동자가 무력화되었거나 그 행동의 장비가 파괴된 것은 취소 (`취소` 글자).
+## 행동자·오브젝트 대상이 맵에서 사라진 것은 조용히 뺀다.
+func _cancel_broken_charges(map: HexMap, carry: Array[Order]) -> Array[Order]:
+	var kept: Array[Order] = []
+	var on_map := map.get_characters()
+	for o in carry:
+		if not is_instance_valid(o.actor) or not o.actor in on_map:
+			continue
+		if o.is_object() and (not is_instance_valid(o.target_character) or not o.target_character in on_map):
+			CollisionPlayer.cancel_text(map, o.actor)
+			continue
+		if o.actor.is_incapacitated() or not o.actor.can_use_action(o.action):
+			CollisionPlayer.cancel_text(map, o.actor)
+			continue
+		kept.append(o)
+	return kept
+
+
+## 살아남은 충전 명령을 다음 페이즈로 넘김 (페이즈 종료 시 제거된 캐릭터 관련은 뺌).
+func _carry_over(map: HexMap, carry: Array[Order], player_orders: Array[Order]) -> void:
+	var on_map := map.get_characters()
+	for o in carry:
+		if not is_instance_valid(o.actor) or not o.actor in on_map or o.actor.is_incapacitated():
+			continue
+		if o.is_object() and (not is_instance_valid(o.target_character) or not o.target_character in on_map):
+			continue
+		o.advance()
+		if o in player_orders:
+			_orders[o.actor] = o
+		else:
+			_enemy_plans[o.actor] = o
+	orders_changed.emit()
 
 
 ## 충돌 이벤트 재생. 제거될 때마다 승부 판정 → 승부가 나면 남은 이벤트는 재생하지 않음.
@@ -186,7 +358,7 @@ func _play_collisions(map: HexMap, events: Array) -> void:
 	await player.play(events)
 
 
-## 턴 종료: 무력화된 캐릭터의 남은 턴 −1 → 0 이 된 캐릭터를 동시에 제거 (0.3초 흐려짐) → 승부 판정.
+## 페이즈 종료: 무력화된 캐릭터의 남은 페이즈 −1 → 0 이 된 캐릭터를 동시에 제거 (0.3초 흐려짐) → 승부 판정.
 func _end_turn_incapacitated(map: HexMap) -> void:
 	var expired: Array = []
 	for ch in map.get_characters():
@@ -243,6 +415,51 @@ static func compute_collisions(map: HexMap, orders: Array[Order], rng: RandomNum
 		start[ch] = ch.tile
 		power[ch] = ch.collision_power
 	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set(), rng)
+
+
+## 행동 종류(AttackAction·RepairAction·DetectAction 등)가 같은 명령만 원래 순서대로 고른 목록.
+## attack_orders / repair_orders / detect_orders 와 같은 순서라 AttackTracker 취소 번호를 그대로 맞출 수 있다.
+static func orders_of(orders: Array[Order], action_type: Script) -> Array[Order]:
+	var result: Array[Order] = []
+	for o in orders:
+		if is_instance_of(o.action, action_type):
+			result.append(o)
+	return result
+
+
+## 탐지 명령의 AttackTracker 입력. 정밀은 오브젝트 지정형, 광역은 자기 중심이라 사거리 0~0 의 '자기 칸' (취소는 행동자 제거뿐).
+static func detect_orders(orders: Array[Order]) -> Array:
+	var result: Array = []
+	for order in orders:
+		var a := order.action as DetectAction
+		if a.is_wide():
+			result.append({ "attacker": order.actor, "kind": "self", "tile": order.target, "min": 0, "max": 0 })
+		else:
+			result.append({ "attacker": order.actor, "kind": "object", "target": order.target_character,
+					"tile": order.target, "min": a.min_range, "max": a.max_range })
+	return result
+
+
+## 탐지 적용 (I-011): 광역 = 반경 안 적 전부 기본 단계 −1 (누적 안 함), 정밀 = 대상 0.
+## 행동자가 맵에 없거나 무력화되었으면 무효. 반환: [{ actor, wide, hits: [적] }]
+func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
+	var result: Array = []
+	var on_map := map.get_characters()
+	for o in detects:
+		if not is_instance_valid(o.actor) or not o.actor in on_map or o.actor.is_incapacitated():
+			continue
+		var a := o.action as DetectAction
+		var hits: Array[Character] = []
+		if a.is_wide():
+			for ch in on_map:
+				if ch.team != o.actor.team and HexGrid.distance(o.actor.tile, ch.tile) <= a.radius:
+					hits.append(ch)
+					mark_detected(ch, maxi(0, base_security(ch) - 1))
+		elif is_instance_valid(o.target_character) and o.target_character in on_map:
+			hits.append(o.target_character)
+			mark_detected(o.target_character, 0)
+		result.append({ "actor": o.actor, "wide": a.is_wide(), "hits": hits })
+	return result
 
 
 ## 공격 명령 목록 (AttackTracker / AttackResolver 입력 형식).
@@ -311,6 +528,7 @@ func predict_collisions(map: HexMap) -> Dictionary:
 
 
 func _on_character_removed(ch: Character) -> void:
+	_marks.erase(ch)
 	_orders.erase(ch)
 	_enemy_plans.erase(ch)
 	character_removed.emit(ch)

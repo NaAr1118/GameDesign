@@ -60,6 +60,7 @@ Godot 4.8 헥사 타일 턴제 웹 게임. 사용자가 아이디어를 내고 C
    - `GDD.md` 는 시스템 목록·조작표·개요가 바뀔 때만. `REQUESTS.md` 의 관련 문서 칸에는 주 문서만 적어도 된다.
 3. **구현**: `game/` 아래. GDScript 는 정적 타입 사용. 수치는 상수/export 로 빼서 조정하기 쉽게.
 4. **테스트**: `game/tests/test_*.gd` 에 테스트 추가 (메서드명 `test_*`, 실패 시 사유 문자열 반환, 성공 시 "").
+   게임 씬을 쓰면 `extends GameTest`(`game/tests/game_test.gd` — `_make_main`/`_setup`/`_execute` 등 공용 도우미, 설명은 debug_tools.md).
    `tools/run_tests.sh` 통과 필수.
 5. **웹 빌드 + 검증**: `tools/build_web.sh` → `node tools/verify_web.js <scratchpad>/shots [steps.json]`
    (사용법은 verify_web.js 머리말. 콘솔 에러 없음 확인, 스크린샷 직접 확인).

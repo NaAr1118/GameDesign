@@ -1,59 +1,9 @@
-extends Node
+extends GameTest
 ## 장비 체력 · 무력화 (I-007): 장비별 체력, 무작위 피해 분배(시드), 파괴 즉시 효과, 무력화·3턴 제거, 승패.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비)] 만 둔다. 적 계획은 지운다.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main.turns.clear_enemy_plans()
-	return by_name
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
-
-
-func _g(durs: Array, reds: Array = []) -> Array:
-	var list: Array = []
-	for i in durs.size():
-		list.append({ "id": "boots", "dur": durs[i], "red": reds[i] if i < reds.size() else 0 })
-	return list
-
-
-func _sum(a: Array) -> int:
-	var t := 0
-	for v: int in a:
-		t += v
-	return t
-
-
-func _far(col: int, row: int) -> Vector2i:
-	return HexGrid.offset_to_axial(col, row)
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 # --- 장비 체력 -------------------------------------------------------------
@@ -65,9 +15,9 @@ func test_equipment_durability_table_and_hp_sum() -> String:
 		if e.max_durability != expect[id] or e.durability != expect[id]:
 			return "%s 체력 %d/%d" % [id, e.durability, e.max_durability]
 	var ch := Character.create("돌격수", P)
-	ch.equipment[1].durability = 0  # 톱날검 파괴
+	ch.equipment[0].durability = 0  # 도약 부츠 파괴 (I-012 돌격수: 도약 부츠 3·황동 방패 4·황동 흉갑 4)
 	var err := ""
-	if ch.hp != 10 or ch.max_hp != 13 or ch.hp_text() != "HP 10/13":
+	if ch.hp != 8 or ch.max_hp != 11 or ch.hp_text() != "HP 8/11":
 		err = "HP 합: %s" % ch.hp_text()
 	ch.free()
 	return err
@@ -171,7 +121,7 @@ func test_broken_equipment_disables_action_and_passive() -> String:
 	u = _setup(main, [["유적 파수기", X, O, ["boots", "sword"]], ["사수", P, O + E], ["돌격수", P, O + W * 4]])
 	u["유적 파수기"].equipment[1].durability = 0
 	u["유적 파수기"].refresh_state()
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	var plan: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	if err == "" and plan != null and plan.action.id == "slash":
 		err = "검이 파괴됐는데 베기 계획"
@@ -209,7 +159,7 @@ func test_incapacitated_state_display_and_no_command() -> String:
 	var archer: Character = u["사수"]
 	archer.set_total_hp(0)
 	var err := ""
-	if not archer.is_incapacitated() or archer.get_status_text() != "무력화 3" or archer.incap_left != 3:
+	if not archer.is_incapacitated() or archer.get_status_text() != "무력화 9" or archer.incap_left != 9:
 		err = "무력화 표지: '%s'" % archer.get_status_text()
 	main.select_character(archer)
 	var buttons: Array = main.panel.get_node("%ActionButtons").get_children().filter(
@@ -217,7 +167,7 @@ func test_incapacitated_state_display_and_no_command() -> String:
 	if err == "" and not buttons.is_empty():
 		err = "무력화인데 행동 버튼 있음"
 	elif err == "" and not main.panel.get_node("%ActionButtons").get_children().any(
-			func(n: Node) -> bool: return n is Label and n.text == "무력화됨 — 3턴 안에 수리하지 않으면 제거"):
+			func(n: Node) -> bool: return n is Label and n.text == "무력화됨 — 9페이즈 안에 수리하지 않으면 제거"):
 		err = "무력화 안내 없음"
 	# 오브젝트 지정 대상에서 제외 (I-006)
 	main.select_character(u["돌격수"])
@@ -263,17 +213,18 @@ func test_incapacitated_is_obstacle_and_takes_no_damage() -> String:
 	return err
 
 
-func test_incapacitated_removed_after_three_turns() -> String:
+func test_incapacitated_removed_after_nine_phases() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["돌격수", P, _far(0, 8)], ["사수", P, _far(1, 8)], ["유적 파수기", X, _far(11, 0), ["boots", "sword"]]])
 	var archer: Character = u["사수"]
 	archer.set_total_hp(0)
 	var seen: Array = []
-	for i in 3:
+	for i in 9:
+		main.turns.clear_enemy_plans()
 		await _execute(main)
 		seen.append(archer.get_status_text() if is_instance_valid(archer) and main.map.get_characters().has(archer) else "제거")
 	var err := ""
-	if seen != ["무력화 2", "무력화 1", "제거"]:
+	if seen != ["무력화 8", "무력화 7", "무력화 6", "무력화 5", "무력화 4", "무력화 3", "무력화 2", "무력화 1", "제거"]:
 		err = "카운트·제거: %s" % [seen]
 	elif main.turns.is_game_over():
 		err = "무력화 제거로 승부가 남 (돌격수가 남아 있음)"
@@ -285,14 +236,14 @@ func test_enemy_ai_ignores_incapacitated_allies() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["유적 파수기", X, O, ["boots", "sword"]], ["사수", P, O + E], ["돌격수", P, O + W * 3]])
 	(u["사수"] as Character).set_total_hp(0)
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	var plan: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	var err := ""
 	if plan == null or plan.action.id != "move" or plan.target != O + W:
-		err = "무력화 사수 대신 돌격수에게 다가가야 함: %s" % main.plan_text(plan)
+		err = "무력화 사수 대신 돌격수에게 다가가야 함: %s" % OrderView.plan_text(plan)
 	# 무력화된 적은 계획 없음
 	(u["유적 파수기"] as Character).set_total_hp(0)
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	if err == "" and main.turns.has_enemy_plan(u["유적 파수기"]):
 		err = "무력화된 적에게 계획이 있음"
 	main.queue_free()
@@ -304,9 +255,9 @@ func test_execute_breaks_text_and_hp_bar() -> String:
 	var main := _make_main()
 	main.turns.set_seed(11)
 	var u := _setup(main, [["돌격수", P, O], ["유적 파수기", X, O + E, ["boots", "sword"]], ["사수", P, _far(0, 8)]])
-	(u["유적 파수기"] as Character).set_total_hp(4)  # 톱날검 3 → 2
+	# 베기 2페이즈, 피해 4 → HP 5 → 1
 	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("slash"), O + E, u["유적 파수기"]))
-	await _execute(main)
+	await _execute_phases(main, 2)
 	var err := ""
 	var hit: Dictionary = main.turns.last_attack.attack.hits[0]
 	if u["유적 파수기"].hp != 1:

@@ -1,5 +1,6 @@
 extends Node2D
-## 메인 씬: 헥사 맵 배치, 캐릭터 선택 → 정보 패널 → 명령 접수 → 명령 실행(턴) 흐름 관리.
+## 메인 씬: 헥사 맵 배치, 캐릭터 선택 → 정보 패널 → 명령 접수 → 명령 실행(페이즈) 흐름 관리.
+## 한 턴 = 9페이즈 (I-010). 화면 위 `턴 N · 페이즈 s/9 · 명령 단계` + 태엽 다이얼.
 ## 기획: design/GDD.md, design/systems/selection.md, design/systems/turn.md
 
 enum State {
@@ -21,7 +22,19 @@ const RESULT_SUBTITLE := "%d턴 · 새로고침하면 다시 시작"
 ## 공격 대상 지정 중 아군이 있는 칸에 마우스를 올렸을 때 안내 문구에 덧붙임
 const FRIENDLY_FIRE_HINT := "아군이 맞을 수 있습니다"
 ## 무력화된 아군 선택 시 패널 안내 (I-007)
-const INCAP_NOTE := "무력화됨 — %d턴 안에 수리하지 않으면 제거"
+const INCAP_NOTE := "무력화됨 — %d페이즈 안에 수리하지 않으면 제거"
+## 충전 중인 아군 선택 시 패널 안내 (I-010)
+const CHARGE_NOTE := "충전 중: %s (%d/%d) — 명령할 수 없음"
+## 남은 페이즈에 들어가지 않는 행동 버튼의 툴팁 (I-010)
+const SHORT_TOOLTIP := "남은 페이즈 부족"
+## 화면 위 턴·페이즈 표시
+const PHASE_TEXT := "턴 %d · 페이즈 %d/%d · %s"
+## 승부가 난 뒤 화면 위 표시 (단계 없음)
+const PHASE_END_TEXT := "턴 %d · 페이즈 %d/%d"
+const COMMAND_STAGE := "명령 단계"
+const EXECUTE_STAGE := "수행 단계"
+## 태엽 다이얼 위치: 화면 위 가운데에서 오른쪽으로 (px)
+const DIAL_OFFSET := Vector2(190, 14)
 
 ## 선택 시 화면 확대 배율
 const SELECT_ZOOM := 1.5
@@ -33,8 +46,10 @@ const START_UNITS := [
 	{ "name": "사수", "team": Character.Team.PLAYER, "col": 1, "row": 5 },
 	{ "name": "척탄수", "team": Character.Team.PLAYER, "col": 2, "row": 6 },
 	{ "name": "정비공", "team": Character.Team.PLAYER, "col": 1, "row": 4 },
+	{ "name": "관측수", "team": Character.Team.PLAYER, "col": 1, "row": 3 },
 	{ "name": "유적 파수기", "team": Character.Team.ENEMY, "col": 9, "row": 2 },
 	{ "name": "바위 갑각수", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
+	{ "name": "유적 수복기", "team": Character.Team.ENEMY, "col": 10, "row": 4 },
 ]
 
 var state: State = State.IDLE
@@ -46,6 +61,8 @@ var _camera_tween: Tween
 ## 수리 장비 선택 창 (UI 레이어에 코드로 추가) / 창을 연 대상 아군
 var gear_picker: GearPicker
 var repair_target: Character
+## 태엽 다이얼 (UI 레이어에 코드로 추가, I-010)
+var phase_dial: PhaseDial
 var _hint_base := ""
 
 @onready var map: HexMap = $HexMap
@@ -69,6 +86,7 @@ func _ready() -> void:
 		var fixed := parse_seed(search if search is String else "")
 		if fixed >= 0:
 			turns.set_seed(fixed)
+		turns.security_bonus = parse_security(search if search is String else "")  # ?security=N (I-011)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
@@ -79,6 +97,16 @@ func _ready() -> void:
 	gear_picker = GearPicker.new()
 	$UI.add_child(gear_picker)
 	gear_picker.slot_chosen.connect(choose_slot)
+	phase_dial = PhaseDial.new()
+	phase_dial.name = "PhaseDial"
+	$UI.add_child(phase_dial)
+	phase_dial.anchor_left = 0.5
+	phase_dial.anchor_right = 0.5
+	phase_dial.offset_left = DIAL_OFFSET.x
+	phase_dial.offset_top = DIAL_OFFSET.y
+	phase_dial.offset_right = DIAL_OFFSET.x + phase_dial.size.x
+	phase_dial.offset_bottom = DIAL_OFFSET.y + phase_dial.size.y
+	turn_label.text = phase_text(false)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
 	turns.orders_changed.connect(_on_orders_changed)
@@ -92,10 +120,11 @@ func _ready() -> void:
 	status_panel.prewarm(map.get_characters()[0])
 	turn_banner.prewarm()
 	CollisionPlayer.prewarm(map)
+	DetectPlayer.prewarm(map)
 	AttackPlayer.prewarm(map)
 	gear_picker.prewarm(map.get_characters()[0])
 	_prewarm_execute_button()
-	_start_enemy_turn()
+	_start_enemy_phase()
 
 
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
@@ -137,22 +166,31 @@ func deselect() -> void:
 func begin_action(action: CharacterAction) -> void:
 	if state != State.SELECTED or not _can_command(selected):
 		return
-	if not selected.can_use_action(action):
-		return  # 장비 파괴됨
+	if not selected.can_use_action(action) or not turns.fits_in_turn(action):
+		return  # 장비 파괴됨 / 남은 페이즈 부족
 	var tiles := action.get_target_tiles(map, selected)
 	if tiles.is_empty():
 		return
 	# 명령은 '행동 버튼을 누른 시점'에 취소된다 (대상 지정을 취소해도 되살아나지 않음)
 	var had_order := turns.get_order(selected) != null
 	turns.cancel_order(selected)
+	if action is DetectAction and (action as DetectAction).is_wide():
+		# 광역 탐지 (I-011): 대상 지정 없이 바로 접수 + 범위를 잠깐 초록으로
+		var wide := action as DetectAction
+		map.flash_tiles(wide.area_tiles(selected.tile), map.repair_line_color)
+		turns.set_order(Order.new(selected, action, selected.tile))
+		deselect()
+		return
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
-	map.set_highlights(tiles, action is AttackAction, action is RepairAction)
+	map.set_highlights(tiles, action is AttackAction, action is RepairAction or action is DetectAction)
 	_set_side_panels(false)
 	_hint_base = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if action is RepairAction:
 		_hint_base = "%s: 수리할 아군을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	elif action is DetectAction:
+		_hint_base = "%s: 탐지할 적을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
 		_hint_base += "\n기존 명령은 취소되었습니다"
 	hint_label.text = _hint_base
@@ -177,6 +215,8 @@ func choose_target(hex: Vector2i) -> void:
 		return
 	var target_char: Character = null
 	if pending_action is AttackAction and (pending_action as AttackAction).is_object():
+		target_char = map.get_character_at(hex)
+	elif pending_action is DetectAction:
 		target_char = map.get_character_at(hex)
 	turns.set_order(Order.new(selected, pending_action, hex, target_char))
 	deselect()
@@ -210,7 +250,8 @@ func back_to_targeting() -> void:
 	state = State.TARGETING
 
 
-## '명령 실행' 버튼: 접수된 명령을 일제히 실행 → 턴 변경 배너.
+## '명령 실행' 버튼: 수행 단계 → 다이얼 한 칸 풀림 → 다음 페이즈의 명령 단계.
+## 턴이 바뀌면(페이즈 9 다음) 턴 배너 + 태엽 감기.
 func execute_orders() -> void:
 	if state in [State.TARGETING, State.CHOOSING_SLOT, State.BUSY, State.GAME_OVER]:
 		return
@@ -218,45 +259,68 @@ func execute_orders() -> void:
 		deselect()
 	state = State.BUSY
 	_refresh_execute_button()
-	await turns.execute_turn(map)
+	turn_label.text = phase_text(true)
+	var old_turn := turns.turn
+	await turns.execute_phase(map)
 	if turns.is_game_over():
 		await _end_game()
 		return
 	map.refresh_hover()
-	turn_label.text = "Turn %d" % turns.turn
-	await turn_banner.play(turns.turn)
+	if turns.turn != old_turn:
+		await phase_dial.unwind_to(0)
+		turn_label.text = phase_text(false)
+		phase_dial.wind_up()  # 배너와 함께 감김
+		await turn_banner.play(turns.turn)
+	else:
+		turn_label.text = phase_text(false)
+		await phase_dial.unwind_to(turns.remaining_phases())
 	state = State.IDLE
 	_refresh_execute_button()
-	_start_enemy_turn()
+	_start_enemy_phase()
 
 
-## 턴 시작: 적 명령을 정해 맵에 보라색으로 공개 (0.2초 페이드인).
-func _start_enemy_turn() -> void:
-	turns.plan_enemy_turn(map)
+## 화면 위 표시 `턴 N · 페이즈 s/9 · 명령 단계` (executing 이면 `수행 단계`).
+func phase_text(executing: bool) -> String:
+	return PHASE_TEXT % [turns.turn, turns.phase, TurnManager.PHASES_PER_TURN,
+			EXECUTE_STAGE if executing else COMMAND_STAGE]
+
+
+## 페이즈 시작: 충전 중이 아닌 적의 명령을 정해 맵에 보라색으로 공개 (0.2초 페이드인).
+func _start_enemy_phase() -> void:
+	turns.plan_enemy_phase(map)
 	_show_enemy_plans(true)
+	_refresh_charges()
+
+
+## 머리 위 충전 표지 `충전 n/N` (아군 명령·적 계획 모두).
+func _refresh_charges() -> void:
+	for ch in map.get_characters():
+		var o := turns.get_any_order(ch)
+		if ch.team == Character.Team.ENEMY and turns.security_level(ch) >= 2:
+			o = null  # 보안 2·3단계: 충전 표지도 숨김 (I-011)
+		ch.set_charge(o.charge_text() if o else "")
 
 
 ## 적 예정 행동 표시: 보라 화살표·선(맵) + 머리 위 표지. 계획이 바뀌었을 때만 다시 그림.
+## 보안 단계(I-011)별로 보이는 만큼만 — OrderView.enemy_lines / intent_text.
 func _show_enemy_plans(fade := false) -> void:
-	var moves := []
-	var attacks := []
-	for o in turns.get_enemy_orders():
-		if o.action.preview == "arrow":
-			moves.append([o.actor.tile, o.target])
-		elif o.action.preview == "attack":
-			attacks.append(attack_line(o))
-	var lines := { "moves": moves, "attacks": attacks }
-	if not fade and lines == map.get_enemy_order_lines():
-		return
-	map.set_enemy_orders(moves, attacks, fade)
+	var lines := OrderView.enemy_lines(map, turns)
+	if fade or lines != map.get_enemy_order_lines():
+		map.set_enemy_orders(lines.moves, lines.attacks, fade, lines.danger)
 	for ch in map.get_characters():
 		if ch.team != Character.Team.ENEMY:
 			continue
-		if not turns.has_enemy_plan(ch):
-			ch.set_intent("")
-		else:
-			var o := turns.get_enemy_plan(ch)
-			ch.set_intent(o.action.display_name if o else "대기", fade)
+		var intent := OrderView.intent_text(turns, ch)
+		if fade or intent != ch.get_intent():
+			ch.set_intent(intent, fade)
+		ch.set_detected(turns.is_detected(ch) and state != State.BUSY)  # 탐지 결과는 다음 페이즈 명령 단계부터
+
+
+## 주소 검색 문자열에서 `security=N` (음수 가능, I-011 전투 보정). 없으면 0.
+static func parse_security(search: String) -> int:
+	var re := RegEx.create_from_string("[?&]security=(-?\\d+)")
+	var m := re.search(search)
+	return int(m.get_string(1)) if m else 0
 
 
 ## 주소 검색 문자열에서 `seed=N` (0 이상 정수). 없으면 -1.
@@ -266,25 +330,10 @@ static func parse_seed(search: String) -> int:
 	return int(m.get_string(1)) if m else -1
 
 
-## 맵에 그릴 공격 명령: [공격자 칸, 대상 칸(오브젝트면 대상 캐릭터의 칸), 유형, 범위].
-static func attack_line(o: Order) -> Array:
-	var a := o.action as AttackAction
-	return [o.actor.tile, o.target_tile(), "object" if a.is_object() else "tile", a.area]
-
-
-## 적 예정 행동 설명: `베기 → (열, 행) 피해 3`, `이동 → (열, 행)`, `대기`.
-static func plan_text(o: Order) -> String:
-	if o == null:
-		return "대기"
-	var text := o.describe()
-	if o.action is AttackAction:
-		text += " 피해 %d" % (o.action as AttackAction).damage
-	return text
-
-
 ## 승부가 남: 입력을 모두 막고 결과 배너를 중앙에 띄운다 (턴 증가·턴 배너 없음).
 func _end_game() -> void:
 	state = State.GAME_OVER
+	turn_label.text = PHASE_END_TEXT % [turns.turn, turns.phase, TurnManager.PHASES_PER_TURN]
 	_refresh_execute_button()
 	map.set_input_enabled(false)
 	info_label.text = ""
@@ -355,39 +404,38 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- 패널 / 카메라 -----------------------------------------------------
 
 func _can_command(ch: Character) -> bool:
-	return ch != null and ch.team == Character.Team.PLAYER and not ch.is_incapacitated()
+	return ch != null and ch.team == Character.Team.PLAYER and not ch.is_incapacitated() \
+			and not turns.is_charging(ch)
 
 
 func _refresh_panel() -> void:
 	var usable := {}
+	var reasons := {}
 	var note := ""
 	for action in selected.actions:
-		usable[action.id] = _can_command(selected) and action.can_use(map, selected)
+		usable[action.id] = _can_command(selected) and action.can_use(map, selected) and turns.fits_in_turn(action)
+		if selected.can_use_action(action) and not turns.fits_in_turn(action):
+			reasons[action.id] = SHORT_TOOLTIP
 	if selected.team != Character.Team.PLAYER:
 		note = "적 캐릭터에게는 명령할 수 없습니다."
 	elif selected.is_incapacitated():
 		note = INCAP_NOTE % selected.incap_left
+	elif turns.is_charging(selected):
+		var c := turns.get_order(selected)
+		note = CHARGE_NOTE % [c.action.display_name, c.charge_step, c.charge_total]
 	elif selected.actions.is_empty():
 		note = "행동 장비가 없어 명령할 수 없습니다."
 	var order := turns.get_order(selected)
-	var plan := plan_text(turns.get_enemy_plan(selected)) if turns.has_enemy_plan(selected) else ""
-	panel.show_character(selected, usable, note, order.describe() if order else "", plan)
-	status_panel.show_character(selected)
+	var plan := OrderView.visible_plan_text(turns, selected) if turns.has_enemy_plan(selected) else ""
+	panel.show_character(selected, usable, note, order.describe() if order else "", plan, reasons)
+	status_panel.show_character(selected, OrderView.security_text(turns, selected))
 
 
 func _on_orders_changed() -> void:
-	var moves := []
-	var attacks := []
-	var repairs := []
-	for order in turns.get_orders():
-		if order.action.preview == "arrow":
-			moves.append([order.actor.tile, order.target])
-		elif order.action.preview == "attack":
-			attacks.append(attack_line(order))
-		elif order.action.preview == "repair":
-			repairs.append([order.actor.tile, order.target_tile()])
-	map.set_order_arrows(moves, turns.predict_collisions(map), attacks, repairs)
+	var lines := OrderView.player_lines(turns.get_orders())
+	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs)
 	_show_enemy_plans()
+	_refresh_charges()
 	map.refresh_hover()
 	_refresh_execute_button()
 
@@ -405,9 +453,22 @@ func _prewarm_execute_button() -> void:
 	map.prewarm_arrows()
 	execute_button.modulate.a = 0.01
 	execute_button.text = "명령 실행 (0123456789)"
+	# I-010: 화면 위 표시의 `수행 단계`·숫자, 머리 위 `충전 n/N` 글자 — 거의 투명한 임시 글자로 (표시는 그대로)
+	var probes: Array[Label] = []
+	for pair: Array in [[turn_label.get_theme_font_size("font_size"), EXECUTE_STAGE + COMMAND_STAGE + " 턴페이즈·/0123456789"],
+			[Character.INTENT_FONT_SIZE, "충전 0123456789/?"]]:
+		var probe := Label.new()
+		probe.add_theme_font_size_override("font_size", pair[0])
+		probe.text = pair[1]
+		probe.modulate.a = 0.01
+		probe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		turn_label.get_parent().add_child(probe)
+		probes.append(probe)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	execute_button.modulate.a = 1.0
+	for probe in probes:
+		probe.queue_free()
 	_refresh_execute_button()
 
 
@@ -472,40 +533,7 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 		info_label.text = ""
 		_update_friendly_fire_hint(hex)
 		return
-	var off := HexGrid.axial_to_offset(hex)
-	var text := "타일 (%d, %d)" % [off.x, off.y]
-	var ch := map.get_character_at(hex)
-	if ch:
-		text += " · %s (%s) · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.hp_text(), ch.collision_power]
-		var order := turns.get_order(ch)
-		if order:
-			text += " · 명령: " + order.describe()
-		if turns.has_enemy_plan(ch):
-			text += " · 예정: " + plan_text(turns.get_enemy_plan(ch))
-		var fixes: Array[String] = []
-		for o in turns.get_orders():
-			var e := o.slot_equipment()
-			if e and o.target_character == ch:
-				fixes.append("%s +%d" % [e.display_name, (o.action as RepairAction).amount])
-		if not fixes.is_empty():
-			text += " · 수리 예정: " + ", ".join(fixes)
-	var warnings := map.get_collision_warnings()
-	if warnings.has(hex):
-		text += " · 충돌 예상 (%d명)" % warnings[hex]
-	var threats: Array[String] = []
-	for o in turns.get_enemy_orders():
-		if not o.action is AttackAction:
-			continue
-		var a := o.action as AttackAction
-		var center := o.target_tile()
-		if a.is_object() or a.area == 0:
-			if center == hex:
-				threats.append("%s %s (피해 %d)" % [o.actor.display_name, a.display_name, a.damage])
-		elif hex in a.area_tiles(center):
-			threats.append("%s %s (피해 %d) (범위)" % [o.actor.display_name, a.display_name, a.damage])
-	if not threats.is_empty():
-		text += " · 적 공격 예정: " + ", ".join(threats)
-	info_label.text = text
+	info_label.text = OrderView.tile_info(map, turns, hex)
 	_update_friendly_fire_hint(hex)
 
 

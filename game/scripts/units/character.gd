@@ -19,25 +19,58 @@ const COLLISION_POWER := {
 	"유적 파수기": 3,
 	"바위 갑각수": 6,
 	"정비공": 2,
+	"관측수": 2,
+	"유적 수복기": 2,
 }
 const DEFAULT_COLLISION_POWER := 3
 
 ## 시작 장비 (슬롯 순). 표에 없는 이름은 기본값. HP 는 장비 체력의 합 (I-007). 기획: design/systems/combat.md
 const START_EQUIPMENT := {
-	"돌격수": ["boots", "sword", "shield", "iron"],
+	"돌격수": ["leap_boots", "shield", "iron"],
 	"사수": ["boots", "bow", "leather"],
 	"척탄수": ["boots", "staff"],
-	"유적 파수기": ["walker_legs", "cutter_arm"],
+	"유적 파수기": ["leap_legs", "cutter_arm"],
 	"바위 갑각수": ["legs", "claw", "rock_shell"],
 	"정비공": ["boots", "repair_kit", "leather"],
+	"관측수": ["boots", "radar", "scope", "leather"],
+	"유적 수복기": ["walker_legs", "mend_arm"],
 }
+## 역할군 (I-012). 표에 없는 이름은 DEFAULT_ROLE. 행동 장비는 역할 전용, 이동·방어구는 공용 (Equipment.role)
+const ROLE := {
+	"돌격수": "disruptor",
+	"사수": "sweeper",
+	"척탄수": "sweeper",
+	"정비공": "mender",
+	"관측수": "watcher",
+	"바위 갑각수": "sweeper",
+	"유적 파수기": "disruptor",
+	"유적 수복기": "mender",
+}
+const DEFAULT_ROLE := "sweeper"
+const ROLE_NAMES := { "sweeper": "청소부", "disruptor": "와해꾼", "mender": "수선인", "watcher": "주시자" }
+const ROLE_COLORS := {
+	"sweeper": Color(0.95, 0.3, 0.28),
+	"disruptor": Color(1.0, 0.6, 0.15),
+	"mender": Color(0.35, 0.9, 0.45),
+	"watcher": Color(0.35, 0.65, 1.0),
+}
+## 맵 위 역할 색 점 (원 오른쪽 아래, 작은 사각형)
+const ROLE_DOT_RADIUS := 5.0
+const ROLE_DOT_OFFSET := Vector2(16, 14)
+## 적의 기본 보안 단계 (I-011, 0 완전 공개 ~ 3 완전 비공개). 표에 없으면 0. 실제 단계 = 기본 + 전투 보정 (TurnManager)
+const SECURITY := {
+	"유적 파수기": 2,
+	"바위 갑각수": 1,
+	"유적 수복기": 2,
+}
+const MAX_SECURITY := 3
 const DEFAULT_EQUIPMENT := ["boots"]
 ## 장비 슬롯 수 (자유 슬롯, 비워 둘 수 있음)
 const MAX_SLOTS := 4
 ## 받는 피해의 최솟값 (가죽 비행복 등으로 줄어도)
 const MIN_DAMAGE := 1
-## 무력화(모든 장비 파괴) 후 이 턴 수 안에 수리받지 못하면 제거 (I-007)
-const INCAP_TURNS := 3
+## 무력화(모든 장비 파괴) 후 이 페이즈 수 안에 수리받지 못하면 제거 (I-007, I-010 임시값: 무력화된 순간부터 9페이즈)
+const INCAP_PHASES := 9
 ## 무력화 표시: 원 색을 회색 쪽으로 섞는 비율·투명도, 머리 위 표지 배경
 const INCAP_GRAY := Color(0.42, 0.42, 0.45)
 const INCAP_ALPHA := 0.7
@@ -54,11 +87,18 @@ const HP_BAR_BG := Color(0.08, 0.08, 0.08, 0.85)
 const INTENT_BG := Color(0.42, 0.22, 0.68, 0.95)
 const INTENT_FONT_SIZE := 12
 const INTENT_FADE_SEC := 0.2
+## 충전 표지 `충전 1/2` (머리 위, 예정 행동 표지보다 위) — I-010
+const CHARGE_BG := Color(0.55, 0.38, 0.08, 0.95)
+const CHARGE_COLOR := Color(1.0, 0.92, 0.7)
 
 @export var display_name: String = "캐릭터"
 @export var team: Team = Team.PLAYER
 ## 충돌력 (기본 + 지속 장비). 이동 명령으로 도착한 칸에 있는 동안 +CollisionResolver.ARRIVAL_BONUS
 @export var collision_power: int = DEFAULT_COLLISION_POWER
+## 역할군 id (I-012, ROLE_NAMES 의 키)
+var role: String = DEFAULT_ROLE
+## 기본 보안 단계 (I-011, 적만 사용)
+var security: int = 0
 ## 장비 효과를 빼기 전 기본 충돌력
 var base_collision_power: int = DEFAULT_COLLISION_POWER
 ## 최대 HP = 모든 장비의 최대 체력 합 / 현재 HP = 살아 있는 장비 체력 합 (I-007, 본체 HP 없음)
@@ -74,7 +114,7 @@ var hp: int:
 		for e in equipment:
 			t += maxi(0, e.durability)
 		return t
-## 무력화 남은 턴 (무력화가 아니면 0). 턴 종료마다 1 감소, 0 이 되면 제거 (TurnManager)
+## 무력화 남은 페이즈 (무력화가 아니면 0). 페이즈 종료마다 1 감소, 0 이 되면 제거 (TurnManager)
 var incap_left := 0
 ## 장비 슬롯 (최대 MAX_SLOTS, 슬롯 순). 빈 슬롯은 목록에 없음
 var equipment: Array[Equipment] = []
@@ -96,6 +136,8 @@ var _ring_tween: Tween
 var _label: Label
 var _intent: Label
 var _status: Label
+var _charge: Label
+var _eye: Node2D
 
 
 static func create(p_name: String, p_team: Team) -> Character:
@@ -103,6 +145,8 @@ static func create(p_name: String, p_team: Team) -> Character:
 	ch.display_name = p_name
 	ch.team = p_team
 	ch.base_collision_power = COLLISION_POWER.get(p_name, DEFAULT_COLLISION_POWER)
+	ch.security = SECURITY.get(p_name, 0) if p_team == Team.ENEMY else 0
+	ch.role = ROLE.get(p_name, DEFAULT_ROLE)
 	ch.set_equipment(START_EQUIPMENT.get(p_name, DEFAULT_EQUIPMENT))
 	ch.name = p_name
 	return ch
@@ -143,7 +187,7 @@ func refresh_state() -> void:
 	collision_power = base_collision_power + bonus
 	if is_incapacitated():
 		if incap_left <= 0:
-			incap_left = INCAP_TURNS
+			incap_left = INCAP_PHASES
 	else:
 		incap_left = 0
 	_update_status()
@@ -270,6 +314,64 @@ func get_intent() -> String:
 	return _intent.text if _intent and _intent.visible else ""
 
 
+## 머리 위 충전 표지 `충전 1/2` (I-010). 빈 문자열이면 숨김. 예정 행동 표지가 보이면 그 위에 놓는다.
+func set_charge(text: String) -> void:
+	if _charge == null:
+		if text == "":
+			return
+		_charge = Label.new()
+		_charge.name = "Charge"
+		_charge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_charge.add_theme_font_size_override("font_size", INTENT_FONT_SIZE)
+		_charge.add_theme_color_override("font_color", CHARGE_COLOR)
+		var style := StyleBoxFlat.new()
+		style.bg_color = CHARGE_BG
+		style.set_corner_radius_all(4)
+		style.content_margin_left = 4
+		style.content_margin_right = 4
+		_charge.add_theme_stylebox_override("normal", style)
+		_charge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_charge)
+	_charge.text = text
+	_charge.visible = text != ""
+	_charge.reset_size()
+	var top := -radius - 2.0
+	if _intent and _intent.visible:
+		top = _intent.position.y - 2.0
+	_charge.position = Vector2(-_charge.size.x / 2.0, top - _charge.size.y)
+
+
+## 탐지 표식 (I-011): 머리 위 표지 옆 작은 눈 아이콘. 표지가 없으면 머리 위.
+## 아이콘은 한 번만 그리고 위치·보이기만 바꾼다.
+func set_detected(on: bool) -> void:
+	if _eye == null:
+		if not on:
+			return
+		_eye = EyeIcon.new()
+		_eye.name = "Eye"
+		add_child(_eye)
+	_eye.visible = on
+	var y := -radius - 2.0 - EyeIcon.SIZE.y / 2.0
+	var x := 0.0
+	if _intent and _intent.visible:
+		y = _intent.position.y + _intent.size.y / 2.0
+		x = _intent.position.x + _intent.size.x + EyeIcon.SIZE.x / 2.0 + 2.0
+	_eye.position = Vector2(x, y)
+
+
+func is_detected_shown() -> bool:
+	return _eye != null and _eye.visible
+
+
+## 역할군 이름 `와해꾼` (I-012).
+func role_name() -> String:
+	return ROLE_NAMES.get(role, "")
+
+
+func get_charge() -> String:
+	return _charge.text if _charge and _charge.visible else ""
+
+
 ## 무력화 표지 `무력화 N` (머리 위 회색 상자). 적 예정 행동 표지와는 동시에 보이지 않음 (무력화 적은 계획 없음).
 func _update_status() -> void:
 	if not is_inside_tree():
@@ -338,3 +440,30 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1, 1, 1, 0.45 if incap else 0.9), 2.5, true)
 	draw_circle(Vector2(0, -6), 6, Color(1, 1, 1, 0.4 if incap else 0.85))  # 머리 표시
 	_draw_hp_bar()
+	# 역할 색 점 (I-012): 테두리 + 색 사각형 — HP 바 사각형과 한 묶음으로 그려짐 (원이면 캐릭터당 그리기 호출 +2)
+	var r := ROLE_DOT_RADIUS
+	draw_rect(Rect2(ROLE_DOT_OFFSET - Vector2.ONE * (r + 1.5), Vector2.ONE * (r + 1.5) * 2.0), Color(0.08, 0.08, 0.08, 0.9))
+	draw_rect(Rect2(ROLE_DOT_OFFSET - Vector2.ONE * r, Vector2.ONE * r * 2.0), ROLE_COLORS.get(role, Color.WHITE))
+
+
+## 탐지 표식 눈 아이콘 (I-011): 흰 눈꺼풀 윤곽 + 초록 눈동자. 한 번만 그린다.
+class EyeIcon extends Node2D:
+	const SIZE := Vector2(18, 11)
+	const LID_COLOR := Color(0.95, 0.98, 0.95)
+	const PUPIL_COLOR := Color(0.3, 0.85, 0.45)
+	const BG := Color(0.1, 0.12, 0.1, 0.9)
+
+	func _draw() -> void:
+		var pts := PackedVector2Array()
+		var hw := SIZE.x / 2.0
+		var hh := SIZE.y / 2.0
+		for i in 17:  # 위 눈꺼풀 → 아래 눈꺼풀 (아몬드 모양)
+			var t := float(i) / 16.0
+			pts.append(Vector2(lerpf(-hw, hw, t), -sin(t * PI) * hh))
+		for i in range(15, 0, -1):
+			var t := float(i) / 16.0
+			pts.append(Vector2(lerpf(-hw, hw, t), sin(t * PI) * hh))
+		draw_colored_polygon(pts, BG)
+		pts.append(pts[0])
+		draw_polyline(pts, LID_COLOR, 1.5, true)
+		draw_circle(Vector2.ZERO, hh * 0.62, PUPIL_COLOR)

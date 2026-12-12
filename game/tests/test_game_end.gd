@@ -1,21 +1,9 @@
-extends Node
+extends GameTest
 ## 승리 / 패배 (I-003): 판정 함수, 제거 즉시 판정·연출 중단, 종료 상태 입력 차단.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const NW := Vector2i(0, -1)
-const SW := Vector2i(-1, 1)
-const SE := Vector2i(0, 1)
 
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
-
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
+func _init() -> void:
+	setup_plans = Plans.KEEP
 
 
 func _chars(teams: Array) -> Array[Character]:
@@ -46,20 +34,6 @@ func test_judge_outcomes() -> String:
 			return "%s → %s (기대 %s)" % [c[0], TurnManager.Outcome.keys()[got],
 					TurnManager.Outcome.keys()[c[1]]]
 	return ""
-
-
-## 맵을 비우고 지정 캐릭터만 둔다: [이름, 팀, 칸] 목록 → 이름 → 캐릭터.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	return by_name
 
 
 func test_player_stops_after_deciding_removal() -> String:
@@ -124,12 +98,6 @@ func _pin_scenario(main: Node2D, victim: Array, wall_team: Character.Team) -> Di
 	return u
 
 
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
-
-
 func test_last_enemy_removed_victory_and_input_blocked() -> String:
 	var main := _make_main()
 	var u := _pin_scenario(main, ["유적 파수기", X], P)
@@ -144,7 +112,7 @@ func test_last_enemy_removed_victory_and_input_blocked() -> String:
 		err = "결과 %s" % TurnManager.Outcome.keys()[turns.outcome]
 	elif turns.turn != 1 or turn_signals[0] != 0:
 		err = "게임 종료 후 턴이 넘어감"
-	elif main.turn_label.text != "Turn 1":
+	elif main.turn_label.text != "턴 1 · 페이즈 1/9":
 		err = "턴 표시 변경: %s" % main.turn_label.text
 	if err == "":
 		await get_tree().create_timer(TurnBanner.MOVE_IN_SEC + 0.1).timeout
@@ -216,7 +184,7 @@ func test_no_decision_turn_continues() -> String:
 	var err := ""
 	if main.turns.outcome != TurnManager.Outcome.NONE or main.state != main.State.IDLE:
 		err = "승부 없는 턴이 종료됨"
-	elif main.turns.turn != 2 or not main.map.is_input_enabled():
-		err = "다음 턴 진행 안 됨"
+	elif main.turns.phase != 2 or not main.map.is_input_enabled():
+		err = "다음 페이즈 진행 안 됨"
 	main.queue_free()
 	return err

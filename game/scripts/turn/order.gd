@@ -12,6 +12,10 @@ var origin: Vector2i
 var target_character: Character
 ## 수리 명령의 대상 장비 슬롯 (그 외 -1)
 var slot := -1
+## 충전 (I-010): 이 명령이 차지하는 페이즈 수와, 이번 페이즈가 그중 몇 번째인지 (1부터).
+## charge_step == charge_total 인 페이즈의 수행 단계에서 효과가 난다. 그 전 페이즈는 준비만
+var charge_total := 1
+var charge_step := 1
 
 
 func _init(p_actor: Character, p_action: CharacterAction, p_target: Vector2i,
@@ -21,11 +25,40 @@ func _init(p_actor: Character, p_action: CharacterAction, p_target: Vector2i,
 	target = p_target
 	origin = p_actor.tile
 	target_character = p_target_character
+	charge_total = maxi(1, p_action.charge_steps)
 
 
 ## 대상 캐릭터를 따라가는 명령인지 (오브젝트 지정형 공격 · 수리).
 func is_object() -> bool:
-	return (action is AttackAction and (action as AttackAction).is_object()) or action is RepairAction
+	return (action is AttackAction and (action as AttackAction).is_object()) or action is RepairAction \
+			or (action is DetectAction and not (action as DetectAction).is_wide())
+
+
+## 이번 페이즈 수행 단계에서 효과가 나는지 (충전 마지막 페이즈 또는 1페이즈 행동).
+func fires_now() -> bool:
+	return charge_step >= charge_total
+
+
+## 이전 페이즈부터 충전 중이라 바꿀 수 없는 명령인지 (충전 2번째 페이즈 이상).
+func is_locked() -> bool:
+	return charge_step >= 2
+
+
+## 충전 행동인지 (2페이즈 이상).
+func is_charge() -> bool:
+	return charge_total >= 2
+
+
+## 머리 위 표지 `충전 1/2` (충전 행동이 아니면 "").
+func charge_text() -> String:
+	return "충전 %d/%d" % [charge_step, charge_total] if is_charge() else ""
+
+
+## 다음 페이즈로 넘김: 충전 단계 +1, 처리 순서 기준 칸을 지금 칸으로.
+func advance() -> void:
+	charge_step += 1
+	if is_instance_valid(actor):
+		origin = actor.tile
 
 
 ## 수리 명령: 대상 장비 (없으면 null).
@@ -44,6 +77,8 @@ func target_tile() -> Vector2i:
 
 
 func describe() -> String:
+	if action is DetectAction and (action as DetectAction).is_wide():
+		return "%s (반경 %d)" % [action.display_name, (action as DetectAction).radius]
 	if is_object() and is_instance_valid(target_character):
 		var e := slot_equipment()
 		if e:

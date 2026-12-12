@@ -66,6 +66,7 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 			return {
 				"state": main.State.keys()[main.state],
 				"turn": main.turns.turn,
+				"phase": main.turns.phase,
 				"outcome": TurnManager.Outcome.keys()[main.turns.outcome],
 				"orders": main.turns.order_count(),
 				"units": units,
@@ -89,7 +90,7 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 					if not map.place_character(ch, HexGrid.offset_to_axial(int(to[0]), int(to[1]))):
 						return null  # 이미 다른 캐릭터가 있는 칸
 			main._on_orders_changed()
-			main._start_enemy_turn()  # 바뀐 배치로 적 명령을 다시 정함
+			main._start_enemy_phase()  # 바뀐 배치로 적 명령을 다시 정함
 			return query("state", null, scene)
 	return null
 

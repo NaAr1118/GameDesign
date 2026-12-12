@@ -1,7 +1,7 @@
 class_name StatusPanel
 extends SlidePanel
 ## 캐릭터 정보 패널 (왼쪽) — 스테이터스 창. 슬라이드·크기는 SlidePanel.
-## 소속 색·이름·소속, 위치·HP·충돌력(무력화면 상태 줄), 장비 슬롯 4줄(장비 체력 `2/3`, 파괴 `— 파괴` 회색, 빈 칸 `—`, 툴팁).
+## 소속 색·이름·역할군(색 띠 + 글자, I-012)·소속, 위치·HP·충돌력(무력화면 상태 줄), 장비 슬롯 4줄(장비 체력 `2/3`, 파괴 `— 파괴` 회색, 빈 칸 `—`, 툴팁).
 ## 조작(행동 버튼·명령)은 오른쪽 ActionPanel.
 ## 기획: design/systems/selection.md
 
@@ -13,13 +13,15 @@ const EMPTY_COLOR := Color(0.55, 0.55, 0.6)
 const PASSIVE_COLOR := Color(0.75, 0.9, 1.0)
 const ACTION_COLOR := Color(0.92, 0.92, 0.92)
 const INCAP_COLOR := Color(1.0, 0.6, 0.45)
-const INCAP_TEXT := "상태: 무력화 (%d턴 뒤 제거)"
+const INCAP_TEXT := "상태: 무력화 (%d페이즈 뒤 제거)"
 
 var character: Character
 
 @onready var _swatch: ColorRect = %Swatch
 @onready var _name: Label = %NameLabel
 @onready var _team: Label = %TeamLabel
+@onready var _role_band: ColorRect = %RoleBand
+@onready var _role: Label = %RoleLabel
 @onready var _info: Label = %InfoLabel
 @onready var _state: Label = %StateLabel
 @onready var _slots: VBoxContainer = %Slots
@@ -35,14 +37,22 @@ func _ready() -> void:
 		_slots.add_child(l)
 
 
-func show_character(ch: Character) -> void:
+## security: 보안 줄 (I-011, 적만 `보안 2` / `보안 2 → 0 (탐지)`, 없으면 "").
+func show_character(ch: Character, security := "") -> void:
 	character = ch
 	_swatch.color = Character.TEAM_COLORS[ch.team]
 	_name.text = ch.display_name
 	_team.text = ch.team_name()
+	# 역할군 (I-012): 색 띠 + 글자
+	var role_color: Color = Character.ROLE_COLORS.get(ch.role, Color.WHITE)
+	_role_band.color = role_color
+	_role.text = ch.role_name()
+	_role.add_theme_color_override("font_color", role_color)
 	var off := HexGrid.axial_to_offset(ch.tile)
 	_info.text = "위치: (%d, %d)\n%s\n충돌력 %d (이동 시 +%d)" % [off.x, off.y, ch.hp_text(),
 			ch.collision_power, CollisionResolver.ARRIVAL_BONUS]
+	if security != "":
+		_info.text += "\n" + security
 	_state.visible = ch.is_incapacitated()
 	if _state.visible:
 		_state.text = INCAP_TEXT % ch.incap_left
@@ -80,6 +90,10 @@ func get_slot_tooltip(i: int) -> String:
 	return (_slots.get_child(i) as Label).tooltip_text
 
 
+func get_role_text() -> String:
+	return _role.text
+
+
 func get_info_text() -> String:
 	return _info.text
 
@@ -90,7 +104,7 @@ func get_state_text() -> String:
 
 ## 첫 선택 때 끊김 방지: 글자(글리프)와 스타일을 미리 그려 둔다.
 func prewarm(ch: Character) -> void:
-	show_character(ch)
+	show_character(ch, "보안 0123 → (탐지)")
 	_state.visible = true
 	_state.text = INCAP_TEXT % 3
 	prewarm_draw()

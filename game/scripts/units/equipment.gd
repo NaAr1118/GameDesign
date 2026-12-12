@@ -5,27 +5,37 @@ extends RefCounted
 
 enum Kind { ACTION, PASSIVE }
 
-## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위]
-## (이동은 "move", 수리는 "repair")
+## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위, 충전 페이즈 수(I-010)]
+## (이동은 "move", 도약은 "leap", 수리는 "repair", 적 수복은 "mend", 탐지는 "detect_wide" / "detect_focus")
+## role (I-012): 장비를 쓸 수 있는 역할군 — "common" 공용(이동·방어구), 그 밖은 역할 전용 (Character.ROLE_NAMES 의 키)
 const CATALOG := {
-	"boots": { "name": "증기 부츠", "hp": 2, "action": "move" },
-	"sword": { "name": "톱날검", "hp": 3, "action": ["slash", "베기", 1, 1, 3, false, "object", 0] },
-	"shield": { "name": "황동 방패", "hp": 4, "action": ["shield_bash", "방패 밀치기", 1, 1, 1, true, "object", 0] },
-	"bow": { "name": "증기 소총", "hp": 2, "action": ["shoot", "사격", 2, 3, 2, false, "object", 0] },
-	"staff": { "name": "소이탄 투척기", "hp": 2, "action": ["fireball", "소이탄", 1, 2, 2, false, "tile", 1] },
-	"leather": { "name": "가죽 비행복", "hp": 3, "damage_reduction": 1, "desc": "받는 피해 -1 (최소 1)" },
-	"iron": { "name": "황동 흉갑", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1" },
-	"repair_kit": { "name": "수리 도구", "hp": 2, "action": "repair" },
+	"boots": { "name": "증기 부츠", "hp": 2, "action": "move", "role": "common" },
+	"sword": { "name": "톱날검", "hp": 3, "action": ["slash", "베기", 1, 1, 4, false, "object", 0, 2], "role": "sweeper" },
+	"shield": { "name": "황동 방패", "hp": 4, "action": ["shield_bash", "방패 밀치기", 1, 1, 1, true, "object", 0, 1], "role": "disruptor" },
+	"bow": { "name": "증기 소총", "hp": 2, "action": ["shoot", "사격", 2, 3, 3, false, "object", 0, 2], "role": "sweeper" },
+	"staff": { "name": "소이탄 투척기", "hp": 2, "action": ["fireball", "소이탄", 1, 2, 4, false, "tile", 1, 3], "role": "sweeper" },
+	"leather": { "name": "가죽 비행복", "hp": 3, "damage_reduction": 1, "desc": "받는 피해 -1 (최소 1)", "role": "common" },
+	"iron": { "name": "황동 흉갑", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1", "role": "common" },
+	"repair_kit": { "name": "수리 도구", "hp": 2, "action": "repair", "role": "mender" },
+	# 탐지 (I-011, 관측수)
+	"radar": { "name": "증기 레이더", "hp": 2, "action": "detect_wide", "role": "watcher" },
+	"scope": { "name": "망원 조준경", "hp": 2, "action": "detect_focus", "role": "watcher" },
+	# 와해꾼 이동기 (I-012): 거리 1~2 칸으로 곧장 도약
+	"leap_boots": { "name": "도약 부츠", "hp": 3, "action": "leap", "role": "disruptor" },
 	# 적 전용 — 몸 부위·기계 부품 (I-009). 효과는 대응하는 아군 장비와 같고 이름만 다름
-	"walker_legs": { "name": "보행 다리", "hp": 2, "action": "move" },
-	"cutter_arm": { "name": "절단 팔", "hp": 3, "action": ["slash", "베기", 1, 1, 3, false, "object", 0] },
-	"legs": { "name": "다리", "hp": 2, "action": "move" },
-	"claw": { "name": "집게", "hp": 3, "action": ["pinch", "집게질", 1, 1, 3, false, "object", 0] },
-	"rock_shell": { "name": "바위 껍질", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1" },
+	"walker_legs": { "name": "보행 다리", "hp": 2, "action": "move", "role": "common" },
+	"cutter_arm": { "name": "절단 팔", "hp": 3, "action": ["cut", "절단", 1, 1, 2, false, "object", 0, 1], "role": "disruptor" },
+	"legs": { "name": "다리", "hp": 2, "action": "move", "role": "common" },
+	"claw": { "name": "집게", "hp": 3, "action": ["pinch", "집게질", 1, 1, 7, false, "object", 0, 3], "role": "sweeper" },
+	"rock_shell": { "name": "바위 껍질", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1", "role": "common" },
+	"leap_legs": { "name": "도약 다리", "hp": 2, "action": "leap", "role": "disruptor" },
+	"mend_arm": { "name": "수복 팔", "hp": 2, "action": "mend", "role": "mender" },
 }
 
 var id: String
 var display_name: String
+## 쓸 수 있는 역할군 (I-012, "common" = 공용)
+var role: String = "common"
 var kind: Kind
 var description: String
 var action: CharacterAction
@@ -49,17 +59,26 @@ static func make(p_id: String) -> Equipment:
 	e.id = p_id
 	e.display_name = d.name
 	e.max_durability = d.get("hp", 1)
+	e.role = d.get("role", "common")
 	e.durability = e.max_durability
 	if d.has("action"):
 		e.kind = Kind.ACTION
 		if d.action is String and d.action == "move":
 			e.action = MoveAction.new()
+		elif d.action is String and d.action == "leap":
+			e.action = LeapAction.new()
 		elif d.action is String and d.action == "repair":
 			e.action = RepairAction.new()
+		elif d.action is String and d.action == "mend":
+			e.action = RepairAction.new(1, 2, 2, "mend", "수복")
+		elif d.action is String and d.action == "detect_wide":
+			e.action = DetectAction.new(DetectAction.Mode.WIDE)
+		elif d.action is String and d.action == "detect_focus":
+			e.action = DetectAction.new(DetectAction.Mode.FOCUS)
 		else:
 			var a: Array = d.action
 			var kind := AttackAction.TargetKind.OBJECT if a[6] == "object" else AttackAction.TargetKind.TILE
-			e.action = AttackAction.new(a[0], a[1], a[2], a[3], a[4], a[5], kind, a[7])
+			e.action = AttackAction.new(a[0], a[1], a[2], a[3], a[4], a[5], kind, a[7], a[8])
 		e.description = e.action.description
 	else:
 		e.kind = Kind.PASSIVE

@@ -9,6 +9,14 @@ var display_name: String = ""
 var description: String = ""
 ## 명령 접수 상태에서 맵에 표시할 미리보기 방식. "arrow": 캐릭터 → 대상 칸 화살표
 var preview: String = ""
+## 충전 페이즈 수 (I-010): 명령한 페이즈부터 이 수만큼의 페이즈를 차지하고, 마지막 페이즈 수행 단계에서 효과가 난다.
+## 1 = 그 페이즈에 바로 수행. 2 이상 = 그동안 '충전 중' (명령 불가, 사거리 재계산 계속)
+var charge_steps: int = 1
+
+
+## 행동 버튼 글자: 충전 2페이즈 이상이면 `사격 (2페이즈)`.
+func button_text() -> String:
+	return display_name if charge_steps <= 1 else "%s (%d페이즈)" % [display_name, charge_steps]
 
 
 ## 이 행동으로 지정할 수 있는 대상 타일 목록.

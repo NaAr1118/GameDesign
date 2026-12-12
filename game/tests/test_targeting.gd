@@ -1,57 +1,10 @@
-extends Node
+extends GameTest
 ## 행동 대상 지정 유형 (I-006): 오브젝트 지정형 / 타일 지정형·범위형, 실행 중 사거리 재계산·취소.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const SE := Vector2i(0, 1)
-const SW := Vector2i(-1, 1)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비)] 만 둔다. 적 계획은 지운다 (적은 대기).
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main.turns.clear_enemy_plans()
-	return by_name
-
-
-func _g(durs: Array, reds: Array = []) -> Array:
-	var list: Array = []
-	for i in durs.size():
-		list.append({ "id": "boots", "dur": durs[i], "red": reds[i] if i < reds.size() else 0 })
-	return list
-
-
-func _sum(a: Array) -> int:
-	var t := 0
-	for v: int in a:
-		t += v
-	return t
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
+	reveal_all = true  # 예고 표시 규칙 테스트 — 모든 적 보안 0단계
 
 
 func _obj(attacker: String, target: String, mn: int, mx: int) -> Dictionary:
@@ -74,7 +27,7 @@ func _cancels(r: Dictionary) -> Array:
 
 func test_skill_target_kinds() -> String:
 	var expect := { "slash": ["object", 0], "shield_bash": ["object", 0], "shoot": ["object", 0],
-			"fireball": ["tile", 1], "pinch": ["object", 0] }
+			"fireball": ["tile", 1], "pinch": ["object", 0], "cut": ["object", 0] }
 	for id: String in Equipment.CATALOG:
 		var e := Equipment.make(id)
 		if not e.action is AttackAction:
@@ -234,9 +187,11 @@ func test_execute_object_follow_and_cancel_text() -> String:
 	var u := _setup(main, [["돌격수", P, O], ["유적 파수기", X, O + E, ["boots", "sword"]], ["사수", P, O + W * 4]])
 	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("slash"), O + E, u["유적 파수기"]))
 	main.turns.set_order(Order.new(u["유적 파수기"], u["유적 파수기"].get_action("move"), O + NE))
-	await _execute(main)
+	await _execute(main)  # 페이즈 1: 베기 준비, 유적 파수기 이동 (따라감)
+	main.turns.clear_enemy_plans()
+	await _execute(main)  # 페이즈 2: 베기 효과 (피해 4)
 	var err := ""
-	if u["유적 파수기"].hp != 2:
+	if u["유적 파수기"].hp != 1:
 		err = "따라가서 명중하지 않음: 유적 파수기 HP %d" % u["유적 파수기"].hp
 	while main.turn_banner.is_playing:
 		await get_tree().process_frame
@@ -258,23 +213,23 @@ func test_execute_object_follow_and_cancel_text() -> String:
 func test_enemy_ai_object_target_and_area_avoids_allies() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E]])
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	var o: Order = main.turns.get_enemy_plan(u["검적"])
 	var err := ""
 	if o == null or o.target_character != u["사수"]:
-		err = "오브젝트 기술 대상 캐릭터 없음: %s" % main.plan_text(o)
+		err = "오브젝트 기술 대상 캐릭터 없음: %s" % OrderView.plan_text(o)
 	# 소이탄 투척기 적: 아군이 거리 2 에 있지만 그 아군 옆에 다른 적 → 범위에 적 포함 → 소이탄 안 씀 (다가감)
 	u = _setup(main, [["법적", X, O, ["boots", "staff"]], ["사수", P, O + E * 2], ["옆적", X, O + E * 3, []]])
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	o = main.turns.get_enemy_plan(u["법적"])
 	if err == "" and (o == null or o.action.id != "move"):
-		err = "범위에 적이 있는데 소이탄: %s" % main.plan_text(o)
+		err = "범위에 적이 있는데 소이탄: %s" % OrderView.plan_text(o)
 	# 옆에 적이 없으면 소이탄
 	u = _setup(main, [["법적", X, O, ["boots", "staff"]], ["사수", P, O + E * 2]])
-	main._start_enemy_turn()
+	main._start_enemy_phase()
 	o = main.turns.get_enemy_plan(u["법적"])
 	if err == "" and (o == null or o.action.id != "fireball" or o.target != O + E * 2):
-		err = "소이탄 계획: %s" % main.plan_text(o)
+		err = "소이탄 계획: %s" % OrderView.plan_text(o)
 	main.queue_free()
 	return err
 
@@ -311,7 +266,7 @@ func test_ui_aim_ring_area_preview_and_hover() -> String:
 	main.turns._enemy_plans[enemy] = Order.new(enemy, enemy.get_action("fireball"), O + W)
 	main._on_orders_changed()
 	main._on_hovered_tile_changed(O, true)
-	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 유적 파수기 소이탄 (피해 2) (범위)"):
+	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 유적 파수기 소이탄 (피해 4) (범위)"):
 		err = "범위 호버: %s" % main.info_label.text
 	main.queue_free()
 	return err

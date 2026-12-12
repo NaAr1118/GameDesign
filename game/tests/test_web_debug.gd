@@ -1,11 +1,9 @@
-extends Node
+extends GameTest
 ## 웹 검증 도구용 질의 창구(WebDebug) 테스트. 헤드리스에서는 JS 연결 없이 query() 만 확인.
 
 
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 func test_query_tile_unit_button_state() -> String:

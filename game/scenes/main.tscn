@@ -83,17 +83,17 @@ text = "이동: 대상 칸을 선택하세요"
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -150.0
-offset_top = 14.0
-offset_right = 150.0
+offset_left = -170.0
+offset_top = 18.0
+offset_right = 170.0
 offset_bottom = 54.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.88, 0.55, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 24
 horizontal_alignment = 1
-text = "Turn 1"
+text = "턴 1 · 페이즈 1/9 · 명령 단계"
 
 [node name="ExecuteButton" type="Button" parent="UI"]
 anchors_preset = 7
