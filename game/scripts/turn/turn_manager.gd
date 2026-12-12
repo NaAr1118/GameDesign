@@ -2,7 +2,8 @@ class_name TurnManager
 extends Node
 ## 턴 진행과 명령 접수 관리.
 ## - 캐릭터마다 명령은 최대 1개. 새 명령을 접수하면 기존 명령은 교체된다.
-## - execute_turn(): 접수된 이동을 '일제히' 실행 → 겹친 칸을 충돌로 해소 → 공격 판정(피해·제거·밀침) → 턴을 1 올린다.
+## - execute_turn(): 접수된 이동을 '일제히' 실행 → 겹친 칸을 충돌로 해소 → 공격 판정(장비 피해·무력화·밀침)
+##   → 턴 종료(무력화 카운트 감소·제한 시간 제거) → 턴을 1 올린다.
 ##   충돌 결과는 실행 전에 CollisionResolver 로 미리 계산하고, 연출은 CollisionPlayer 가 재생한다.
 ## 기획: design/systems/turn.md
 
@@ -28,6 +29,19 @@ var _running := 0
 var last_result: Dictionary = {}
 ## 마지막 실행의 공격 계산 결과 { attack: AttackResolver 결과, push: 밀침 충돌 결과 } (공격 없으면 {})
 var last_attack: Dictionary = {}
+## 게임 난수 (충돌 비켜나기·피해 분배). 시작 시 무작위 시드, set_seed 로 고정 (`?seed=N`, 테스트)
+var rng := RandomNumberGenerator.new()
+var rng_seed := 0
+
+
+func _init() -> void:
+	rng.randomize()
+	rng_seed = rng.seed
+
+
+func set_seed(value: int) -> void:
+	rng_seed = value
+	rng.seed = value
 
 
 func set_order(order: Order) -> void:
@@ -104,7 +118,7 @@ func execute_turn(map: HexMap) -> void:
 	_orders.clear()
 	_enemy_plans.clear()
 	orders_changed.emit()
-	last_result = compute_collisions(map, orders)
+	last_result = compute_collisions(map, orders, rng)
 	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
 	var attacks := attack_orders(orders)
 	var start := {}
@@ -134,11 +148,10 @@ func execute_turn(map: HexMap) -> void:
 		if not tracked.cancelled.has(i):
 			live.append(attacks[i])
 	if not live.is_empty():
-		last_attack = compute_attacks(map, live, last_result.arrived)
+		last_attack = compute_attacks(map, live, last_result.arrived, rng.randi(), rng)
 		var ap := AttackPlayer.new(map)
-		ap.character_removed.connect(_on_character_removed)
 		await ap.play(last_attack.attack)
-		if not (last_attack.attack.killed as Array).is_empty():
+		if not (last_attack.attack.disabled as Array).is_empty():
 			outcome = judge(map.get_characters())
 		if is_game_over():
 			_end_game()
@@ -149,6 +162,10 @@ func execute_turn(map: HexMap) -> void:
 			return
 		final_positions = last_attack.push.positions
 	_check_result(map, final_positions)
+	await _end_turn_incapacitated(map)
+	if is_game_over():
+		_end_game()
+		return
 	turn += 1
 	is_executing = false
 	turn_changed.emit(turn)
@@ -164,6 +181,24 @@ func _play_collisions(map: HexMap, events: Array) -> void:
 	await player.play(events)
 
 
+## 턴 종료: 무력화된 캐릭터의 남은 턴 −1 → 0 이 된 캐릭터를 동시에 제거 (0.3초 흐려짐) → 승부 판정.
+func _end_turn_incapacitated(map: HexMap) -> void:
+	var expired: Array = []
+	for ch in map.get_characters():
+		if ch.is_incapacitated():
+			ch.incap_left -= 1
+			if ch.incap_left <= 0:
+				expired.append(ch)
+			else:
+				ch.refresh_state()  # 표지 숫자 갱신
+	if expired.is_empty():
+		return
+	var ap := AttackPlayer.new(map)
+	ap.character_removed.connect(_on_character_removed)
+	await ap.remove_all(expired)
+	outcome = judge(map.get_characters())
+
+
 ## 승부가 남: 남은 연출·계산 결과는 적용하지 않음 (_check_result 생략), 턴도 그대로.
 func _end_game() -> void:
 	is_executing = false
@@ -174,11 +209,14 @@ func is_game_over() -> bool:
 	return outcome != Outcome.NONE
 
 
-## 남은 캐릭터로 승부 판정: 적 0명 → 승리, 아군 0명 → 패배, 둘 다 0명 → 무승부.
+## 행동 가능한(필드에 남아 있고 무력화되지 않은) 캐릭터로 승부 판정 (I-007):
+## 적 0명 → 승리, 아군 0명 → 패배, 둘 다 0명 → 무승부.
 static func judge(characters: Array[Character]) -> Outcome:
 	var players := 0
 	var enemies := 0
 	for ch in characters:
+		if ch.is_incapacitated():
+			continue
 		if ch.team == Character.Team.PLAYER:
 			players += 1
 		else:
@@ -193,13 +231,13 @@ static func judge(characters: Array[Character]) -> Outcome:
 
 
 ## 현재 맵 상태와 명령으로 충돌 결과를 계산 (순수 계산, 화면 변화 없음).
-static func compute_collisions(map: HexMap, orders: Array[Order]) -> Dictionary:
+static func compute_collisions(map: HexMap, orders: Array[Order], rng: RandomNumberGenerator = null) -> Dictionary:
 	var start := {}
 	var power := {}
 	for ch in map.get_characters():
 		start[ch] = ch.tile
 		power[ch] = ch.collision_power
-	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set())
+	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set(), rng)
 
 
 ## 공격 명령 목록 (AttackTracker / AttackResolver 입력 형식).
@@ -216,21 +254,25 @@ static func attack_orders(orders: Array[Order]) -> Array:
 
 
 ## 현재 맵(충돌 해소 후)에서 공격 판정 + 밀침 계산 (순수 계산, 화면 변화 없음).
-## arrived: 충돌 결과의 '도착 칸에 남아 있는 캐릭터' (밀침 충돌에서 도착 보너스).
-static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {}) -> Dictionary:
+## arrived: 충돌 결과의 '도착 칸에 남아 있는 캐릭터' (밀침 충돌에서 도착 보너스, 무력화되면 없음).
+## damage_seed: 피해 분배 시드. 밀침 충돌력은 판정 후 장비 상태 기준 (파괴 즉시 반영).
+static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {}, damage_seed: int = 0,
+		rng: RandomNumberGenerator = null) -> Dictionary:
 	var positions := {}
-	var hp := {}
-	var reduction := {}
-	var power := {}
+	var gear := {}
 	for ch in map.get_characters():
 		positions[ch] = ch.tile
-		hp[ch] = ch.hp
-		reduction[ch] = ch.damage_reduction()
-		power[ch] = ch.collision_power
-	var attack := AttackResolver.resolve(positions, attacks, hp, reduction)
-	for ch in attack.killed:
-		positions.erase(ch)
-	var push := CollisionResolver.resolve_pushes(positions, arrived, attack.pushes, power, map.get_tile_set())
+		gear[ch] = AttackResolver.gear_of(ch)
+	var attack := AttackResolver.resolve(positions, attacks, gear, damage_seed)
+	var power := {}
+	var still_arrived := {}
+	for ch in map.get_characters():
+		power[ch] = AttackResolver.power_after(ch, attack.gear[ch]) if attack.gear.has(ch) else ch.collision_power
+		var incap: bool = ch in attack.disabled or ch.is_incapacitated()
+		if arrived.has(ch) and not incap:
+			still_arrived[ch] = arrived[ch]
+	var push := CollisionResolver.resolve_pushes(positions, still_arrived, attack.pushes, power,
+			map.get_tile_set(), rng)
 	return { "attack": attack, "push": push }
 
 

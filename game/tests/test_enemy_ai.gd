@@ -72,7 +72,7 @@ func test_attack_nearest_then_lowest_hp_strongest_skill() -> String:
 	var main := _make_main()
 	# 적(검 3·지팡이 2) 옆에 전사(HP 10)와 궁수(HP 3): 같은 거리 → HP 낮은 궁수, 둘 다 닿음 → 피해 큰 베기
 	var u := _setup(main, [["적", X, O, ["boots", "staff", "sword"]], ["전사", P, O + E], ["궁수", P, O + W]])
-	u["궁수"].hp = 3
+	u["궁수"].set_total_hp(3)
 	main._start_enemy_turn()
 	var o := _plan(main, u["적"])
 	var err := ""
@@ -118,10 +118,10 @@ func test_move_closer_charge_and_avoid_other_enemies() -> String:
 
 func test_wait_when_no_action_or_cannot_approach() -> String:
 	var main := _make_main()
-	var u := _setup(main, [["빈손", X, O, []], ["궁수", P, O + E * 3]])
+	var u := _setup(main, [["빈손", X, O, ["leather"]], ["궁수", P, O + E * 3]])
 	var err := ""
 	if not main.turns.has_enemy_plan(u["빈손"]) or _plan(main, u["빈손"]) != null:
-		err = "장비 없는 적이 대기가 아님"
+		err = "행동 장비 없는 적이 대기가 아님"
 	elif u["빈손"].get_intent() != "대기":
 		err = "대기 표지: %s" % u["빈손"].get_intent()
 	# 앞을 다른 적들이 막아 다가갈 칸이 없음 → 대기 (같은 거리 이동은 하지 않음)
@@ -203,7 +203,7 @@ func test_enemy_attack_hits_or_misses_after_dodge() -> String:
 	else:
 		main.turns.set_order(Order.new(u["궁수"], u["궁수"].get_action("move"), O + E + E))
 		await _execute(main)
-		if u["궁수"].hp != 6:
+		if u["궁수"].hp != 7:
 			err = "피한 궁수가 맞음: HP %d" % u["궁수"].hp
 		elif main.turns.last_result.cancelled.size() != 1:
 			err = "사거리 이탈 취소 없음: %s" % main.turns.last_result.cancelled
@@ -213,7 +213,7 @@ func test_enemy_attack_hits_or_misses_after_dodge() -> String:
 			await get_tree().process_frame
 		u = _setup(main, [["검적", X, O, ["sword"]], ["궁수", P, O + E]])
 		await _execute(main)
-		if u["궁수"].hp != 6 - 2:
+		if u["궁수"].hp != 7 - 2:
 			err = "예고된 공격이 맞지 않음: HP %d" % u["궁수"].hp
 	main.queue_free()
 	return err

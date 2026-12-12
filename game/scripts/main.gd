@@ -19,6 +19,8 @@ const OUTCOME_TITLES := {
 const RESULT_SUBTITLE := "%d턴 · 새로고침하면 다시 시작"
 ## 공격 대상 지정 중 아군이 있는 칸에 마우스를 올렸을 때 안내 문구에 덧붙임
 const FRIENDLY_FIRE_HINT := "아군이 맞을 수 있습니다"
+## 무력화된 아군 선택 시 패널 안내 (I-007)
+const INCAP_NOTE := "무력화됨 — %d턴 안에 수리하지 않으면 제거"
 
 ## 선택 시 화면 확대 배율
 const SELECT_ZOOM := 1.5
@@ -57,6 +59,11 @@ var _hint_base := ""
 
 func _ready() -> void:
 	build_label.text = BuildInfo.read()
+	if OS.has_feature("web"):  # 주소 뒤 ?seed=N → 난수 고정 (재현·검증용)
+		var search: Variant = JavaScriptBridge.eval("window.location.search", true)
+		var fixed := parse_seed(search if search is String else "")
+		if fixed >= 0:
+			turns.set_seed(fixed)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
@@ -119,6 +126,8 @@ func deselect() -> void:
 func begin_action(action: CharacterAction) -> void:
 	if state != State.SELECTED or not _can_command(selected):
 		return
+	if not selected.can_use_action(action):
+		return  # 장비 파괴됨
 	var tiles := action.get_target_tiles(map, selected)
 	if tiles.is_empty():
 		return
@@ -206,6 +215,13 @@ func _show_enemy_plans(fade := false) -> void:
 			ch.set_intent(o.action.display_name if o else "대기", fade)
 
 
+## 주소 검색 문자열에서 `seed=N` (0 이상 정수). 없으면 -1.
+static func parse_seed(search: String) -> int:
+	var re := RegEx.create_from_string("[?&]seed=(\\d+)")
+	var m := re.search(search)
+	return int(m.get_string(1)) if m else -1
+
+
 ## 맵에 그릴 공격 명령: [공격자 칸, 대상 칸(오브젝트면 대상 캐릭터의 칸), 유형, 범위].
 static func attack_line(o: Order) -> Array:
 	var a := o.action as AttackAction
@@ -287,7 +303,7 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- 패널 / 카메라 -----------------------------------------------------
 
 func _can_command(ch: Character) -> bool:
-	return ch != null and ch.team == Character.Team.PLAYER
+	return ch != null and ch.team == Character.Team.PLAYER and not ch.is_incapacitated()
 
 
 func _refresh_panel() -> void:
@@ -295,8 +311,10 @@ func _refresh_panel() -> void:
 	var note := ""
 	for action in selected.actions:
 		usable[action.id] = _can_command(selected) and action.can_use(map, selected)
-	if not _can_command(selected):
+	if selected.team != Character.Team.PLAYER:
 		note = "적 캐릭터에게는 명령할 수 없습니다."
+	elif selected.is_incapacitated():
+		note = INCAP_NOTE % selected.incap_left
 	elif selected.actions.is_empty():
 		note = "행동 장비가 없어 명령할 수 없습니다."
 	var order := turns.get_order(selected)

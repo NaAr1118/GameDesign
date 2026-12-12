@@ -21,15 +21,7 @@ const COLLISION_POWER := {
 }
 const DEFAULT_COLLISION_POWER := 3
 
-## 최대 HP / 시작 장비 (슬롯 순). 표에 없는 이름은 기본값. 기획: design/systems/combat.md
-const MAX_HP := {
-	"전사": 10,
-	"궁수": 6,
-	"마법사": 6,
-	"고블린": 6,
-	"오크": 10,
-}
-const DEFAULT_MAX_HP := 6
+## 시작 장비 (슬롯 순). 표에 없는 이름은 기본값. HP 는 장비 체력의 합 (I-007). 기획: design/systems/combat.md
 const START_EQUIPMENT := {
 	"전사": ["boots", "sword", "shield", "iron"],
 	"궁수": ["boots", "bow", "leather"],
@@ -42,6 +34,12 @@ const DEFAULT_EQUIPMENT := ["boots"]
 const MAX_SLOTS := 4
 ## 받는 피해의 최솟값 (가죽 갑옷 등으로 줄어도)
 const MIN_DAMAGE := 1
+## 무력화(모든 장비 파괴) 후 이 턴 수 안에 수리받지 못하면 제거 (I-007)
+const INCAP_TURNS := 3
+## 무력화 표시: 원 색을 회색 쪽으로 섞는 비율·투명도, 머리 위 표지 배경
+const INCAP_GRAY := Color(0.42, 0.42, 0.45)
+const INCAP_ALPHA := 0.7
+const INCAP_BG := Color(0.3, 0.3, 0.33, 0.95)
 
 ## HP 바 (원 아래)
 const HP_BAR_SIZE := Vector2(36, 5)
@@ -61,12 +59,21 @@ const INTENT_FADE_SEC := 0.2
 @export var collision_power: int = DEFAULT_COLLISION_POWER
 ## 장비 효과를 빼기 전 기본 충돌력
 var base_collision_power: int = DEFAULT_COLLISION_POWER
-var max_hp: int = DEFAULT_MAX_HP
-## 현재 HP. 바뀔 때만 HP 바를 다시 그림
-var hp: int = DEFAULT_MAX_HP:
-	set(value):
-		hp = value
-		queue_redraw()  # HP 바는 캐릭터 그리기에 포함 (그리기 호출 추가 없음)
+## 최대 HP = 모든 장비의 최대 체력 합 / 현재 HP = 살아 있는 장비 체력 합 (I-007, 본체 HP 없음)
+var max_hp: int:
+	get:
+		var t := 0
+		for e in equipment:
+			t += e.max_durability
+		return t
+var hp: int:
+	get:
+		var t := 0
+		for e in equipment:
+			t += maxi(0, e.durability)
+		return t
+## 무력화 남은 턴 (무력화가 아니면 0). 턴 종료마다 1 감소, 0 이 되면 제거 (TurnManager)
+var incap_left := 0
 ## 장비 슬롯 (최대 MAX_SLOTS, 슬롯 순). 빈 슬롯은 목록에 없음
 var equipment: Array[Equipment] = []
 
@@ -86,6 +93,7 @@ var _ring_tween: Tween
 
 var _label: Label
 var _intent: Label
+var _status: Label
 
 
 static func create(p_name: String, p_team: Team) -> Character:
@@ -93,8 +101,6 @@ static func create(p_name: String, p_team: Team) -> Character:
 	ch.display_name = p_name
 	ch.team = p_team
 	ch.base_collision_power = COLLISION_POWER.get(p_name, DEFAULT_COLLISION_POWER)
-	ch.max_hp = MAX_HP.get(p_name, DEFAULT_MAX_HP)
-	ch.hp = ch.max_hp
 	ch.set_equipment(START_EQUIPMENT.get(p_name, DEFAULT_EQUIPMENT))
 	ch.name = p_name
 	return ch
@@ -113,12 +119,68 @@ func set_equipment(ids: Array) -> void:
 			seen[id] = true
 			equipment.append(e)
 	actions.clear()
-	var bonus := 0
 	for e in equipment:
 		if e.action:
 			actions.append(e.action)
-		bonus += e.collision_bonus
+	refresh_state()
+
+
+## 슬롯 순 장비 체력을 한꺼번에 바꾼다 (공격 결과 적용). 파괴·무력화 상태와 표시를 갱신.
+func set_durability(values: Array) -> void:
+	for i in mini(values.size(), equipment.size()):
+		equipment[i].durability = int(values[i])
+	refresh_state()
+
+
+## 장비 상태가 바뀐 뒤: 충돌력(파괴된 지속 장비 제외), 무력화 카운트, HP 바·무력화 표시.
+func refresh_state() -> void:
+	var bonus := 0
+	for e in equipment:
+		if not e.is_broken():
+			bonus += e.collision_bonus
 	collision_power = base_collision_power + bonus
+	if is_incapacitated():
+		if incap_left <= 0:
+			incap_left = INCAP_TURNS
+	else:
+		incap_left = 0
+	_update_status()
+	queue_redraw()  # HP 바·무력화 색은 캐릭터 그리기에 포함 (그리기 호출 추가 없음)
+
+
+## 테스트·디버그용: 뒤 슬롯부터 장비 체력을 깎아 HP 합이 value 가 되게 한다 (늘리지는 않음).
+func set_total_hp(value: int) -> void:
+	var over := hp - value
+	for i in range(equipment.size() - 1, -1, -1):
+		var take := mini(over, equipment[i].durability)
+		equipment[i].durability -= take
+		over -= take
+	refresh_state()
+
+
+## 모든 장비가 파괴됨 (장비 0개 포함) → 명령 불가, 공격 무효, 승패에서 빠짐.
+func is_incapacitated() -> bool:
+	for e in equipment:
+		if not e.is_broken():
+			return false
+	return true
+
+
+## 행동을 주는 장비가 파괴되지 않았는지.
+func can_use_action(action: CharacterAction) -> bool:
+	for e in equipment:
+		if e.action == action:
+			return not e.is_broken()
+	return false
+
+
+## 파괴되지 않은 장비의 행동 (슬롯 순).
+func usable_actions() -> Array[CharacterAction]:
+	var result: Array[CharacterAction] = []
+	for a in actions:
+		if can_use_action(a):
+			result.append(a)
+	return result
 
 
 func get_action(action_id: String) -> CharacterAction:
@@ -133,10 +195,12 @@ func damage_from(raw: int) -> int:
 	return maxi(MIN_DAMAGE, raw - damage_reduction())
 
 
+## 파괴되지 않은 지속 장비의 피해 감소 합.
 func damage_reduction() -> int:
 	var r := 0
 	for e in equipment:
-		r += e.damage_reduction
+		if not e.is_broken():
+			r += e.damage_reduction
 	return r
 
 
@@ -158,6 +222,7 @@ func _ready() -> void:
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
 	_label.position.y += HP_BAR_SIZE.y + 1.0  # HP 바 아래로
+	_update_status()
 
 
 func _draw_hp_bar() -> void:
@@ -203,6 +268,37 @@ func get_intent() -> String:
 	return _intent.text if _intent and _intent.visible else ""
 
 
+## 무력화 표지 `무력화 N` (머리 위 회색 상자). 적 예정 행동 표지와는 동시에 보이지 않음 (무력화 적은 계획 없음).
+func _update_status() -> void:
+	if not is_inside_tree():
+		return
+	var text := "무력화 %d" % incap_left if is_incapacitated() else ""
+	if _status == null:
+		if text == "":
+			return
+		_status = Label.new()
+		_status.name = "Status"
+		_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_status.add_theme_font_size_override("font_size", INTENT_FONT_SIZE)
+		_status.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+		var style := StyleBoxFlat.new()
+		style.bg_color = INCAP_BG
+		style.set_corner_radius_all(4)
+		style.content_margin_left = 4
+		style.content_margin_right = 4
+		_status.add_theme_stylebox_override("normal", style)
+		_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_status)
+	_status.text = text
+	_status.visible = text != ""
+	_status.reset_size()
+	_status.position = Vector2(-_status.size.x / 2.0, -radius - _status.size.y - 2.0)
+
+
+func get_status_text() -> String:
+	return _status.text if _status and _status.visible else ""
+
+
 func hp_text() -> String:
 	return "HP %d/%d" % [hp, max_hp]
 
@@ -231,7 +327,12 @@ func _update_ring() -> void:
 
 func _draw() -> void:
 	draw_circle(Vector2(0, 4), radius, Color(0, 0, 0, 0.3))  # 그림자
-	draw_circle(Vector2.ZERO, radius, TEAM_COLORS[team])
-	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1, 1, 1, 0.9), 2.5, true)
-	draw_circle(Vector2(0, -6), 6, Color(1, 1, 1, 0.85))  # 머리 표시
+	var incap := is_incapacitated()
+	var body: Color = TEAM_COLORS[team]
+	if incap:  # 무력화: 회색으로 어둡게
+		body = body.lerp(INCAP_GRAY, 0.75)
+		body.a = INCAP_ALPHA
+	draw_circle(Vector2.ZERO, radius, body)
+	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1, 1, 1, 0.45 if incap else 0.9), 2.5, true)
+	draw_circle(Vector2(0, -6), 6, Color(1, 1, 1, 0.4 if incap else 0.85))  # 머리 표시
 	_draw_hp_bar()

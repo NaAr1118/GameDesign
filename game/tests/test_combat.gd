@@ -58,17 +58,32 @@ func _attack(attacker: String, origin: Vector2i, tile: Vector2i, damage: int, pu
 	return { "attacker": attacker, "origin": origin, "tile": tile, "damage": damage, "push": push }
 
 
+## AttackResolver gear 입력: 슬롯 체력 목록 (+ 슬롯별 피해 감소).
+func _g(durs: Array, reds: Array = []) -> Array:
+	var list: Array = []
+	for i in durs.size():
+		list.append({ "id": "boots", "dur": durs[i], "red": reds[i] if i < reds.size() else 0 })
+	return list
+
+
+func _sum(a: Array) -> int:
+	var t := 0
+	for v: int in a:
+		t += v
+	return t
+
+
 # --- 장비 데이터 ---------------------------------------------------------
 
 func test_equipment_catalog_and_start_loadout() -> String:
 	if Equipment.CATALOG.size() != 7:
 		return "장비 종류 %d" % Equipment.CATALOG.size()
 	var expected := {
-		"전사": [10, ["장화", "검", "방패", "철갑"], 6, ["move", "slash", "shield_bash"]],
-		"궁수": [6, ["장화", "활", "가죽 갑옷"], 2, ["move", "shoot"]],
-		"마법사": [6, ["장화", "지팡이"], 2, ["move", "fireball"]],
-		"고블린": [6, ["장화", "검"], 3, ["move", "slash"]],
-		"오크": [10, ["장화", "검", "철갑"], 7, ["move", "slash"]],
+		"전사": [13, ["장화", "검", "방패", "철갑"], 6, ["move", "slash", "shield_bash"]],
+		"궁수": [7, ["장화", "활", "가죽 갑옷"], 2, ["move", "shoot"]],
+		"마법사": [4, ["장화", "지팡이"], 2, ["move", "fireball"]],
+		"고블린": [5, ["장화", "검"], 3, ["move", "slash"]],
+		"오크": [9, ["장화", "검", "철갑"], 7, ["move", "slash"]],
 	}
 	for n: String in expected:
 		var ch := Character.create(n, Character.Team.PLAYER)
@@ -116,17 +131,19 @@ func test_leather_reduces_damage_min_one() -> String:
 func test_panel_hp_slots_and_buttons() -> String:
 	var main := _make_main()
 	var archer := _unit(main, "궁수")
-	archer.hp = 4
+	archer.set_total_hp(4)  # 뒤 슬롯부터: 가죽 갑옷 3 → 0 (파괴)
 	main.select_character(archer)
 	var panel: CharacterPanel = main.panel
 	var slots := panel.get_slot_texts()
 	var err := ""
-	if not panel.get_info_text().contains("HP 4/6"):
+	if not panel.get_info_text().contains("HP 4/7"):
 		err = "HP 줄 없음: %s" % panel.get_info_text()
 	elif slots.size() != 4 or not slots[3].contains("—"):
 		err = "슬롯 4줄/빈 칸: %s" % [slots]
-	elif not slots[2].contains("가죽 갑옷") or not panel.get_slot_tooltip(2).contains("피해 -1"):
-		err = "지속 장비 툴팁: %s / %s" % [slots[2], panel.get_slot_tooltip(2)]
+	elif not slots[2].contains("가죽 갑옷 — 파괴") or not panel.get_slot_tooltip(2).contains("피해 -1"):
+		err = "파괴된 지속 장비 / 툴팁: %s / %s" % [slots[2], panel.get_slot_tooltip(2)]
+	elif not slots[0].contains("장화 — 이동  2/2") or not slots[1].contains("활 — 사격  2/2"):
+		err = "슬롯 장비 체력: %s" % [slots]
 	else:
 		var buttons := panel.get_node("%ActionButtons").get_children().map(func(n: Node) -> String: return n.name)
 		if buttons != ["Action_move", "Action_shoot"]:
@@ -215,14 +232,16 @@ func test_skill_ranges_red_highlight() -> String:
 
 func test_resolver_damage_sum_and_miss() -> String:
 	var pos := { "궁수": O, "전사": O + W, "마법사": O + E * 2 }
-	var r := AttackResolver.resolve(pos,
-			[_attack("전사", O + W, O, 3), _attack("마법사", O + E * 2, O, 2), _attack("전사", O + W, O + NE * 2, 3)],
-			{ "궁수": 6, "전사": 10, "마법사": 6 }, { "궁수": 1 })
-	# 궁수: (3-1) + (2-1) = 3 → HP 3, 세 번째는 빈 칸 → 빗나감
-	if r.hp.get("궁수") != 3:
-		return "합산 HP %s" % r.hp
-	if r.hits[2].target != null or r.hits[2].amount != 0:
-		return "빈 칸 공격이 빗나감이 아님: %s" % r.hits[2]
+	# 궁수 장비 [장화 2, 활 2, 가죽 3(-1)]: (3-1) + (2-1) = 3 → 7-3 = 4 (가죽은 체력 3이라 첫 공격에 안 부서짐)
+	# 세 번째는 빈 칸 → 빗나감. 여러 시드에서 합은 항상 같음
+	for s in 20:
+		var r := AttackResolver.resolve(pos,
+				[_attack("전사", O + W, O, 3), _attack("마법사", O + E * 2, O, 2), _attack("전사", O + W, O + NE * 2, 3)],
+				{ "궁수": _g([2, 2, 3], [0, 0, 1]), "전사": _g([2]), "마법사": _g([2]) }, s)
+		if _sum(r.gear.get("궁수", [])) != 4:
+			return "시드 %d 합산 HP %s" % [s, r.gear]
+		if r.hits.filter(func(h: Dictionary) -> bool: return h.target == null).size() != 1:
+			return "빈 칸 공격이 빗나감이 아님: %s" % [r.hits]
 	return ""
 
 
@@ -230,14 +249,17 @@ func test_resolver_kill_cancel_and_push_order() -> String:
 	var pos := { "고블린": O, "오크": O + E * 2, "전사": O + W, "궁수": O + E }
 	var attacks := [
 		_attack("마법사", O, O, 9),            # 공격자가 이미 제거됨 → 취소
-		_attack("전사", O + W, O, 3),           # 고블린 HP 3 → 0 제거 (밀침 없음 — 대상 제거)
+		_attack("전사", O + W, O, 3),           # 고블린 장비 [1, 2] → 전부 파괴 → 무력화 (제거 아님)
 		_attack("궁수", O + E, O + E * 2, 1, true),  # 오크 밀침 (E 방향)
 	]
-	var r := AttackResolver.resolve(pos, attacks, { "고블린": 3, "오크": 10 }, {})
+	var r := AttackResolver.resolve(pos, attacks, { "고블린": _g([1, 2]), "오크": _g([2, 3, 4]),
+			"전사": _g([2]), "궁수": _g([2]) }, 7)
 	if r.hits.size() != 2:
 		return "제거된 공격자의 공격이 취소되지 않음: %d" % r.hits.size()
-	if r.killed != ["고블린"]:
-		return "제거: %s" % [r.killed]
+	if r.disabled != ["고블린"] or r.gear["고블린"] != [0, 0]:
+		return "무력화: %s %s" % [r.disabled, r.gear]
+	if (r.hits[0].broken as Array).size() != 2:
+		return "파괴 목록: %s" % [r.hits[0]]
 	if r.pushes != [["오크", 0]]:
 		return "밀침: %s" % [r.pushes]
 	return ""
@@ -280,7 +302,7 @@ func test_attack_order_preview_and_texts() -> String:
 		err = "패널 접수 명령: %s" % (ol.text if ol else "없음")
 	main.deselect()
 	main._on_hovered_tile_changed(O + E, true)
-	if err == "" and not main.info_label.text.contains("· HP 6/6"):
+	if err == "" and not main.info_label.text.contains("· HP 5/5"):
 		err = "호버 HP: %s" % main.info_label.text
 	main.queue_free()
 	return err
@@ -318,7 +340,7 @@ func test_attack_after_move_hits_tile_occupant() -> String:
 	await _execute(main)
 	var err := ""
 	var hits: Array = turns.last_attack.attack.hits
-	if u["궁수"].hp != 6 - 1:
+	if u["궁수"].hp != 7 - 1:
 		err = "이동해 온 아군 궁수가 맞지 않음: HP %d" % u["궁수"].hp
 	elif not hits.any(func(h: Dictionary) -> bool: return h.target == null):
 		err = "빈 칸 공격이 빗나감이 아님"
@@ -328,19 +350,21 @@ func test_attack_after_move_hits_tile_occupant() -> String:
 	return err
 
 
-func test_hp_zero_removed_and_victory() -> String:
+func test_all_broken_incapacitated_and_victory() -> String:
 	var main := _make_main()
 	var u := _setup(main, [["전사", Character.Team.PLAYER, O], ["궁수", Character.Team.PLAYER, O + W * 3],
 			["고블린", Character.Team.ENEMY, O + E]])
-	u["고블린"].hp = 3
+	u["고블린"].set_total_hp(3)
 	var turns: TurnManager = main.turns
 	turns.set_order(Order.new(u["전사"], u["전사"].get_action("slash"), O + E, u["고블린"]))
 	await _execute(main)
 	var err := ""
-	if main.map.get_characters().any(func(c: Character) -> bool: return c.display_name == "고블린"):
-		err = "HP 0 고블린이 남아 있음"
+	if not main.map.get_characters().has(u["고블린"]):
+		err = "무력화된 고블린이 제거됨 (필드에 남아야 함)"
+	elif not u["고블린"].is_incapacitated() or u["고블린"].get_status_text() != "무력화 3":
+		err = "무력화 표시: %s" % u["고블린"].get_status_text()
 	elif turns.outcome != TurnManager.Outcome.VICTORY:
-		err = "HP 0 제거가 승패 판정에 반영되지 않음: %s" % TurnManager.Outcome.keys()[turns.outcome]
+		err = "무력화가 승패 판정에 반영되지 않음: %s" % TurnManager.Outcome.keys()[turns.outcome]
 	main.queue_free()
 	return err
 
@@ -354,7 +378,7 @@ func test_shield_bash_pushes_one_tile() -> String:
 	var err := ""
 	if u["오크"].tile != O + E * 2:
 		err = "방패 밀치기 후 오크 위치 %s (기대 %s)" % [u["오크"].tile, O + E * 2]
-	elif u["오크"].hp != 9:
+	elif u["오크"].hp != 8:
 		err = "방패 피해: HP %d" % u["오크"].hp
 	elif u["오크"].position != main.map.tile_to_local(O + E * 2):
 		err = "화면 위치가 칸과 다름"
@@ -376,7 +400,7 @@ func test_pushed_attacker_still_hits_target_tile() -> String:
 	var err := ""
 	if u["마법사"].tile == O:
 		err = "마법사가 밀리지 않음 (시나리오 오류)"
-	elif u["고블린"].hp != 4:
+	elif u["고블린"].hp != 3:
 		err = "밀린 공격자의 공격이 지정 칸에 맞지 않음: 고블린 HP %d" % u["고블린"].hp
 	main.queue_free()
 	return err

@@ -34,6 +34,20 @@ func _setup(main: Node2D, units: Array) -> Dictionary:
 	return by_name
 
 
+func _g(durs: Array, reds: Array = []) -> Array:
+	var list: Array = []
+	for i in durs.size():
+		list.append({ "id": "boots", "dur": durs[i], "red": reds[i] if i < reds.size() else 0 })
+	return list
+
+
+func _sum(a: Array) -> int:
+	var t := 0
+	for v: int in a:
+		t += v
+	return t
+
+
 func _execute(main: Node2D) -> void:
 	main.execute_orders()
 	while main.state == main.State.BUSY:
@@ -180,17 +194,21 @@ func test_fireball_area_hits_all_including_self() -> String:
 	var atk := { "attacker": "마법사", "origin": O, "tile": O + E * 2, "damage": 2, "push": false,
 			"kind": "tile", "target": null, "area": 1 }
 	# 중심 O+2E: 범위 = 중심 + 인접 → 고블린(O+E), 궁수(O+2E+SE), 오크(O+3E). 마법사(O)는 거리 2 → 밖
-	var r := AttackResolver.resolve(pos, [atk], { "마법사": 6, "고블린": 6, "궁수": 6, "오크": 10 }, { "궁수": 1 })
-	if r.hp != { "고블린": 4, "궁수": 5, "오크": 8 }:
-		return "범위 피해: %s" % r.hp
+	var gear := { "마법사": _g([2, 2]), "고블린": _g([2, 3]), "궁수": _g([2, 2, 3], [0, 0, 1]), "오크": _g([2, 3, 4]) }
+	var r := AttackResolver.resolve(pos, [atk], gear, 3)
+	var sums := {}
+	for k in r.gear:
+		sums[k] = _sum(r.gear[k])
+	if sums != { "고블린": 3, "궁수": 6, "오크": 7 }:
+		return "범위 피해: %s" % sums
 	# 중심 O+E (거리 1): 범위에 자신 포함 → 자신도 피해
 	atk.tile = O + E
-	r = AttackResolver.resolve(pos, [atk], { "마법사": 6, "고블린": 6, "궁수": 6, "오크": 10 }, {})
-	if r.hp.get("마법사") != 4:
-		return "자신 피해 없음: %s" % r.hp
+	r = AttackResolver.resolve(pos, [atk], gear, 3)
+	if _sum(r.gear.get("마법사", [])) != 2:
+		return "자신 피해 없음: %s" % r.gear
 	# 빈 범위 → 중심 칸에 빗나감 1개
 	atk.tile = O + SE * 4
-	r = AttackResolver.resolve(pos, [atk], {}, {})
+	r = AttackResolver.resolve(pos, [atk], {}, 3)
 	if r.hits.size() != 1 or r.hits[0].target != null or r.hits[0].tile != O + SE * 4:
 		return "빈 범위 빗나감: %s" % [r.hits]
 	return ""
@@ -201,7 +219,7 @@ func test_shield_push_direction_from_current_positions() -> String:
 	var pos := { "전사": O + SW, "오크": O }
 	var atk := { "attacker": "전사", "origin": O + W, "tile": O, "damage": 1, "push": true,
 			"kind": "object", "target": "오크", "area": 0 }
-	var r := AttackResolver.resolve(pos, [atk], { "전사": 10, "오크": 10 }, {})
+	var r := AttackResolver.resolve(pos, [atk], { "전사": _g([2]), "오크": _g([2, 3, 4]) }, 1)
 	var ne := HexGrid.DIRECTIONS.find(NE)
 	if r.pushes != [["오크", ne]]:
 		return "밀침: %s (기대 [[오크, %d]])" % [r.pushes, ne]
@@ -213,23 +231,23 @@ func test_shield_push_direction_from_current_positions() -> String:
 func test_execute_object_follow_and_cancel_text() -> String:
 	# 전사가 고블린 베기. 고블린(적, 장화)이 이번 턴 전사 옆 다른 칸으로 → 따라가서 명중
 	var main := _make_main()
-	var u := _setup(main, [["전사", P, O], ["고블린", X, O + E, ["boots"]], ["궁수", P, O + W * 4]])
+	var u := _setup(main, [["전사", P, O], ["고블린", X, O + E, ["boots", "sword"]], ["궁수", P, O + W * 4]])
 	main.turns.set_order(Order.new(u["전사"], u["전사"].get_action("slash"), O + E, u["고블린"]))
 	main.turns.set_order(Order.new(u["고블린"], u["고블린"].get_action("move"), O + NE))
 	await _execute(main)
 	var err := ""
-	if u["고블린"].hp != 3:
+	if u["고블린"].hp != 2:
 		err = "따라가서 명중하지 않음: 고블린 HP %d" % u["고블린"].hp
 	while main.turn_banner.is_playing:
 		await get_tree().process_frame
 	# 고블린이 2칸 떨어지면 취소 → 피해 없음, 취소 이벤트
 	if err == "":
-		u = _setup(main, [["전사", P, O], ["고블린", X, O + E, ["boots"]], ["궁수", P, O + W * 4]])
+		u = _setup(main, [["전사", P, O], ["고블린", X, O + E, ["boots", "sword"]], ["궁수", P, O + W * 4]])
 		main.turns.set_order(Order.new(u["전사"], u["전사"].get_action("slash"), O + E, u["고블린"]))
 		main.turns.set_order(Order.new(u["고블린"], u["고블린"].get_action("move"), O + E * 2))
 		await _execute(main)
 		var cancels: Array = main.turns.last_result.events.filter(func(e: Dictionary) -> bool: return e.type == "cancel")
-		if u["고블린"].hp != 6:
+		if u["고블린"].hp != 5:
 			err = "사거리 밖인데 맞음: HP %d" % u["고블린"].hp
 		elif cancels.size() != 1 or cancels[0].char != u["전사"]:
 			err = "취소 이벤트: %s" % [cancels]

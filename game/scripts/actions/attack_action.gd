@@ -69,7 +69,7 @@ func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:
 			continue
 		if is_object():
 			var ch := map.get_character_at(hex)
-			if ch == null or ch == actor:
-				continue
+			if ch == null or ch == actor or ch.is_incapacitated():
+				continue  # 무력화된 캐릭터는 대상이 아님 (I-007)
 		result.append(hex)
 	return result

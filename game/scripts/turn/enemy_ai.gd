@@ -7,22 +7,27 @@ extends RefCounted
 ## ② 이동: 인접 칸 중 가장 가까운 아군까지의 거리가 가장 짧아지는 칸 (현재보다 가까워져야 함).
 ##    제외: 맵 밖, 적이 서 있는 칸, 다른 적이 이미 고른 칸. 동률은 (행, 열) 순. 아군 칸은 허용(돌진)
 ## ③ 대기
+## 무력화된(I-007) 적은 계획 없음, 무력화된 아군은 대상·'가장 가까운 아군'에서 제외. 파괴된 장비의 행동은 후보에서 제외
 ## 결정 순서: 적이 선 칸 (행, 열) 순. 기획: design/systems/enemy_ai.md
 
 
-## 반환: 적 → Order (대기면 null). 모든 적이 키로 들어감.
+## 반환: 적 → Order (대기면 null). 무력화되지 않은 모든 적이 키로 들어감.
 static func decide(map: HexMap) -> Dictionary:
 	var players: Array[Character] = []
 	var enemies: Array[Character] = []
+	var all_enemies: Array[Character] = []
 	for ch in map.get_characters():
 		if ch.team == Character.Team.PLAYER:
-			players.append(ch)
+			if not ch.is_incapacitated():
+				players.append(ch)
 		else:
-			enemies.append(ch)
+			all_enemies.append(ch)
+			if not ch.is_incapacitated():
+				enemies.append(ch)
 	enemies.sort_custom(func(a: Character, b: Character) -> bool:
 		return CollisionResolver._hex_before(a.tile, b.tile))
-	var enemy_tiles := {}
-	for e in enemies:
+	var enemy_tiles := {}  # 무력화된 적 칸도 포함 (이동 후보·범위 회피)
+	for e in all_enemies:
 		enemy_tiles[e.tile] = true
 	var taken := {}
 	var plans := {}
@@ -48,7 +53,7 @@ static func _attack_order(e: Character, players: Array[Character], enemy_tiles: 
 		return CollisionResolver._hex_before(a.tile, b.tile))
 	for p: Character in sorted:
 		var best: AttackAction = null
-		for a in e.actions:  # 슬롯 순 → 같은 피해면 앞 슬롯 유지
+		for a in e.usable_actions():  # 슬롯 순 → 같은 피해면 앞 슬롯 유지
 			if a is AttackAction:
 				var atk := a as AttackAction
 				if not atk.in_range(e.tile, p.tile) or (best != null and atk.damage <= best.damage):
@@ -64,7 +69,7 @@ static func _attack_order(e: Character, players: Array[Character], enemy_tiles: 
 static func _move_order(map: HexMap, e: Character, players: Array[Character], enemy_tiles: Dictionary,
 		taken: Dictionary) -> Order:
 	var move := e.get_action("move")
-	if move == null or players.is_empty():
+	if move == null or not e.can_use_action(move) or players.is_empty():
 		return null
 	var current := _nearest(e.tile, players)
 	var best := Vector2i.ZERO
