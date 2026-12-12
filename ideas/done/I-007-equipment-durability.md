@@ -3,7 +3,7 @@
 - 상태: ✅ done
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [장비 / 공격·피격](../../design/systems/combat.md), [승리 / 패배](../../design/systems/game_end.md), [적 행동](../../design/systems/enemy_ai.md), [캐릭터 충돌](../../design/systems/collision.md), [캐릭터](../../design/systems/character.md)
-- 관련 아이디어: [I-006](../done/I-006-targeting-types.md) (대상 지정 유형 — 무력화 캐릭터는 오브젝트 대상에서 제외), [I-008](../todo/I-008-mechanic-repair.md) (정비공의 장비 수리 — 무력화 회복, 실행 순서에 수리 단계 추가)
+- 관련 아이디어: [I-006](../done/I-006-targeting-types.md) (대상 지정 유형 — 무력화 캐릭터는 오브젝트 대상에서 제외), [I-008](I-008-mechanic-repair.md) (정비공의 장비 수리 — 무력화 회복, 실행 순서에 수리 단계 추가)
 - 구현: R-018, 빌드 #51, 2026-12-12
 
 ## 의도

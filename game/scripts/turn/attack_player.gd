@@ -20,6 +20,12 @@ const MISS_TEXT := "빗나감"
 const BREAK_FONT_SIZE := 14
 const BREAK_COLOR := Color(1.0, 0.62, 0.2)
 const BREAK_SUFFIX := " 파괴"
+## 수리 글자 `+2`, 파괴됐던 장비가 살아나면 `검 복구` (초록, I-008)
+const REPAIR_FONT_SIZE := 22
+const REPAIR_COLOR := Color(0.4, 1.0, 0.5)
+const RESTORE_SUFFIX := " 복구"
+## 수리 글자는 피해 글자와 겹치지 않게 왼쪽 위로
+const REPAIR_OFFSET := Vector2(-20, -40)
 ## 실행 중 사거리를 벗어나 공격이 취소될 때 공격자 위에 (CollisionPlayer 가 사용)
 const CANCEL_TEXT := "취소"
 ## 같은 캐릭터가 여러 번 맞으면 숫자를 이만큼씩 비켜 띄움
@@ -48,10 +54,19 @@ func play(result: Dictionary) -> void:
 				var id: String = h.broken[k]
 				float_text(_map, Equipment.CATALOG[id].name + BREAK_SUFFIX, BREAK_FONT_SIZE, BREAK_COLOR,
 						at + Vector2(0, -2 + 16 * k))
+	for r: Dictionary in result.get("repairs", []):
+		var ch: Character = r.target
+		if r.amount <= 0 or not is_instance_valid(ch):
+			continue  # 가득 찬 장비 → 조용히 끝
+		var at := _map.tile_to_local(ch.tile) + REPAIR_OFFSET
+		float_text(_map, "+%d" % r.amount, REPAIR_FONT_SIZE, REPAIR_COLOR, at)
+		if r.restored:
+			float_text(_map, ch.equipment[r.slot].display_name + RESTORE_SUFFIX, BREAK_FONT_SIZE, REPAIR_COLOR,
+					at + Vector2(0, 20))
 	for ch: Character in result.gear:
 		if is_instance_valid(ch):
 			ch.set_durability(result.gear[ch])
-	if not result.hits.is_empty():
+	if not result.hits.is_empty() or not result.get("repairs", []).is_empty():
 		await _map.get_tree().create_timer(TEXT_SEC).timeout
 
 
@@ -59,7 +74,9 @@ func play(result: Dictionary) -> void:
 static func prewarm(map: HexMap) -> void:
 	for label in [_make_text("-0123456789", DAMAGE_FONT_SIZE, DAMAGE_COLOR),
 			_make_text(MISS_TEXT + CANCEL_TEXT, MISS_FONT_SIZE, MISS_COLOR),
-			_make_text(_break_glyphs(), BREAK_FONT_SIZE, BREAK_COLOR)]:
+			_make_text(_break_glyphs(), BREAK_FONT_SIZE, BREAK_COLOR),
+			_make_text("+0123456789", REPAIR_FONT_SIZE, REPAIR_COLOR),
+			_make_text(_break_glyphs() + RESTORE_SUFFIX, BREAK_FONT_SIZE, REPAIR_COLOR)]:
 		label.modulate.a = 0.01
 		map.effects_root.add_child(label)
 		label.create_tween().tween_callback(label.queue_free).set_delay(0.1)

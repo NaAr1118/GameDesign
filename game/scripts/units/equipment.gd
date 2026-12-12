@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind { ACTION, PASSIVE }
 
 ## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위]
-## (이동은 "move")
+## (이동은 "move", 수리는 "repair")
 const CATALOG := {
 	"boots": { "name": "장화", "hp": 2, "action": "move" },
 	"sword": { "name": "검", "hp": 3, "action": ["slash", "베기", 1, 1, 3, false, "object", 0] },
@@ -15,6 +15,7 @@ const CATALOG := {
 	"staff": { "name": "지팡이", "hp": 2, "action": ["fireball", "화염구", 1, 2, 2, false, "tile", 1] },
 	"leather": { "name": "가죽 갑옷", "hp": 3, "damage_reduction": 1, "desc": "받는 피해 -1 (최소 1)" },
 	"iron": { "name": "철갑", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1" },
+	"repair_kit": { "name": "수리 도구", "hp": 2, "action": "repair" },
 }
 
 var id: String
@@ -47,6 +48,8 @@ static func make(p_id: String) -> Equipment:
 		e.kind = Kind.ACTION
 		if d.action is String and d.action == "move":
 			e.action = MoveAction.new()
+		elif d.action is String and d.action == "repair":
+			e.action = RepairAction.new()
 		else:
 			var a: Array = d.action
 			var kind := AttackAction.TargetKind.OBJECT if a[6] == "object" else AttackAction.TargetKind.TILE

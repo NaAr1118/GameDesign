@@ -41,6 +41,10 @@ const DRAG_THRESHOLD := 8.0
 @export var attack_fill_color := Color(1.0, 0.25, 0.2, 0.32)
 @export var attack_outline_color := Color(1.0, 0.4, 0.35, 1.0)
 @export var attack_line_color := Color(1.0, 0.3, 0.25)
+## 수리 (I-008): 대상 하이라이트·명령 선·링
+@export var repair_fill_color := Color(0.3, 0.95, 0.45, 0.3)
+@export var repair_outline_color := Color(0.45, 1.0, 0.55, 1.0)
+@export var repair_line_color := Color(0.35, 0.95, 0.45)
 ## 적 예정 행동 (보라)
 @export var enemy_color := Color(0.72, 0.45, 1.0)
 const ENEMY_FADE_SEC := 0.2
@@ -57,11 +61,13 @@ var _tiles: Dictionary[Vector2i, bool] = {}
 var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭터들
 var _arrows: Array = []
 var _attacks: Array = []  # [[from, to], ...] 공격 명령 선
+var _repairs: Array = []  # [[from, to], ...] 수리 명령 (초록 선 + 링)
 var _enemy_moves: Array = []
 var _enemy_attacks: Array = []
 var _enemy_layer: Node2D
 var _enemy_tween: Tween
 var _highlight_attack := false
+var _highlight_repair := false
 var _warnings: Dictionary = {}  # 칸 → 예상 인원 (충돌 예상 `!` 마커)
 var _hovered := Vector2i(999999, 999999)
 var _highlights: Array[Vector2i] = []
@@ -284,10 +290,12 @@ func _vacate(ch: Character) -> void:
 ## warnings: 충돌 예상 칸 → 예상 인원 (`!` 마커). 명령이 바뀔 때만 다시 그린다.
 ## attacks: [[from, to, "object"/"tile", 범위], ...] 공격 명령 (빨간 선 + 오브젝트는 조준 링, 칸은 테두리,
 ## 범위형은 범위 칸 채움). 앞의 두 값만 있으면 칸 지정·범위 0.
-func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = []) -> void:
+## repairs: [[from, to], ...] 수리 명령 (초록 선 + 대상 둘레 링).
+func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = [], repairs: Array = []) -> void:
 	_arrows = moves.duplicate()
 	_warnings = warnings.duplicate()
 	_attacks = attacks.duplicate()
+	_repairs = repairs.duplicate()
 	_arrow_layer.queue_redraw()
 
 
@@ -315,6 +323,10 @@ func get_order_arrows() -> Array:
 
 func get_attack_lines() -> Array:
 	return _attacks.duplicate()
+
+
+func get_repair_lines() -> Array:
+	return _repairs.duplicate()
 
 
 ## 적 예정 행동 표시 (보라). fade 면 0.2초에 걸쳐 나타남.
@@ -347,6 +359,8 @@ func _draw_arrows() -> void:
 		_draw_move_arrow(_arrow_layer, m[0], m[1], arrow_color)
 	for m in _attacks:
 		_draw_attack_line(_arrow_layer, m, attack_line_color)
+	for m in _repairs:
+		_draw_attack_line(_arrow_layer, [m[0], m[1], "object", 0], repair_line_color)
 	for hex: Vector2i in _warnings:
 		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
 
@@ -456,12 +470,13 @@ static func _grow(tri: PackedVector2Array, d: float) -> PackedVector2Array:
 
 # --- 하이라이트 ---------------------------------------------------------
 
-## attack: 공격 대상이면 빨간색 (이동은 하늘색).
-func set_highlights(tiles: Array[Vector2i], attack := false) -> void:
+## attack: 공격 대상이면 빨간색, repair: 수리 대상이면 초록색 (이동은 하늘색).
+func set_highlights(tiles: Array[Vector2i], attack := false, repair := false) -> void:
 	_highlights = tiles.duplicate()
 	_highlight_attack = attack
-	var fill := attack_fill_color if attack else target_fill_color
-	var outline := attack_outline_color if attack else target_outline_color
+	_highlight_repair = repair
+	var fill := attack_fill_color if attack else (repair_fill_color if repair else target_fill_color)
+	var outline := attack_outline_color if attack else (repair_outline_color if repair else target_outline_color)
 	var builder := HexMesh.new()
 	for hex in _highlights:
 		var c := tile_to_local(hex)
@@ -482,6 +497,10 @@ func get_highlights() -> Array[Vector2i]:
 
 func is_attack_highlight() -> bool:
 	return _highlight_attack and not _highlights.is_empty()
+
+
+func is_repair_highlight() -> bool:
+	return _highlight_repair and not _highlights.is_empty()
 
 
 ## 하이라이트 맥동: 메시를 다시 그리지 않고 레이어 투명도만 바꾼다.

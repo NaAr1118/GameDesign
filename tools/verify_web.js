@@ -19,6 +19,7 @@
 //          이 단계의 입력 직전부터 ms 동안을 녹화해 out_dir/<이름>.png 한 장(프레임 격자, 시간 표시)으로 저장.
 //          스크린샷 한 장이 수백 ms 걸려 짧은 애니메이션은 shot 으로 놓치므로 clip 을 쓴다. (wait 기본값 = ms)
 //          clip 이 하나라도 있으면 자동으로 녹화한다 (ffmpeg 필요). VERIFY_VIDEO=1 이면 clip 없이도 녹화만 남김.
+// 주소 검색 문자열: VERIFY_QUERY='?seed=1' 이면 난수 고정 (피해 분배·충돌 비켜나기 재현)
 // 예: [{"click":{"unit":"마법사"}}, {"click":{"button":"이동"}}, {"click":{"tile":[1,5]}},
 //      {"click":{"button":"명령 실행"}, "clip":"t1", "ms":2500}, {"waitIdle":true}, {"expect":{"궁수":[1,4]}}]
 const { chromium } = require('playwright');
@@ -58,7 +59,7 @@ const IDLE_TIMEOUT = 30000;
   const clips = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => errors.push(String(e)));
-  await page.goto('http://localhost:8765/');
+  await page.goto('http://localhost:8765/' + (process.env.VERIFY_QUERY || ''));  // 예: VERIFY_QUERY='?seed=1'
   const tLoad = Date.now();
   try {
     await page.waitForFunction(() => window.godotReady === true, null, { timeout: READY_TIMEOUT });

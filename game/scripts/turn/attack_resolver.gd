@@ -6,8 +6,10 @@ extends RefCounted
 ## 2) 피해는 공격자 현재 칸 (행, 열) 순으로 하나씩 적용 (I-007):
 ##    피해 = max(최소, 기술 피해 − 살아 있는 지속 장비의 감소) → 살아 있는 장비 중 무작위 1개에,
 ##    넘치는 만큼은 다른 살아 있는 장비 중 무작위 1개에 이어서. 남은 장비가 없으면 소멸
-## 3) 모든 장비가 파괴된 캐릭터 → 무력화 목록 (제거하지 않음)
-## 4) 맞은 대상의 밀침 목록 (공격자 접수 칸 (행, 열) 순). 방향 = 지금 공격자 칸 → 지금 대상 칸
+## 3) 수리 (I-008): 모든 수리를 동시에 — 같은 장비에 여러 수리면 합산, 최대 체력까지. 파괴된 장비도 복구
+## 4) 피해와 수리를 모두 적용한 뒤 모든 장비가 파괴된 캐릭터 → 무력화 목록 (제거하지 않음).
+##    무력화였다가 장비가 살아난 캐릭터 → 해제 목록
+## 5) 맞은 대상의 밀침 목록 (공격자 접수 칸 (행, 열) 순). 방향 = 지금 공격자 칸 → 지금 대상 칸
 ##    → CollisionResolver.resolve_pushes 로 처리
 ## 사거리 취소는 미리 AttackTracker 로 걸러서 넘긴다 (여기서는 사거리를 보지 않음).
 ## 기획: design/systems/combat.md
@@ -16,13 +18,16 @@ extends RefCounted
 ## positions: key → 칸 (필드의 캐릭터. 없는 공격자의 공격은 취소)
 ## attacks: [{ attacker, origin: 접수 칸, tile: 지정 칸, damage, push: bool,
 ##            kind: "object"/"tile" (없으면 tile), target: 대상 key (오브젝트), area: 0/1 }]
-## gear: key → 슬롯 순 장비 [{ "id", "dur": 현재 체력, "red": 피해 감소 }] (파괴된 장비는 dur 0)
+## gear: key → 슬롯 순 장비 [{ "id", "dur": 현재 체력, "max": 최대 체력, "red": 피해 감소 }] (파괴된 장비는 dur 0)
 ## rng_seed: 피해 분배 난수 시드 (같은 시드 → 같은 결과)
 ## 반환: { "hits": [{ attacker, tile, target (key 또는 null = 빗나감), amount, broken: [파괴된 장비 id] }],
 ##         "gear": key → 판정 후 슬롯 순 체력 [int] (맞은 캐릭터만),
-##         "disabled": [이번에 무력화된 key] (칸 (행, 열) 순), "pushes": [[key, 방향 인덱스]] }
+##         "disabled": [이번에 무력화된 key] (칸 (행, 열) 순), "revived": [무력화가 풀린 key],
+##         "repairs": [{ target, slot, amount: 실제 회복량, restored: 파괴됐던 장비가 살아났는지 }] (장비별 합산),
+##         "pushes": [[key, 방향 인덱스]] }
+## repairs: [{ actor, target, slot, amount }] (수리 명령. 수리자나 대상이 없으면 무시)
 static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng_seed: int,
-		min_damage: int = Character.MIN_DAMAGE) -> Dictionary:
+		min_damage: int = Character.MIN_DAMAGE, repairs: Array = []) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = rng_seed
 	var at := {}  # 칸 → key
@@ -34,6 +39,9 @@ static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng
 		for g: Dictionary in gear[key]:
 			list.append(int(g.dur))
 		dur[key] = list
+	var alive_before := {}
+	for key in dur:
+		alive_before[key] = not _alive(dur[key]).is_empty()
 	var valid: Array = []
 	for a: Dictionary in attacks:
 		if not positions.has(a.attacker):
@@ -74,12 +82,36 @@ static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng
 				victims[i] = target
 		if not any:
 			hits.append({ "attacker": a.attacker, "tile": tiles[0], "target": null, "amount": 0, "broken": [] })
+	# 수리: 피해 뒤 동시에 (장비별 합산 → 최대까지)
+	var heal := {}  # [key, slot] → 합산 회복량
+	for rp: Dictionary in repairs:
+		if not positions.has(rp.actor) or not positions.has(rp.target) or not dur.has(rp.target):
+			continue
+		var slot := int(rp.slot)
+		if slot < 0 or slot >= (dur[rp.target] as Array).size():
+			continue
+		var k := [rp.target, slot]
+		heal[k] = int(heal.get(k, 0)) + int(rp.amount)
+	var repaired: Array = []
+	for k: Array in heal:
+		var key: Variant = k[0]
+		var slot: int = k[1]
+		var g: Dictionary = gear[key][slot]
+		var before := int(dur[key][slot])
+		var after := mini(int(g.get("max", before)), before + int(heal[k]))
+		dur[key][slot] = after
+		touched[key] = true
+		repaired.append({ "target": key, "slot": slot, "amount": after - before, "restored": before <= 0 and after > 0 })
 	var new_gear := {}
 	var disabled: Array = []
+	var revived: Array = []
 	for key in touched:
 		new_gear[key] = dur[key]
-		if _alive(dur[key]).is_empty():
+		var alive_now := not _alive(dur[key]).is_empty()
+		if alive_before[key] and not alive_now:
 			disabled.append(key)
+		elif not alive_before[key] and alive_now:
+			revived.append(key)
 	disabled.sort_custom(func(x: Variant, y: Variant) -> bool:
 		return CollisionResolver._hex_before(positions[x], positions[y]))
 	var order := range(valid.size())
@@ -94,7 +126,8 @@ static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng
 		var dir := CollisionResolver.direction_index(positions[a.attacker], positions[target])
 		if dir >= 0:
 			pushes.append([target, dir])
-	return { "hits": hits, "gear": new_gear, "disabled": disabled, "pushes": pushes }
+	return { "hits": hits, "gear": new_gear, "disabled": disabled, "revived": revived, "repairs": repaired,
+			"pushes": pushes }
 
 
 ## 피해를 살아 있는 장비에 무작위로 나눠 깎는다 (dur 를 직접 바꿈). 반환: 이번에 파괴된 슬롯 인덱스.
@@ -135,7 +168,7 @@ static func _reduction(slots: Array, dur: Array) -> int:
 static func gear_of(ch: Character) -> Array:
 	var list: Array = []
 	for e in ch.equipment:
-		list.append({ "id": e.id, "dur": maxi(0, e.durability), "red": e.damage_reduction })
+		list.append({ "id": e.id, "dur": maxi(0, e.durability), "max": e.max_durability, "red": e.damage_reduction })
 	return list
 
 

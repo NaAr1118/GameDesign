@@ -156,7 +156,7 @@ func test_two_characters_to_same_tile_no_overlap_after_execute() -> String:
 			err = "궁수가 밀려나지 않음 (겹침 남음)"
 		elif main.map.get_characters_at(common).size() != 1:
 			err = "칸의 캐릭터 수 %d" % main.map.get_characters_at(common).size()
-		elif main.map.get_characters().size() != 5:
+		elif main.map.get_characters().size() != 6:
 			err = "전체 캐릭터 수 %d" % main.map.get_characters().size()
 	await _wait(1.3)
 	main.queue_free()

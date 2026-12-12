@@ -18,6 +18,7 @@ const COLLISION_POWER := {
 	"마법사": 2,
 	"고블린": 3,
 	"오크": 6,
+	"정비공": 2,
 }
 const DEFAULT_COLLISION_POWER := 3
 
@@ -28,6 +29,7 @@ const START_EQUIPMENT := {
 	"마법사": ["boots", "staff"],
 	"고블린": ["boots", "sword"],
 	"오크": ["boots", "sword", "iron"],
+	"정비공": ["boots", "repair_kit", "leather"],
 }
 const DEFAULT_EQUIPMENT := ["boots"]
 ## 장비 슬롯 수 (자유 슬롯, 비워 둘 수 있음)
