@@ -1,6 +1,6 @@
 class_name CollisionResolver
 extends RefCounted
-## 캐릭터 충돌(겹침 해소) 계산 — 순수 함수. 화면·노드를 건드리지 않는다.
+## 캐릭터 충돌(겹침 해소) 계산 — 순수 함수(난수는 인자로 받음). 화면·노드를 건드리지 않는다.
 ##
 ## 입력: 시작 위치, 이동 명령 대상, 기본 충돌력, 맵 타일 집합
 ## 출력: 최종 위치, 제거 목록, 연출 이벤트 목록 (CollisionPlayer 가 재생)
@@ -13,12 +13,14 @@ extends RefCounted
 const ARRIVAL_BONUS := 2
 ## 연쇄 하나 안에서 이 횟수만큼 충돌하면 필드에서 제거
 const REMOVE_HITS := 5
-## 탐색 순서 (밀림 방향 기준 회전): 앞, 오른쪽 앞(시계 60°), 왼쪽 앞(반시계 60°),
-## 오른쪽 뒤(시계 120°), 왼쪽 뒤(반시계 120°), 뒤(180°).
-## HexGrid.DIRECTIONS 는 화면 기준 반시계 방향 순서이므로 -1 이 시계 방향.
-const SEARCH_TURNS: Array[int] = [0, -1, 1, -2, 2, 3]
+## 방향 회전 (밀림 방향 기준): HexGrid.DIRECTIONS 는 화면 기준 반시계 방향 순서이므로 -1 이 시계 방향(오른쪽).
+## 2차 시도 후보: 오른쪽 앞(시계 60°), 왼쪽 앞(반시계 60°) — 이 중 랜덤
+const SIDE_TURNS: Array[int] = [-1, 1]
+## 3차 이상 빈 칸 탐색: 원래 방향에 가까운 순. 같은 묶음 안의 두 칸은 랜덤 순서
+const NEAR_GROUPS: Array = [[0], [-1, 1], [-2, 2], [3]]
 
 var _tiles: Dictionary
+var _rng: RandomNumberGenerator
 var _start: Dictionary   # key → Vector2i
 var _base: Dictionary    # key → int
 var _pos: Dictionary     # key → Vector2i (제거되면 빠짐)
@@ -42,8 +44,14 @@ var _chain := 0
 ##   bump    {char, other, from, to, wall} 막힘 (I-002 부터 벽 충돌은 없음 → wall 은 항상 false)
 ##   slide   {char, from, to}       1칸 밀려 이동
 ##   remove  {char}                 충돌 5회 → 제거
-static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary) -> Dictionary:
+## rng: 밀림 방향의 랜덤 선택용. 없으면 매번 새로 섞은 난수 (테스트는 시드를 고정해 넘긴다).
+static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary,
+		rng: RandomNumberGenerator = null) -> Dictionary:
 	var r := CollisionResolver.new()
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	r._rng = rng
 	return r._resolve(start, targets, power, tiles)
 
 
@@ -133,68 +141,82 @@ func _resolve_tile(tile: Vector2i) -> void:
 		_push(key, dir)
 
 
-## 밀림 절차 (I-002): key 가 방향 dir 로 1칸 밀린다.
-## 0. 맵 밖 칸은 언제나 후보에서 제외 (벽 충돌 없음)
-## 1. 첫 시도는 앞: 빈 칸이면 이동, 약한 캐릭터면 밀어내고 들어감, 아니면 막힘(양쪽 1회)
-## 2. 비켜나기: 앞(비었을 때만) → 오른쪽 앞 → 왼쪽 앞 → 오른쪽 뒤 → 왼쪽 뒤 → 뒤 중 ① 빈 칸 ② 약한 캐릭터 칸
-##    (미리 보고 고름 — 막힐 칸에 일부러 부딪히지 않음)
-## 3. 갇힘: 후보 캐릭터들과 같은 순서로 번갈아 부딪히며 매번 ①② 를 다시 확인, 5회째 제거
+## 밀림 절차 (R-013): key 가 방향 dir 로 1칸 밀린다. 맵 밖 칸은 언제나 후보에서 제외 (벽 충돌 없음).
+## 1차 시도: 앞 — 빈 칸이면 이동, 약한 캐릭터면 밀어내고 들어감, 아니면 막힘(양쪽 1회)
+## 2차 시도: 양옆(오른쪽 앞·왼쪽 앞) 중 맵 안인 쪽에서 **랜덤** 하나 — 1차와 같은 방식으로 시도
+## 3차 이상: 인접 6칸 중 빈 칸을 원래 방향에 가까운 순(같은 거리 두 칸은 랜덤)으로 → 없으면
+##           인접 캐릭터 중 **랜덤** 하나와 충돌. 이기면 들어가고 그 캐릭터가 연쇄로 밀림, 지면 다시 고름 (5회째 제거)
 func _push(key: Variant, dir: int) -> void:
 	var from: Vector2i = _pos[key]
-	var front: Vector2i = from + HexGrid.DIRECTIONS[dir]
-	if _tiles.has(front):
-		var others := _others_at(front, key)
-		if others.is_empty():
-			_move(key, front)
-			_emit({ "type": "slide", "char": key, "from": from, "to": front })
+	# 1차: 앞
+	if _try_step(key, from, dir):
+		return
+	# 2차: 양옆 중 랜덤
+	var sides: Array[int] = []
+	for turn in SIDE_TURNS:
+		var di := posmod(dir + turn, 6)
+		if _tiles.has(from + HexGrid.DIRECTIONS[di]):
+			sides.append(di)
+	if not sides.is_empty():
+		if _try_step(key, from, sides[_rng.randi_range(0, sides.size() - 1)]):
 			return
-		if _collide(key, others[0], from, front, dir):
-			return  # 이겨서 들어감, 또는 제거됨
-	# 비켜나기 / 갇힘
-	var bump_i := 1  # 갇힘 때 다음에 부딪힐 방향 (앞은 이미 부딪혔으므로 오른쪽 앞부터)
+	# 3차 이상
 	while true:
-		var choice := _pick_sidestep(key, from, dir)
-		if choice >= 0:
-			var to: Vector2i = from + HexGrid.DIRECTIONS[choice]
-			var others := _others_at(to, key)
-			if others.is_empty():
-				_move(key, to)
-				_emit({ "type": "slide", "char": key, "from": from, "to": to })
-			else:
-				_collide(key, others[0], from, to, choice)  # 약한 캐릭터 → 반드시 이김
+		var empty := _nearest_empty(key, from, dir)
+		if empty >= 0:
+			_step_into_empty(key, from, empty)
 			return
-		# 갇힘: 맵 안 후보 칸의 캐릭터와 순서대로 번갈아 충돌
-		var target := -1
-		for n in SEARCH_TURNS.size():
-			var di := posmod(dir + SEARCH_TURNS[(bump_i + n) % SEARCH_TURNS.size()], 6)
+		var occupied: Array[int] = []
+		for di in 6:
 			var hex: Vector2i = from + HexGrid.DIRECTIONS[di]
 			if _tiles.has(hex) and not _others_at(hex, key).is_empty():
-				target = di
-				bump_i = (bump_i + n + 1) % SEARCH_TURNS.size()
-				break
-		if target < 0:
-			_remove(key)  # 부딪힐 캐릭터도 없음 (사실상 발생 안 함)
+				occupied.append(di)
+		if occupied.is_empty():
+			_remove(key)  # 갈 곳도 부딪힐 캐릭터도 없음 (사실상 발생 안 함)
 			return
-		var to: Vector2i = from + HexGrid.DIRECTIONS[target]
-		if _collide(key, _others_at(to, key)[0], from, to, target):
+		var pick := occupied[_rng.randi_range(0, occupied.size() - 1)]
+		var to: Vector2i = from + HexGrid.DIRECTIONS[pick]
+		if _collide(key, _others_at(to, key)[0], from, to, pick):
 			return
 
 
-## 비켜날 방향 고르기: ① 순서상 첫 빈 칸, 없으면 ② 순서상 첫 '자기보다 약한 캐릭터' 칸. 없으면 -1.
-## 해소 전 겹친 칸은 대표(최고 충돌력)로 판단하고 빈 칸으로 보지 않는다.
-func _pick_sidestep(key: Variant, from: Vector2i, dir: int) -> int:
-	var weaker := -1
-	for turn in SEARCH_TURNS:
-		var di := posmod(dir + turn, 6)
-		var hex: Vector2i = from + HexGrid.DIRECTIONS[di]
-		if not _tiles.has(hex):
-			continue
-		var others := _others_at(hex, key)
-		if others.is_empty():
-			return di
-		if weaker < 0 and int(_base[key]) > _power(others[0]):
-			weaker = di
-	return weaker
+## 방향 di 로 한 칸 시도. 끝났으면(이동·이김·제거) true, 막혔거나 맵 밖이면 false.
+## 막은 캐릭터가 그 충돌로 제거되어 칸이 비면 그 칸으로 이동한다.
+func _try_step(key: Variant, from: Vector2i, di: int) -> bool:
+	var to: Vector2i = from + HexGrid.DIRECTIONS[di]
+	if not _tiles.has(to):
+		return false
+	var others := _others_at(to, key)
+	if others.is_empty():
+		_step_into_empty(key, from, di)
+		return true
+	if _collide(key, others[0], from, to, di):
+		return true
+	if _others_at(to, key).is_empty():
+		_step_into_empty(key, from, di)
+		return true
+	return false
+
+
+func _step_into_empty(key: Variant, from: Vector2i, di: int) -> void:
+	var to: Vector2i = from + HexGrid.DIRECTIONS[di]
+	_move(key, to)
+	_emit({ "type": "slide", "char": key, "from": from, "to": to })
+
+
+## 인접 6칸 중 빈 칸 (맵 안) 을 원래 방향 dir 에 가까운 순으로: 앞 → 양옆 앞 → 양옆 뒤 → 뒤.
+## 같은 거리의 두 칸은 랜덤 순서. 해소 전 겹친 칸은 빈 칸이 아님. 없으면 -1.
+func _nearest_empty(key: Variant, from: Vector2i, dir: int) -> int:
+	for group in NEAR_GROUPS:
+		var turns: Array = group.duplicate()
+		if turns.size() == 2 and _rng.randi_range(0, 1) == 1:
+			turns.reverse()
+		for turn: int in turns:
+			var di := posmod(dir + turn, 6)
+			var hex: Vector2i = from + HexGrid.DIRECTIONS[di]
+			if _tiles.has(hex) and _others_at(hex, key).is_empty():
+				return di
+	return -1
 
 
 ## key 가 방향 di 의 칸(to)에 있는 y(그 칸의 대표)와 충돌 (양쪽 1회).
