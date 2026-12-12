@@ -50,8 +50,8 @@ var _hint_base := ""
 
 @onready var map: HexMap = $HexMap
 @onready var camera: Camera2D = $Camera
-@onready var panel: CharacterPanel = $UI/CharacterPanel
-@onready var left_panel: SlidePanel = $UI/LeftPanel
+@onready var panel: ActionPanel = $UI/ActionPanel  ## 오른쪽: 전투 · 조작
+@onready var status_panel: StatusPanel = $UI/StatusPanel  ## 왼쪽: 캐릭터 정보
 @onready var title_label: Label = $UI/Title
 @onready var build_label: Label = $UI/BuildLabel
 @onready var info_label: Label = $UI/InfoLabel
@@ -89,7 +89,7 @@ func _ready() -> void:
 	camera.position = _overview_camera_position()
 	_on_orders_changed()
 	panel.prewarm(map.get_characters()[0])
-	left_panel.prewarm_draw()
+	status_panel.prewarm(map.get_characters()[0])
 	turn_banner.prewarm()
 	CollisionPlayer.prewarm(map)
 	AttackPlayer.prewarm(map)
@@ -372,6 +372,7 @@ func _refresh_panel() -> void:
 	var order := turns.get_order(selected)
 	var plan := plan_text(turns.get_enemy_plan(selected)) if turns.has_enemy_plan(selected) else ""
 	panel.show_character(selected, usable, note, order.describe() if order else "", plan)
+	status_panel.show_character(selected)
 
 
 func _on_orders_changed() -> void:
@@ -426,10 +427,10 @@ static func focus_camera_position(world: Vector2, view: Vector2, zoom: float,
 func _set_side_panels(open: bool) -> void:
 	if open:
 		panel.slide_in()
-		left_panel.slide_in()
+		status_panel.slide_in()
 	else:
 		panel.slide_out()
-		left_panel.slide_out()
+		status_panel.slide_out()
 	for label: Label in [title_label, info_label, build_label]:
 		label.visible = not open
 
