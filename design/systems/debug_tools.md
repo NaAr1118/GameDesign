@@ -43,8 +43,9 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 |---|---|
 | 시작 대기 | 고정 6초 대신 `window.godotReady` (보통 2초 안팎) |
 | 위치 지정 | `[x, y]` 픽셀 또는 `{"unit": 이름}`, `{"tile": [열, 행]}`, `{"button": 글자}` — 게임에 물어봐서 카메라 확대 중에도 정확 |
-| 대기 | `{"wait": ms}`, `{"waitIdle": true}` (명령 실행·배너가 끝나 입력 가능할 때까지) |
-| 상태 | `{"state": 이름}` 게임 상태 JSON 출력, `{"expect": {이름: [열, 행] 또는 null, "turn": N}}` 다르면 실패 |
+| 대기 | `{"wait": ms}`, `{"waitIdle": true}` (명령 실행·배너가 끝나 입력 가능하거나 게임 종료될 때까지) |
+| 준비 | `{"arrange": {이름: [열, 행] 또는 null}}` 캐릭터 배치 변경(null = 맵에서 뺌, 대기 상태에서만) — 승패 등 긴 진행이 필요한 장면을 바로 만들 때 |
+| 상태 | `{"state": 이름}` 게임 상태 JSON 출력, `{"expect": {이름: [열, 행] 또는 null, "turn": N, "state"/"orders"/"outcome": 값}}` 다르면 실패 |
 | 연출 프레임 | `{"clip": 이름, "ms", "fps", "crop": [x, y, w, h]}` — 녹화에서 그 구간을 프레임 격자 한 장(시간 표시)으로 저장. 스크린샷 한 장이 수백 ms 걸려 짧은 연출을 놓치기 때문 (ffmpeg 사용) |
 | 녹화만 | `VERIFY_VIDEO=1` 이면 clip 없이도 `<out>/video/` 에 전체 녹화(webm) |
 
@@ -53,7 +54,7 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 | 항목 | 내용 |
 |---|---|
 | `window.godotReady` | 메인 씬 준비 + 시작 prewarm 끝(10프레임 후) 에 true |
-| `window.godotQuery(kind, argJson)` | 결과 JSON 을 `window.godotResult` 에 동기 기록. kind: `tile`, `unit`, `button`(화면 안에 보이는 버튼만), `state` |
+| `window.godotQuery(kind, argJson)` | 결과 JSON 을 `window.godotResult` 에 동기 기록. kind: `tile`, `unit`, `button`(화면 안에 보이는 버튼만), `state`(`outcome` 포함), `arrange`(배치 변경, 검증용) |
 | 성능 | 매 프레임 하는 일 없음, 질의가 올 때만 계산. 플레이어 화면에 영향 없음 |
 
 ## 성능 원칙 (R-004 에서 정함)

@@ -3,7 +3,7 @@
 - 상태: 📝 todo
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [행동](../../design/systems/actions.md), [캐릭터](../../design/systems/character.md), [캐릭터 충돌](../../design/systems/collision.md), [턴 / 명령 접수](../../design/systems/turn.md), [선택 / 정보 패널](../../design/systems/selection.md)
-- 관련 아이디어: [I-003 승리 / 패배 조건](I-003-victory-defeat.md) (HP 0 제거도 승패 판정 대상 — I-003 먼저 구현 권장)
+- 관련 아이디어: [I-003 승리 / 패배 조건](../done/I-003-victory-defeat.md) (HP 0 제거도 승패 판정 대상 — I-003 먼저 구현 권장)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도

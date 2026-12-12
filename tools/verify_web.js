@@ -10,9 +10,11 @@
 //     {"unit": "전사"}        캐릭터 위치
 //     {"button": "이동"}      보이는 버튼 (글자가 같은 버튼 우선, 없으면 글자를 포함하는 버튼)
 //   입력:  {"click": 위치} {"rclick": 위치} {"move": 위치} {"drag": [x1,y1,x2,y2]} {"key": "Escape"}
-//   대기:  {"wait": ms} (기본 600)   {"waitIdle": true} 명령 실행·배너가 끝나 입력 가능할 때까지
+//   대기:  {"wait": ms} (기본 600)   {"waitIdle": true} 명령 실행·배너가 끝나 입력 가능(IDLE)하거나 게임 종료(GAME_OVER)까지
+//   준비:  {"arrange": {"고블린": [0, 0], "오크": null}}  캐릭터 배치 변경(null = 맵에서 뺌). 대기 상태에서만, 단계 맨 앞에 실행
 //   기록:  {"shot": "이름"} 스크린샷   {"state": "이름"} 게임 상태(JSON)를 출력
-//   검사:  {"expect": {"전사": [3, 3], "고블린": null, "turn": 2}}  캐릭터 위치(null = 제거됨)·턴. 다르면 실패
+//   검사:  {"expect": {"전사": [3, 3], "고블린": null, "turn": 2, "outcome": "VICTORY"}}
+//          캐릭터 위치(null = 제거됨)·turn·state·orders·outcome(NONE/VICTORY/DEFEAT/DRAW). 다르면 실패
 //   연출:  {"clip": "이름", "ms": 2000, "fps": 10, "crop": [x, y, w, h]}
 //          이 단계의 입력 직전부터 ms 동안을 녹화해 out_dir/<이름>.png 한 장(프레임 격자, 시간 표시)으로 저장.
 //          스크린샷 한 장이 수백 ms 걸려 짧은 애니메이션은 shot 으로 놓치므로 clip 을 쓴다. (wait 기본값 = ms)
@@ -81,6 +83,7 @@ const IDLE_TIMEOUT = 30000;
 
   for (const [i, s] of steps.entries()) {
     try {
+      if (s.arrange && !(await query('arrange', s.arrange))) throw new Error('arrange 실패');
       if (s.clip) clips.push({ name: s.clip, start: Date.now() - t0, ms: s.ms ?? 2000, fps: s.fps ?? 10, crop: s.crop });
       if (s.move) { const [x, y] = await where(s.move); await page.mouse.move(x, y, { steps: 4 }); }
       if (s.click) { const [x, y] = await where(s.click); await page.mouse.move(x, y, { steps: 4 }); await page.mouse.click(x, y); }
@@ -91,7 +94,7 @@ const IDLE_TIMEOUT = 30000;
       if (s.waitIdle) {
         await page.waitForTimeout(100);
         const until = Date.now() + IDLE_TIMEOUT;
-        while ((await query('state'))?.state !== 'IDLE') {
+        while (!['IDLE', 'GAME_OVER'].includes((await query('state'))?.state)) {
           if (Date.now() > until) throw new Error('입력 가능 상태(IDLE)로 돌아오지 않음');
           await page.waitForTimeout(100);
         }
@@ -103,7 +106,7 @@ const IDLE_TIMEOUT = 30000;
       if (s.expect) {
         const st = await query('state');
         for (const [k, v] of Object.entries(s.expect)) {
-          const got = k === 'turn' ? st?.turn : (st?.units?.[k] ?? null);
+          const got = ['turn', 'state', 'orders', 'outcome'].includes(k) ? st?.[k] : (st?.units?.[k] ?? null);
           if (JSON.stringify(got) !== JSON.stringify(v))
             errors.push(`단계 ${i + 1} expect ${k}: ${JSON.stringify(got)} != ${JSON.stringify(v)}`);
         }

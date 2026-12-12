@@ -7,7 +7,16 @@ enum State {
 	SELECTED,   ## 캐릭터 선택됨: 확대 + 정보 패널
 	TARGETING,  ## 행동 대상 칸 선택 중: 확대 해제 + 대상 칸 하이라이트
 	BUSY,       ## 명령 실행 / 턴 배너 중: 입력 무시
+	GAME_OVER,  ## 승부가 남: 모든 입력 무시 (새로고침으로 다시 시작)
 }
+
+## 결과 배너 문구
+const OUTCOME_TITLES := {
+	TurnManager.Outcome.VICTORY: "승리!",
+	TurnManager.Outcome.DEFEAT: "패배",
+	TurnManager.Outcome.DRAW: "무승부",
+}
+const RESULT_SUBTITLE := "%d턴 · 새로고침하면 다시 시작"
 
 ## 선택 시 화면 확대 배율
 const SELECT_ZOOM := 1.5
@@ -139,13 +148,16 @@ func choose_target(hex: Vector2i) -> void:
 
 ## '명령 실행' 버튼: 접수된 명령을 일제히 실행 → 턴 변경 배너.
 func execute_orders() -> void:
-	if state == State.TARGETING or state == State.BUSY:
+	if state in [State.TARGETING, State.BUSY, State.GAME_OVER]:
 		return
 	if state == State.SELECTED:
 		deselect()
 	state = State.BUSY
 	_refresh_execute_button()
 	await turns.execute_turn(map)
+	if turns.is_game_over():
+		await _end_game()
+		return
 	map.refresh_hover()
 	turn_label.text = "Turn %d" % turns.turn
 	await turn_banner.play(turns.turn)
@@ -153,11 +165,20 @@ func execute_orders() -> void:
 	_refresh_execute_button()
 
 
+## 승부가 남: 입력을 모두 막고 결과 배너를 중앙에 띄운다 (턴 증가·턴 배너 없음).
+func _end_game() -> void:
+	state = State.GAME_OVER
+	_refresh_execute_button()
+	map.set_input_enabled(false)
+	info_label.text = ""
+	await turn_banner.show_result(OUTCOME_TITLES[turns.outcome], RESULT_SUBTITLE % turns.turn)
+
+
 # --- 입력 ---------------------------------------------------------------
 
 func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 	match state:
-		State.BUSY:
+		State.BUSY, State.GAME_OVER:
 			return
 		State.TARGETING:
 			# 범위 안 좌클릭 → 명령 접수 (캐릭터가 있는 칸이어도) / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
@@ -254,7 +275,7 @@ func _prewarm_execute_button() -> void:
 
 func _refresh_execute_button() -> void:
 	execute_button.text = "명령 실행 (%d)" % turns.order_count()
-	execute_button.disabled = state == State.TARGETING or state == State.BUSY
+	execute_button.disabled = state in [State.TARGETING, State.BUSY, State.GAME_OVER]
 
 
 ## 선택 캐릭터가 '양옆 패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
@@ -294,6 +315,8 @@ func _move_camera(target: Vector2, zoom: float) -> void:
 
 func _on_viewport_resized() -> void:
 	_center_map()
+	if state == State.GAME_OVER:
+		turn_banner.recenter()
 	if state == State.SELECTED:
 		select_character(selected)
 	else:
@@ -307,7 +330,7 @@ func _center_map() -> void:
 
 
 func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
-	if not has_tile:
+	if not has_tile or state == State.GAME_OVER:
 		info_label.text = ""
 		return
 	var off := HexGrid.axial_to_offset(hex)

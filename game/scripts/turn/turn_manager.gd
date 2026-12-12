@@ -10,9 +10,15 @@ signal orders_changed
 signal turn_changed(turn: int)
 ## 충돌로 필드에서 제거됨 (노드는 곧 해제됨)
 signal character_removed(ch: Character)
+## 승부가 남 (한쪽 또는 양쪽 전멸). 이후 실행·턴 증가 없음
+signal game_over(outcome: Outcome)
+
+## 승부 결과. NONE = 진행 중
+enum Outcome { NONE, VICTORY, DEFEAT, DRAW }
 
 var turn: int = 1
 var is_executing := false
+var outcome: Outcome = Outcome.NONE
 
 var _orders: Dictionary[Character, Order] = {}
 var _running := 0
@@ -46,7 +52,7 @@ func order_count() -> int:
 
 ## 접수된 모든 명령을 동시에 실행 → 전부 끝날 때까지 대기 → 턴 증가.
 func execute_turn(map: HexMap) -> void:
-	if is_executing:
+	if is_executing or is_game_over():
 		return
 	is_executing = true
 	var orders := get_orders()
@@ -62,11 +68,41 @@ func execute_turn(map: HexMap) -> void:
 	# 2단계: 겹침 해소 연출 (점유 정보도 함께 갱신)
 	var player := CollisionPlayer.new(map)
 	player.character_removed.connect(_on_character_removed)
+	player.stop_check = func() -> bool:
+		outcome = judge(map.get_characters())
+		return is_game_over()
 	await player.play(last_result.events)
+	if is_game_over():
+		# 남은 연쇄 연출·계산 결과는 적용하지 않음 (_check_result 생략), 턴도 그대로
+		is_executing = false
+		game_over.emit(outcome)
+		return
 	_check_result(map)
 	turn += 1
 	is_executing = false
 	turn_changed.emit(turn)
+
+
+func is_game_over() -> bool:
+	return outcome != Outcome.NONE
+
+
+## 남은 캐릭터로 승부 판정: 적 0명 → 승리, 아군 0명 → 패배, 둘 다 0명 → 무승부.
+static func judge(characters: Array[Character]) -> Outcome:
+	var players := 0
+	var enemies := 0
+	for ch in characters:
+		if ch.team == Character.Team.PLAYER:
+			players += 1
+		else:
+			enemies += 1
+	if players == 0 and enemies == 0:
+		return Outcome.DRAW
+	if enemies == 0:
+		return Outcome.VICTORY
+	if players == 0:
+		return Outcome.DEFEAT
+	return Outcome.NONE
 
 
 ## 현재 맵 상태와 명령으로 충돌 결과를 계산 (순수 계산, 화면 변화 없음).

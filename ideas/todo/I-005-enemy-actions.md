@@ -3,7 +3,7 @@
 - 상태: 📝 todo
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [턴 / 명령 접수](../../design/systems/turn.md), [행동](../../design/systems/actions.md), [캐릭터 충돌](../../design/systems/collision.md), [선택 / 정보 패널](../../design/systems/selection.md), [헥사 타일맵](../../design/systems/hex_map.md)
-- 관련 아이디어: [I-004 장비와 공격·피격](I-004-equipment-combat.md) (**선행** — 적의 행동은 장비에서 나옴), [I-003 승리 / 패배 조건](I-003-victory-defeat.md)
+- 관련 아이디어: [I-004 장비와 공격·피격](I-004-equipment-combat.md) (**선행** — 적의 행동은 장비에서 나옴), [I-003 승리 / 패배 조건](../done/I-003-victory-defeat.md)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도

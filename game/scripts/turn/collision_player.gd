@@ -7,6 +7,9 @@ extends RefCounted
 
 signal character_removed(ch: Character)
 
+## 연속된 제거 연출이 끝날 때마다 호출. true 를 돌려주면 남은 이벤트를 재생하지 않고 멈춘다 (승부 판정).
+var stop_check: Callable
+
 ## 연출 시간 (초)
 const FLASH_SEC := 0.25
 const TEXT_SEC := 0.6
@@ -35,7 +38,8 @@ func _init(map: HexMap) -> void:
 ## 이벤트를 순서대로 재생. 모두 끝나면 반환.
 func play(events: Array) -> void:
 	var bumps := {}  # "연쇄|캐릭터" → 막힌 횟수
-	for e: Dictionary in events:
+	for i in events.size():
+		var e: Dictionary = events[i]
 		match e.type:
 			"overlap":
 				_flash(_center(e.tile))
@@ -52,6 +56,10 @@ func play(events: Array) -> void:
 				await _slide(e.char, e.to)
 			"remove":
 				await _fade_out(e.char)
+				# 한 충돌에서 함께 제거되는 캐릭터(연속된 remove)를 모두 지운 뒤 판정 → 동시 전멸 = 무승부
+				var more: bool = i + 1 < events.size() and (events[i + 1] as Dictionary).type == "remove"
+				if not more and stop_check.is_valid() and stop_check.call():
+					return
 
 
 ## 첫 사용 끊김 방지: '충돌!' 글자를 거의 투명하게 한 번 그려 둔다.

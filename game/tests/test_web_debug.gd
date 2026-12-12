@@ -42,3 +42,21 @@ func test_query_tile_unit_button_state() -> String:
 			err = "상태: %s" % st
 	main.queue_free()
 	return err
+
+
+func test_query_arrange() -> String:
+	var main := _make_main()
+	await get_tree().process_frame
+	var dbg: Node = get_node("/root/WebDebug")
+	var st = dbg.query("arrange", { "오크": null, "고블린": [0, 0] }, main)
+	var err := ""
+	if st == null:
+		err = "arrange 실패"
+	elif st.units.has("오크") or st.units.get("고블린") != [0, 0]:
+		err = "배치 결과: %s" % [st.units]
+	elif st.outcome != "NONE":
+		err = "outcome: %s" % st.outcome
+	elif dbg.query("arrange", { "전사": [0, 0] }, main) != null:
+		err = "다른 캐릭터가 있는 칸에 배치됨"
+	main.queue_free()
+	return err

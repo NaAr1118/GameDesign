@@ -351,6 +351,22 @@ func _process(_delta: float) -> void:
 	_update_hover()
 
 
+## 맵 입력(호버·클릭·드래그) 켜기/끄기. 끄면 호버 강조도 숨긴다 (게임 종료 시).
+func set_input_enabled(enabled: bool) -> void:
+	set_process(enabled)
+	set_process_input(enabled)
+	set_process_unhandled_input(enabled)
+	_left_down = false
+	_dragging = false
+	if not enabled:
+		_hover_layer.visible = false
+		_hovered = Vector2i(999999, 999999)
+
+
+func is_input_enabled() -> bool:
+	return is_processing_unhandled_input()
+
+
 ## 호버 정보 다시 알림 (마우스 아래 칸의 내용이 바뀌었을 때: 명령 변경, 캐릭터 제거 등).
 func refresh_hover() -> void:
 	hovered_tile_changed.emit(_hovered, has_tile(_hovered))
