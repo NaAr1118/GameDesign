@@ -7,6 +7,7 @@ const Main := preload("res://scripts/main.gd")
 func _make_main() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
 	return main
 
 

@@ -14,6 +14,7 @@ const X := Character.Team.ENEMY
 func _make_main() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
 	# 예고 표시 규칙(보안 0단계) 테스트 — 모든 적을 완전 공개로 (I-011 보안 단계는 test_security.gd)
 	main.turns.security_bonus = -Character.MAX_SECURITY
 	main._start_enemy_phase()
@@ -29,6 +30,7 @@ func _setup(main: Node2D, units: Array) -> Dictionary:
 	var by_name := {}
 	for u: Array in units:
 		var ch := Character.create(u[0], u[1])
+		TestFixtures.classic_unit(ch)
 		if u.size() > 3:
 			ch.set_equipment(u[3])
 		map.place_character(ch, u[2])
@@ -77,7 +79,7 @@ func _cancels(r: Dictionary) -> Array:
 
 func test_skill_target_kinds() -> String:
 	var expect := { "slash": ["object", 0], "shield_bash": ["object", 0], "shoot": ["object", 0],
-			"fireball": ["tile", 1], "pinch": ["object", 0] }
+			"fireball": ["tile", 1], "pinch": ["object", 0], "cut": ["object", 0] }
 	for id: String in Equipment.CATALOG:
 		var e := Equipment.make(id)
 		if not e.action is AttackAction:

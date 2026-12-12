@@ -20,23 +20,48 @@ const COLLISION_POWER := {
 	"바위 갑각수": 6,
 	"정비공": 2,
 	"관측수": 2,
+	"유적 수복기": 2,
 }
 const DEFAULT_COLLISION_POWER := 3
 
 ## 시작 장비 (슬롯 순). 표에 없는 이름은 기본값. HP 는 장비 체력의 합 (I-007). 기획: design/systems/combat.md
 const START_EQUIPMENT := {
-	"돌격수": ["boots", "sword", "shield", "iron"],
+	"돌격수": ["leap_boots", "shield", "iron"],
 	"사수": ["boots", "bow", "leather"],
 	"척탄수": ["boots", "staff"],
-	"유적 파수기": ["walker_legs", "cutter_arm"],
+	"유적 파수기": ["leap_legs", "cutter_arm"],
 	"바위 갑각수": ["legs", "claw", "rock_shell"],
 	"정비공": ["boots", "repair_kit", "leather"],
 	"관측수": ["boots", "radar", "scope", "leather"],
+	"유적 수복기": ["walker_legs", "mend_arm"],
 }
+## 역할군 (I-012). 표에 없는 이름은 DEFAULT_ROLE. 행동 장비는 역할 전용, 이동·방어구는 공용 (Equipment.role)
+const ROLE := {
+	"돌격수": "disruptor",
+	"사수": "sweeper",
+	"척탄수": "sweeper",
+	"정비공": "mender",
+	"관측수": "watcher",
+	"바위 갑각수": "sweeper",
+	"유적 파수기": "disruptor",
+	"유적 수복기": "mender",
+}
+const DEFAULT_ROLE := "sweeper"
+const ROLE_NAMES := { "sweeper": "청소부", "disruptor": "와해꾼", "mender": "수선인", "watcher": "주시자" }
+const ROLE_COLORS := {
+	"sweeper": Color(0.95, 0.3, 0.28),
+	"disruptor": Color(1.0, 0.6, 0.15),
+	"mender": Color(0.35, 0.9, 0.45),
+	"watcher": Color(0.35, 0.65, 1.0),
+}
+## 맵 위 역할 색 점 (원 오른쪽 아래, 작은 사각형)
+const ROLE_DOT_RADIUS := 5.0
+const ROLE_DOT_OFFSET := Vector2(16, 14)
 ## 적의 기본 보안 단계 (I-011, 0 완전 공개 ~ 3 완전 비공개). 표에 없으면 0. 실제 단계 = 기본 + 전투 보정 (TurnManager)
 const SECURITY := {
 	"유적 파수기": 2,
 	"바위 갑각수": 1,
+	"유적 수복기": 2,
 }
 const MAX_SECURITY := 3
 const DEFAULT_EQUIPMENT := ["boots"]
@@ -70,6 +95,8 @@ const CHARGE_COLOR := Color(1.0, 0.92, 0.7)
 @export var team: Team = Team.PLAYER
 ## 충돌력 (기본 + 지속 장비). 이동 명령으로 도착한 칸에 있는 동안 +CollisionResolver.ARRIVAL_BONUS
 @export var collision_power: int = DEFAULT_COLLISION_POWER
+## 역할군 id (I-012, ROLE_NAMES 의 키)
+var role: String = DEFAULT_ROLE
 ## 기본 보안 단계 (I-011, 적만 사용)
 var security: int = 0
 ## 장비 효과를 빼기 전 기본 충돌력
@@ -119,6 +146,7 @@ static func create(p_name: String, p_team: Team) -> Character:
 	ch.team = p_team
 	ch.base_collision_power = COLLISION_POWER.get(p_name, DEFAULT_COLLISION_POWER)
 	ch.security = SECURITY.get(p_name, 0) if p_team == Team.ENEMY else 0
+	ch.role = ROLE.get(p_name, DEFAULT_ROLE)
 	ch.set_equipment(START_EQUIPMENT.get(p_name, DEFAULT_EQUIPMENT))
 	ch.name = p_name
 	return ch
@@ -335,6 +363,11 @@ func is_detected_shown() -> bool:
 	return _eye != null and _eye.visible
 
 
+## 역할군 이름 `와해꾼` (I-012).
+func role_name() -> String:
+	return ROLE_NAMES.get(role, "")
+
+
 func get_charge() -> String:
 	return _charge.text if _charge and _charge.visible else ""
 
@@ -407,6 +440,10 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1, 1, 1, 0.45 if incap else 0.9), 2.5, true)
 	draw_circle(Vector2(0, -6), 6, Color(1, 1, 1, 0.4 if incap else 0.85))  # 머리 표시
 	_draw_hp_bar()
+	# 역할 색 점 (I-012): 테두리 + 색 사각형 — HP 바 사각형과 한 묶음으로 그려짐 (원이면 캐릭터당 그리기 호출 +2)
+	var r := ROLE_DOT_RADIUS
+	draw_rect(Rect2(ROLE_DOT_OFFSET - Vector2.ONE * (r + 1.5), Vector2.ONE * (r + 1.5) * 2.0), Color(0.08, 0.08, 0.08, 0.9))
+	draw_rect(Rect2(ROLE_DOT_OFFSET - Vector2.ONE * r, Vector2.ONE * r * 2.0), ROLE_COLORS.get(role, Color.WHITE))
 
 
 ## 탐지 표식 눈 아이콘 (I-011): 흰 눈꺼풀 윤곽 + 초록 눈동자. 한 번만 그린다.

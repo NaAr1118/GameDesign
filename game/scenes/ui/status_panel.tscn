@@ -52,6 +52,22 @@ size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 30
 text = "이름"
 
+[node name="RoleRow" type="HBoxContainer" parent="Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RoleBand" type="ColorRect" parent="Margin/VBox/RoleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(6, 22)
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="RoleLabel" type="Label" parent="Margin/VBox/RoleRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "역할"
+
 [node name="TeamLabel" type="Label" parent="Margin/VBox"]
 unique_name_in_owner = true
 layout_mode = 2

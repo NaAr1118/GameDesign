@@ -10,15 +10,16 @@ var max_range: int = 2
 var amount: int = 2
 
 
-func _init(p_min := 1, p_max := 2, p_amount := 2) -> void:
-	id = "repair"
-	display_name = "수리"
+## p_id / p_name: 적 수선인의 수복 (I-012) 은 "mend" / "수복" — 규칙은 같음 (같은 편끼리)
+func _init(p_min := 1, p_max := 2, p_amount := 2, p_id := "repair", p_name := "수리") -> void:
+	id = p_id
+	display_name = p_name
 	min_range = p_min
 	max_range = p_max
 	amount = p_amount
 	preview = "repair"
-	description = "자신 또는 거리 %d~%d칸 아군의 장비 1개 수리 (+%d, 최대까지) — 공격 피해 뒤 적용\n대상: 캐릭터 지정 · 장비 선택" % [
-			p_min, p_max, p_amount]
+	description = "자신 또는 거리 %d~%d칸 %s의 장비 1개 %s (+%d, 최대까지) — 공격 피해 뒤 적용\n대상: 캐릭터 지정 · 장비 선택" % [
+			p_min, p_max, "아군" if p_id == "repair" else "동료", p_name, p_amount]
 
 
 ## 자기 자신이거나 최소~최대 사거리 안.

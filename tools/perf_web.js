@@ -57,7 +57,7 @@ const PHASES = [
   ['마우스 이동(호버)', async p => { for (let i = 0; i < 60; i++) { await p.mouse.move(260 + (i * 13) % 760, 140 + (i * 37) % 460); await p.waitForTimeout(50); } }],
   ['선택(확대+패널)', async p => { await click(p, { unit: '돌격수' }); await p.waitForTimeout(1500); }],
   ['선택 유지(링 깜빡임)', async p => p.waitForTimeout(3000)],
-  ['이동 버튼(축소+하이라이트)', async p => { await click(p, { button: '이동' }); await p.waitForTimeout(1500); }],
+  ['도약 버튼(축소+하이라이트)', async p => { await click(p, { button: '도약' }); await p.waitForTimeout(1500); }],
   ['대상 지정 유지(하이라이트 맥동)', async p => { await p.mouse.move(700, 500); await p.waitForTimeout(3000); }],
   ['명령 접수(화살표)', async p => { await click(p, { tile: [3, 3] }); await p.waitForTimeout(1500); }],
   ['두 번째 선택(같은 캐릭터)', async p => { await click(p, { unit: '돌격수' }); await p.waitForTimeout(1500); }],

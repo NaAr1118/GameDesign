@@ -15,7 +15,7 @@ func _has_old(text: String) -> String:
 func test_start_units_use_new_names() -> String:
 	var main_script: GDScript = load("res://scripts/main.gd")
 	var names: Array = main_script.START_UNITS.map(func(u: Dictionary) -> String: return u.name)
-	var expected := ["돌격수", "사수", "척탄수", "정비공", "관측수", "유적 파수기", "바위 갑각수"]
+	var expected := ["돌격수", "사수", "척탄수", "정비공", "관측수", "유적 파수기", "바위 갑각수", "유적 수복기"]
 	for n: String in expected:
 		if not names.has(n):
 			return "시작 배치에 %s 없음: %s" % [n, names]
@@ -41,7 +41,7 @@ func test_no_old_names_in_equipment_or_actions() -> String:
 
 func test_enemy_parts_same_effects_as_ally_gear() -> String:
 	# 집게(집게질)는 I-010 에서 따로 조정 (3페이즈, 피해 7) → 아래에서 따로 확인
-	var pairs := { "walker_legs": "boots", "legs": "boots", "cutter_arm": "sword", "rock_shell": "iron" }
+	var pairs := { "walker_legs": "boots", "legs": "boots", "rock_shell": "iron" }
 	for id: String in pairs:
 		var e := Equipment.make(id)
 		var base := Equipment.make(pairs[id])
@@ -56,8 +56,9 @@ func test_enemy_parts_same_effects_as_ally_gear() -> String:
 			return "%s 행동 유무가 다름" % id
 	var claw := Equipment.make("claw").action as AttackAction
 	var arm := Equipment.make("cutter_arm").action as AttackAction
-	if claw.display_name != "집게질" or arm.display_name != "베기":
+	if claw.display_name != "집게질" or arm.display_name != "절단":
 		return "적 행동 이름 %s / %s" % [claw.display_name, arm.display_name]
-	if [claw.min_range, claw.max_range, claw.damage, claw.charge_steps] != [1, 1, 7, 3] or arm.charge_steps != 2:
+	# 절단 팔은 I-012 에서 와해꾼 견제 공격 (절단: 사거리 1, 피해 2, 1페이즈)
+	if [claw.min_range, claw.max_range, claw.damage, claw.charge_steps] != [1, 1, 7, 3] or [arm.min_range, arm.max_range, arm.damage, arm.charge_steps] != [1, 1, 2, 1]:
 		return "집게질/절단 팔 수치: 집게질 %d~%d 피해 %d 충전 %d" % [claw.min_range, claw.max_range, claw.damage, claw.charge_steps]
 	return ""

@@ -9,6 +9,10 @@ extends RefCounted
 ##    제외: 맵 밖, 적이 서 있는 칸, 다른 적이 이미 고른 칸. 동률은 (행, 열) 순. 아군 칸은 허용(돌진)
 ## ③ 대기
 ## 무력화된(I-007) 적은 계획 없음, 무력화된 아군은 대상·'가장 가까운 아군'에서 제외. 파괴된 장비의 행동은 후보에서 제외
+## 위 ①②③ 은 청소부(기본) 규칙. 역할별 규칙 (I-012):
+##   와해꾼: ① 공격(사거리 1 절단) ② 도약으로 아군 칸에 착지 — 충돌력 낮은 → 가까운 → (행, 열)
+##           ③ 가장 가까운 아군까지 거리를 가장 많이 줄이는 도약 칸 (빈 칸 우선) ④ 대기
+##   수선인: ① 사거리 안 손상된 동료 수복 ② 손상된 동료에게 한 칸 ③ 가장 가까운 동료 곁으로 (인접하면 대기). 공격 안 함
 ## 결정 순서: 적이 선 칸 (행, 열) 순. 기획: design/systems/enemy_ai.md
 
 
@@ -34,13 +38,153 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 	var taken := {}
 	var plans := {}
 	for e in enemies:
-		var order := _attack_order(e, players, enemy_tiles, remaining)
-		if order == null:
-			order = _move_order(map, e, players, enemy_tiles, taken)
-			if order:
-				taken[order.target] = true
+		var order: Order = null
+		match e.role:
+			"disruptor":
+				order = _attack_order(e, players, enemy_tiles, remaining)
+				if order == null:
+					order = _leap_order(map, e, players, enemy_tiles, taken)
+			"mender":
+				order = _mender_order(map, e, all_enemies, players, enemy_tiles, taken)
+			_:
+				order = _attack_order(e, players, enemy_tiles, remaining)
+				if order == null:
+					order = _move_order(map, e, players, enemy_tiles, taken)
+		if order and order.action is MoveAction:
+			taken[order.target] = true
 		plans[e] = order
 	return plans
+
+
+## 와해꾼 ②③: 도약 (I-012). 아군 칸에 착지할 수 있으면 충돌력 낮은 → 가까운 → (행, 열) 아군의 칸.
+## 아니면 가장 가까운 아군까지 거리가 가장 짧아지는 칸 (현재보다 가까워져야 함, 빈 칸 우선, 동률은 (행, 열)).
+static func _leap_order(map: HexMap, e: Character, players: Array[Character], enemy_tiles: Dictionary,
+		taken: Dictionary) -> Order:
+	var leap := e.get_action("leap")
+	if leap == null or not e.can_use_action(leap) or players.is_empty():
+		return null
+	var tiles := leap.get_target_tiles(map, e)
+	var victims: Array[Character] = []
+	for p in players:
+		if p.tile in tiles and not taken.has(p.tile):
+			victims.append(p)
+	if not victims.is_empty():
+		victims.sort_custom(func(a: Character, b: Character) -> bool:
+			if a.collision_power != b.collision_power:
+				return a.collision_power < b.collision_power
+			var da := HexGrid.distance(e.tile, a.tile)
+			var db := HexGrid.distance(e.tile, b.tile)
+			if da != db:
+				return da < db
+			return CollisionResolver._hex_before(a.tile, b.tile))
+		return Order.new(e, leap, victims[0].tile)
+	var player_tiles := {}
+	for p in players:
+		player_tiles[p.tile] = true
+	var current := _nearest(e.tile, players)
+	var best: Variant = null
+	var best_key := []
+	for hex in tiles:
+		if enemy_tiles.has(hex) or taken.has(hex):
+			continue
+		var d := _nearest(hex, players)
+		if d >= current:
+			continue
+		var key := [d, 1 if player_tiles.has(hex) else 0]
+		if best == null or key < best_key or (key == best_key and CollisionResolver._hex_before(hex, best)):
+			best = hex
+			best_key = key
+	return Order.new(e, leap, best) if best != null else null
+
+
+## 수선인 (I-012): 손상된 동료(같은 편, 자신·무력화 포함) 수복 → 다가가기 → 동료 곁으로. 아군을 공격하지 않는다.
+static func _mender_order(map: HexMap, e: Character, allies: Array[Character], players: Array[Character],
+		enemy_tiles: Dictionary, taken: Dictionary) -> Order:
+	var mend: RepairAction = null
+	for a in e.usable_actions():
+		if a is RepairAction:
+			mend = a
+			break
+	var damaged: Array[Character] = []
+	for c in allies:
+		if c.equipment.any(func(q: Equipment) -> bool: return q.durability < q.max_durability):
+			damaged.append(c)
+	damaged.sort_custom(func(a: Character, b: Character) -> bool: return _mend_before(e, a, b))
+	if mend:
+		for c in damaged:
+			if mend.in_range(e, e.tile, c, c.tile):
+				var order := Order.new(e, mend, c.tile, c)
+				order.slot = mend_slot(c)
+				return order
+	if not damaged.is_empty():
+		return _step_toward(map, e, damaged[0].tile, enemy_tiles, taken, players)
+	var others := allies.filter(func(c: Character) -> bool: return c != e)
+	if others.is_empty():
+		return null
+	others.sort_custom(func(a: Character, b: Character) -> bool:
+		var da := HexGrid.distance(e.tile, a.tile)
+		var db := HexGrid.distance(e.tile, b.tile)
+		return da < db if da != db else CollisionResolver._hex_before(a.tile, b.tile))
+	if HexGrid.distance(e.tile, others[0].tile) <= 1:
+		return null  # 이미 곁에 있음 → 대기
+	return _step_toward(map, e, others[0].tile, enemy_tiles, taken, players)
+
+
+## 수복 대상 우선순위: 무력화 → 파괴된 장비가 있는 → 잃은 체력 큰 → 가까운 → (행, 열).
+static func _mend_before(e: Character, a: Character, b: Character) -> bool:
+	if a.is_incapacitated() != b.is_incapacitated():
+		return a.is_incapacitated()
+	var ba := a.equipment.any(func(q: Equipment) -> bool: return q.is_broken())
+	var bb := b.equipment.any(func(q: Equipment) -> bool: return q.is_broken())
+	if ba != bb:
+		return ba
+	var la := a.max_hp - a.hp
+	var lb := b.max_hp - b.hp
+	if la != lb:
+		return la > lb
+	var da := HexGrid.distance(e.tile, a.tile)
+	var db := HexGrid.distance(e.tile, b.tile)
+	if da != db:
+		return da < db
+	return CollisionResolver._hex_before(a.tile, b.tile)
+
+
+## 수복할 장비 슬롯: 파괴된 행동 장비 → 파괴된 장비 → 잃은 체력 큰 장비 → 슬롯 순.
+static func mend_slot(c: Character) -> int:
+	var best := -1
+	var best_key := []
+	for i in c.equipment.size():
+		var q := c.equipment[i]
+		var lost := q.max_durability - q.durability
+		if lost <= 0:
+			continue
+		var key := [0 if q.is_broken() and q.kind == Equipment.Kind.ACTION else 1, 0 if q.is_broken() else 1, -lost]
+		if best < 0 or key < best_key:
+			best = i
+			best_key = key
+	return best
+
+
+## 목표 칸 쪽으로 한 칸 (가까워지는 인접 칸, 아군·적이 선 칸과 다른 적이 고른 칸 제외, 동률은 (행, 열)). 없으면 대기.
+static func _step_toward(map: HexMap, e: Character, goal: Vector2i, enemy_tiles: Dictionary, taken: Dictionary,
+		players: Array[Character]) -> Order:
+	var move := e.get_action("move")
+	if move == null or not e.can_use_action(move):
+		return null
+	var player_tiles := {}
+	for p in players:
+		player_tiles[p.tile] = true
+	var current := HexGrid.distance(e.tile, goal)
+	var best: Variant = null
+	var best_d := current
+	for hex in HexGrid.neighbors(e.tile):
+		if not map.has_tile(hex) or enemy_tiles.has(hex) or taken.has(hex) or player_tiles.has(hex):
+			continue
+		var d := HexGrid.distance(hex, goal)
+		if d < best_d or (d == best_d and best != null and CollisionResolver._hex_before(hex, best)):
+			best = hex
+			best_d = d
+	return Order.new(e, move, best) if best != null else null
 
 
 static func _attack_order(e: Character, players: Array[Character], enemy_tiles: Dictionary,

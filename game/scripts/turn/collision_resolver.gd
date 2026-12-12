@@ -111,6 +111,23 @@ static func direction_index(from: Vector2i, to: Vector2i) -> int:
 	return HexGrid.DIRECTIONS.find(to - from)
 
 
+## 진입 방향 (I-012 도약): 인접하면 정확한 방향, 멀면(거리 2 도약) 화면상 각도가 가장 가까운 방향
+## (정확히 두 방향 사이면 앞 인덱스). 같은 칸이면 -1.
+static func approx_direction(from: Vector2i, to: Vector2i) -> int:
+	var exact := direction_index(from, to)
+	if exact >= 0 or from == to:
+		return exact
+	var v := HexGrid.axial_to_pixel(to - from, 1.0).normalized()
+	var best := -1
+	var best_dot := -INF
+	for i in HexGrid.DIRECTIONS.size():
+		var dot := v.dot(HexGrid.axial_to_pixel(HexGrid.DIRECTIONS[i], 1.0).normalized())
+		if dot > best_dot + 0.0001:
+			best_dot = dot
+			best = i
+	return best
+
+
 # --- 내부 ---------------------------------------------------------------
 
 func _resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary) -> Dictionary:
@@ -164,7 +181,7 @@ func _resolve_tile(tile: Vector2i) -> void:
 	# ③ 진 캐릭터의 밀림 방향
 	var owner_dir := -1
 	if owner != null and _is_arrival(owner):
-		owner_dir = direction_index(_start[owner], tile)
+		owner_dir = approx_direction(_start[owner], tile)
 	# ④ 처리 순서: 기본 충돌력 높은 순 → 출발 칸 (행, 열) 순
 	var losers := group.filter(func(k: Variant) -> bool: return k != owner)
 	losers.sort_custom(_loser_before)
@@ -173,7 +190,7 @@ func _resolve_tile(tile: Vector2i) -> void:
 			continue  # 앞선 연쇄로 이미 제거·이동됨
 		var dir := owner_dir
 		if dir < 0:
-			dir = direction_index(tile, _start[key])  # 자기 진입 방향의 반대 (출발 칸 쪽)
+			dir = approx_direction(tile, _start[key])  # 자기 진입 방향의 반대 (출발 칸 쪽)
 		if dir < 0:
 			dir = 0  # 안전장치: 원래 캐릭터끼리 겹치는 일은 없음
 		_arrived.erase(key)

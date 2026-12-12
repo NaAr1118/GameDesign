@@ -358,14 +358,14 @@ func _draw_enemy_orders() -> void:
 	if not _enemy_danger.is_empty():
 		_fill_tiles(_enemy_layer, _enemy_danger, Color(enemy_color, danger_fill_alpha), Color(enemy_color, 0.35))
 	for m in _enemy_moves:
-		_draw_move_arrow(_enemy_layer, m[0], m[1], enemy_color)
+		_draw_move_arrow(_enemy_layer, m[0], m[1], enemy_color, m.size() > 2 and m[2] == "leap")
 	for m in _enemy_attacks:
 		_draw_attack_line(_enemy_layer, m, enemy_color)
 
 
 func _draw_arrows() -> void:
 	for m in _arrows:
-		_draw_move_arrow(_arrow_layer, m[0], m[1], arrow_color)
+		_draw_move_arrow(_arrow_layer, m[0], m[1], arrow_color, m.size() > 2 and m[2] == "leap")
 	for m in _attacks:
 		_draw_attack_line(_arrow_layer, m, attack_line_color)
 	for m in _repairs:
@@ -374,8 +374,8 @@ func _draw_arrows() -> void:
 		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
 
 
-## 이동 화살표 + 도착 칸 테두리.
-func _draw_move_arrow(layer: Node2D, from: Vector2i, to: Vector2i, color: Color) -> void:
+## 이동 화살표 + 도착 칸 테두리. leap 이면 화살표 머리 뒤에 작은 호 (도약, I-012).
+func _draw_move_arrow(layer: Node2D, from: Vector2i, to: Vector2i, color: Color, leap := false) -> void:
 	var a := tile_to_local(from)
 	var b := tile_to_local(to)
 	var dir := (b - a).normalized()
@@ -395,6 +395,11 @@ func _draw_move_arrow(layer: Node2D, from: Vector2i, to: Vector2i, color: Color)
 	layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
 	layer.draw_line(start, head_base + dir, color, 5.0)
 	layer.draw_colored_polygon(head, color)
+	if leap:  # 도약 표시: 화살표 몸통 가운데 위로 솟은 호
+		var mid := (start + head_base) / 2.0
+		var up := -side if side.y > 0.0 else side
+		layer.draw_arc(mid + up * 2.0, 12.0, up.angle() - PI * 0.45, up.angle() + PI * 0.45, 10, arrow_outline_color, 6.0, true)
+		layer.draw_arc(mid + up * 2.0, 12.0, up.angle() - PI * 0.45, up.angle() + PI * 0.45, 10, color, 3.0, true)
 
 
 ## 공격 선 + 대상 표시. m = [from, to, kind, area]:

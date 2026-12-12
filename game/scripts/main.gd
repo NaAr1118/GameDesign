@@ -49,6 +49,7 @@ const START_UNITS := [
 	{ "name": "관측수", "team": Character.Team.PLAYER, "col": 1, "row": 3 },
 	{ "name": "유적 파수기", "team": Character.Team.ENEMY, "col": 9, "row": 2 },
 	{ "name": "바위 갑각수", "team": Character.Team.ENEMY, "col": 9, "row": 5 },
+	{ "name": "유적 수복기", "team": Character.Team.ENEMY, "col": 10, "row": 4 },
 ]
 
 var state: State = State.IDLE
@@ -326,9 +327,11 @@ func _show_enemy_plans(fade := false) -> void:
 		var level := turns.security_level(o.actor)
 		if level == 0:
 			if o.action.preview == "arrow":
-				moves.append([o.actor.tile, o.target])
+				moves.append(move_line(o))
 			elif o.action.preview == "attack":
 				attacks.append(attack_line(o))
+			elif o.action.preview == "repair":  # 적 수복 (I-012): 보라 선 + 대상 링
+				attacks.append([o.actor.tile, o.target_tile(), "object", 0])
 		elif level == 1:
 			for t in danger_tiles(o):
 				danger[t] = true
@@ -412,6 +415,13 @@ static func parse_seed(search: String) -> int:
 	var re := RegEx.create_from_string("[?&]seed=(\\d+)")
 	var m := re.search(search)
 	return int(m.get_string(1)) if m else -1
+
+
+## 맵에 그릴 이동 명령: [출발 칸, 도착 칸] (도약이면 세 번째 값 "leap" — 화살표 머리에 호 표시, I-012).
+static func move_line(o: Order) -> Array:
+	if o.action is LeapAction:
+		return [o.actor.tile, o.target, "leap"]
+	return [o.actor.tile, o.target]
 
 
 ## 맵에 그릴 공격 명령: [공격자 칸, 대상 칸(오브젝트면 대상 캐릭터의 칸), 유형, 범위].
@@ -539,7 +549,7 @@ func _on_orders_changed() -> void:
 	var repairs := []
 	for order in turns.get_orders():
 		if order.action.preview == "arrow":
-			moves.append([order.actor.tile, order.target])
+			moves.append(move_line(order))
 		elif order.action.preview == "attack":
 			attacks.append(attack_line(order))
 		elif order.action.preview == "repair":
@@ -650,7 +660,8 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 	var text := "타일 (%d, %d)" % [off.x, off.y]
 	var ch := map.get_character_at(hex)
 	if ch:
-		text += " · %s (%s) · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.hp_text(), ch.collision_power]
+		text += " · %s (%s) · %s · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.role_name(), ch.hp_text(),
+				ch.collision_power]
 		var order := turns.get_order(ch)
 		if order:
 			text += " · 명령: " + order.describe()

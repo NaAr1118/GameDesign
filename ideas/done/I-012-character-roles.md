@@ -1,10 +1,10 @@
 # I-012 캐릭터 역할군 (청소부 · 와해꾼 · 수선인 · 주시자)
 
-- 상태: 📝 todo
+- 상태: ✅ done
 - 작성: 2026-12-12 (아이디어 세션)
 - 관련 시스템: [캐릭터](../../design/systems/character.md), [장비 / 공격](../../design/systems/combat.md), [적 행동](../../design/systems/enemy_ai.md), [선택 / 정보 패널](../../design/systems/selection.md), [충돌](../../design/systems/collision.md)
 - 관련 아이디어: [I-010](../done/I-010-steps-and-charge-actions.md) (**선행** — 페이즈·충전 수치·기술 구성 원칙), [I-011](../done/I-011-enemy-info-security-detection.md) (**선행** — 주시자의 탐지, 관측수)
-- 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
+- 구현: R-025, 빌드 #78, 2026-12-12
 
 ## 의도
 
@@ -142,13 +142,13 @@
 
 ## 완료 기준
 
-- [ ] 모든 캐릭터에 역할군이 있고 패널·호버·색 점에 나온다 (테스트·화면)
-- [ ] 모든 시작 장비가 역할 전용/공용 규칙을 지킨다 (테스트: 표 검사)
-- [ ] 돌격수가 도약 부츠로 거리 1~2 칸에 도약하고, 캐릭터 칸이면 도착 보너스 +2 로 충돌한다 (테스트)
-- [ ] 파수기: 인접 아군 → 절단(1페이즈, 피해 2), 도약으로 아군 칸에 착지 가능 → 충돌력 가장 낮은 아군 칸으로 도약 (테스트)
-- [ ] 수복기가 (10, 4) 에 있고, 손상된 동료를 우선순위대로 수복, 손상이 없으면 동료 곁에 머문다 (테스트)
-- [ ] 수복으로 무력화된 적이 해제된다 (테스트)
-- [ ] verify_web 시나리오로 도약·절단·수복 확인, 콘솔 에러 없음
+- [x] 모든 캐릭터에 역할군이 있고 패널·호버·색 점에 나온다 (테스트·화면) → test_roles::test_roles_shown_in_panel_and_hover, verify_web warrior_panel (색 띠 `와해꾼`, 맵 색 점)
+- [x] 모든 시작 장비가 역할 전용/공용 규칙을 지킨다 (테스트: 표 검사) → test_roles::test_start_loadouts_follow_role_rule
+- [x] 돌격수가 도약 부츠로 거리 1~2 칸에 도약하고, 캐릭터 칸이면 도착 보너스 +2 로 충돌한다 (테스트) → test_roles::test_leap_range_and_arrival_collision, verify_web leap clip (돌격수 (2,3) → (4,3) expect)
+- [x] 파수기: 인접 아군 → 절단(1페이즈, 피해 2), 도약으로 아군 칸에 착지 가능 → 충돌력 가장 낮은 아군 칸으로 도약 (테스트) → test_roles::test_disruptor_ai_cut_leap_onto_weakest_and_approach
+- [x] 수복기가 (10, 4) 에 있고, 손상된 동료를 우선순위대로 수복, 손상이 없으면 동료 곁에 머문다 (테스트) → test_roles::test_start_loadouts_follow_role_rule (배치), test_mender_ai_priorities_and_stays_near
+- [x] 수복으로 무력화된 적이 해제된다 (테스트) → test_roles::test_mender_ai_priorities_and_stays_near (수복 뒤 무력화 해제)
+- [x] verify_web 시나리오로 도약·절단·수복 확인, 콘솔 에러 없음 → verify_web 시나리오(도약 명령·실행, 3페이즈 진행 — 파수기 도약 접근·수복기 이동), no console errors
 
 ## 열린 질문
 
@@ -159,10 +159,17 @@
 
 ## 구현 결과
 
-(구현 세션이 done 으로 옮길 때 채움)
+- 기획서: [roles.md](../../design/systems/roles.md) (새 주 문서), combat.md(장비·시작 장비 표) · enemy_ai.md · collision.md(기본 충돌력·도약 진입 방향) · actions.md · character.md · selection.md · GDD.md 해당 줄.
+- 정한 것: 거리 2 도약의 충돌 진입 방향 = 화면상 각도가 가장 가까운 방향 (정확히 두 방향 사이면 앞 인덱스).
+- 정한 것: 수선인이 다가갈 때 아군·적 칸은 피함 (아군에게 돌진하지 않음). 손상된 동료가 여럿이면 수복 우선순위 첫째에게 다가감.
+- 맵 위 역할 색 점은 원 대신 작은 사각형 (HP 바와 한 묶음으로 그려 그리기 호출을 늘리지 않음).
+- 도약 연출: 0.35초 직선 이동 + 살짝 커졌다 작아지는 뜀. 화살표 몸통 가운데에 솟은 호.
+- 기존 테스트는 `game/tests/fixtures.gd` 의 `TestFixtures.classic` 으로 역할군 이전 배치(돌격수 톱날검, 파수기 청소부, 수복기 없음)를 써서 시나리오를 유지.
+- 남은 미결: 밸런스, 공격 수단 없는 캐릭터만 남을 때의 승패, 역할 심화 (roles.md 미결 사항).
 
 ## 변경 이력
 
 | 날짜 | 세션 | 내용 |
 |---|---|---|
 | 2026-12-12 | 아이디어 | 작성 |
+| 2026-12-12 | 구현 | R-025 구현 완료 (빌드 #78), done 으로 이동 |

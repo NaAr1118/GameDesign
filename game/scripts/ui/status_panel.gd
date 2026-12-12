@@ -1,7 +1,7 @@
 class_name StatusPanel
 extends SlidePanel
 ## 캐릭터 정보 패널 (왼쪽) — 스테이터스 창. 슬라이드·크기는 SlidePanel.
-## 소속 색·이름·소속, 위치·HP·충돌력(무력화면 상태 줄), 장비 슬롯 4줄(장비 체력 `2/3`, 파괴 `— 파괴` 회색, 빈 칸 `—`, 툴팁).
+## 소속 색·이름·역할군(색 띠 + 글자, I-012)·소속, 위치·HP·충돌력(무력화면 상태 줄), 장비 슬롯 4줄(장비 체력 `2/3`, 파괴 `— 파괴` 회색, 빈 칸 `—`, 툴팁).
 ## 조작(행동 버튼·명령)은 오른쪽 ActionPanel.
 ## 기획: design/systems/selection.md
 
@@ -20,6 +20,8 @@ var character: Character
 @onready var _swatch: ColorRect = %Swatch
 @onready var _name: Label = %NameLabel
 @onready var _team: Label = %TeamLabel
+@onready var _role_band: ColorRect = %RoleBand
+@onready var _role: Label = %RoleLabel
 @onready var _info: Label = %InfoLabel
 @onready var _state: Label = %StateLabel
 @onready var _slots: VBoxContainer = %Slots
@@ -41,6 +43,11 @@ func show_character(ch: Character, security := "") -> void:
 	_swatch.color = Character.TEAM_COLORS[ch.team]
 	_name.text = ch.display_name
 	_team.text = ch.team_name()
+	# 역할군 (I-012): 색 띠 + 글자
+	var role_color: Color = Character.ROLE_COLORS.get(ch.role, Color.WHITE)
+	_role_band.color = role_color
+	_role.text = ch.role_name()
+	_role.add_theme_color_override("font_color", role_color)
 	var off := HexGrid.axial_to_offset(ch.tile)
 	_info.text = "위치: (%d, %d)\n%s\n충돌력 %d (이동 시 +%d)" % [off.x, off.y, ch.hp_text(),
 			ch.collision_power, CollisionResolver.ARRIVAL_BONUS]
@@ -81,6 +88,10 @@ func get_slot_texts() -> Array[String]:
 
 func get_slot_tooltip(i: int) -> String:
 	return (_slots.get_child(i) as Label).tooltip_text
+
+
+func get_role_text() -> String:
+	return _role.text
 
 
 func get_info_text() -> String:

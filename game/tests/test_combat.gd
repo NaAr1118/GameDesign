@@ -13,6 +13,7 @@ const TILES_H := 9
 func _make_main() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
 	return main
 
 
@@ -32,6 +33,7 @@ func _setup(main: Node2D, units: Array) -> Dictionary:
 	var by_name := {}
 	for u: Array in units:
 		var ch := Character.create(u[0], u[1])
+		TestFixtures.classic_unit(ch)
 		if u.size() > 3:
 			ch.set_equipment(u[3])
 		map.place_character(ch, u[2])
@@ -85,13 +87,14 @@ func _sum(a: Array) -> int:
 # --- 장비 데이터 ---------------------------------------------------------
 
 func test_equipment_catalog_and_start_loadout() -> String:
-	if Equipment.CATALOG.size() != 15:
+	if Equipment.CATALOG.size() != 18:
 		return "장비 종류 %d" % Equipment.CATALOG.size()
 	var expected := {
-		"돌격수": [13, ["증기 부츠", "톱날검", "황동 방패", "황동 흉갑"], 6, ["move", "slash", "shield_bash"]],
+		"돌격수": [11, ["도약 부츠", "황동 방패", "황동 흉갑"], 6, ["leap", "shield_bash"]],
 		"사수": [7, ["증기 부츠", "증기 소총", "가죽 비행복"], 2, ["move", "shoot"]],
 		"척탄수": [4, ["증기 부츠", "소이탄 투척기"], 2, ["move", "fireball"]],
-		"유적 파수기": [5, ["보행 다리", "절단 팔"], 3, ["move", "slash"]],
+		"유적 파수기": [5, ["도약 다리", "절단 팔"], 3, ["leap", "cut"]],
+		"유적 수복기": [4, ["보행 다리", "수복 팔"], 2, ["move", "mend"]],
 		"바위 갑각수": [9, ["다리", "집게", "바위 껍질"], 7, ["move", "pinch"]],
 	}
 	for n: String in expected:

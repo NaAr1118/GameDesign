@@ -12,6 +12,7 @@ const X := Character.Team.ENEMY
 func _make_main() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
 	return main
 
 
@@ -24,6 +25,7 @@ func _setup(main: Node2D, units: Array) -> Dictionary:
 	var by_name := {}
 	for u: Array in units:
 		var ch := Character.create(u[0], u[1])
+		TestFixtures.classic_unit(ch)
 		if u.size() > 3:
 			ch.set_equipment(u[3])
 		map.place_character(ch, u[2])
@@ -74,9 +76,9 @@ func test_equipment_durability_table_and_hp_sum() -> String:
 		if e.max_durability != expect[id] or e.durability != expect[id]:
 			return "%s 체력 %d/%d" % [id, e.durability, e.max_durability]
 	var ch := Character.create("돌격수", P)
-	ch.equipment[1].durability = 0  # 톱날검 파괴
+	ch.equipment[0].durability = 0  # 도약 부츠 파괴 (I-012 돌격수: 도약 부츠 3·황동 방패 4·황동 흉갑 4)
 	var err := ""
-	if ch.hp != 10 or ch.max_hp != 13 or ch.hp_text() != "HP 10/13":
+	if ch.hp != 8 or ch.max_hp != 11 or ch.hp_text() != "HP 8/11":
 		err = "HP 합: %s" % ch.hp_text()
 	ch.free()
 	return err
