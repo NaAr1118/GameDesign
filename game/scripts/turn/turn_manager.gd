@@ -126,9 +126,7 @@ func cancel_order(ch: Character) -> void:
 
 ## 이전 페이즈부터 충전 중인지 (아군·적). 충전 중이면 명령을 받지 않는다.
 func is_charging(ch: Character) -> bool:
-	var o: Order = _orders.get(ch)
-	if o == null and _enemy_plans.has(ch):
-		o = _enemy_plans[ch]
+	var o := get_any_order(ch)
 	return o != null and o.is_locked()
 
 
@@ -228,11 +226,11 @@ func execute_phase(map: HexMap) -> void:
 	orders_changed.emit()
 	last_result = compute_collisions(map, orders, rng)
 	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
-	var attack_list := attack_order_list(orders)
-	var repair_list := repair_order_list(orders)
+	var attack_list := orders_of(orders, AttackAction)
+	var repair_list := orders_of(orders, RepairAction)
 	var attacks := attack_orders(attack_list)
 	var repairs := repair_orders(repair_list)  # 수리도 오브젝트 지정형 — 같은 규칙으로 취소 (I-008)
-	var detect_list := detect_order_list(orders)  # 탐지 (I-011): 정밀은 오브젝트 지정형 — 같은 규칙으로 취소
+	var detect_list := orders_of(orders, DetectAction)  # 탐지 (I-011): 정밀은 오브젝트 지정형 — 같은 규칙으로 취소
 	var detects := detect_orders(detect_list)
 	var start := {}
 	for ch in map.get_characters():
@@ -419,20 +417,12 @@ static func compute_collisions(map: HexMap, orders: Array[Order], rng: RandomNum
 	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set(), rng)
 
 
-## 공격 명령만 고른 목록 (attack_orders 와 같은 순서).
-static func attack_order_list(orders: Array[Order]) -> Array[Order]:
+## 행동 종류(AttackAction·RepairAction·DetectAction 등)가 같은 명령만 원래 순서대로 고른 목록.
+## attack_orders / repair_orders / detect_orders 와 같은 순서라 AttackTracker 취소 번호를 그대로 맞출 수 있다.
+static func orders_of(orders: Array[Order], action_type: Script) -> Array[Order]:
 	var result: Array[Order] = []
 	for o in orders:
-		if o.action is AttackAction:
-			result.append(o)
-	return result
-
-
-## 탐지 명령만 고른 목록 (detect_orders 와 같은 순서).
-static func detect_order_list(orders: Array[Order]) -> Array[Order]:
-	var result: Array[Order] = []
-	for o in orders:
-		if o.action is DetectAction:
+		if is_instance_of(o.action, action_type):
 			result.append(o)
 	return result
 
@@ -469,15 +459,6 @@ func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
 			hits.append(o.target_character)
 			mark_detected(o.target_character, 0)
 		result.append({ "actor": o.actor, "wide": a.is_wide(), "hits": hits })
-	return result
-
-
-## 수리 명령만 고른 목록 (repair_orders 와 같은 순서).
-static func repair_order_list(orders: Array[Order]) -> Array[Order]:
-	var result: Array[Order] = []
-	for o in orders:
-		if o.action is RepairAction:
-			result.append(o)
 	return result
 
 

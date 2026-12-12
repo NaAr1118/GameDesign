@@ -6,7 +6,7 @@ extends SceneTree
 ## 테스트 도중 SCRIPT ERROR 가 나면 (Godot 가 오류만 찍고 계속 진행해 "" 를 반환해도) 실패로 센다.
 ## 테스트 밖(테스트가 끝난 뒤 지연 호출 등)에서 난 SCRIPT ERROR 도 마지막에 실패로 센다.
 
-const TIMEOUT_SEC := 120.0
+const TIMEOUT_SEC := 300.0  # 전체 실행이 1분 남짓 (연출을 실제 시간으로 기다림) — 여유 있게
 const MAX_ERRORS_SHOWN := 3
 
 

@@ -1,22 +1,10 @@
-extends Node
+extends GameTest
 ## 턴: 명령 접수 / 재명령 교체 / 일제 실행 / 턴 배너 테스트.
 
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	return main
 
 
-func _wait(sec: float) -> void:
-	await get_tree().create_timer(sec).timeout
-
-
-func _unit(main: Node2D, unit_name: String) -> Character:
-	for ch in main.map.get_characters():
-		if ch.display_name == unit_name:
-			return ch
-	return null
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 ## UI 흐름 그대로 명령 접수: 선택 → 이동 버튼 → 대상 칸.
@@ -192,5 +180,32 @@ func test_turn_banner_path() -> String:
 	await _wait(TurnBanner.HOLD_SEC + TurnBanner.MOVE_OUT_SEC)
 	if err == "" and (banner.visible or banner.position.x < view.x):
 		err = "오른쪽 화면 밖으로 사라지지 않음"
+	main.queue_free()
+	return err
+
+
+## R-026: 행동 종류별 명령 목록은 원래 순서를 지킨다 (AttackTracker 취소 번호와 맞춤).
+func test_orders_of_filters_by_action_type_in_order() -> String:
+	var main := _make_main()
+	var a := _unit(main, "돌격수")
+	var b := _unit(main, "사수")
+	var c := _unit(main, "척탄수")
+	var mech := _unit(main, "정비공")
+	var orders: Array[Order] = [
+		Order.new(b, b.get_action("shoot"), c.tile, c),
+		Order.new(a, a.actions[0], a.tile + Vector2i(1, 0)),
+		Order.new(mech, mech.get_action("repair"), a.tile, a),
+		Order.new(c, c.get_action("fireball"), a.tile),
+	]
+	var err := ""
+	var attacks := TurnManager.orders_of(orders, AttackAction)
+	var repairs := TurnManager.orders_of(orders, RepairAction)
+	var moves := TurnManager.orders_of(orders, MoveAction)
+	if attacks.size() != 2 or attacks[0].actor != b or attacks[1].actor != c:
+		err = "공격 목록 %s" % [attacks.map(func(o: Order) -> String: return o.actor.display_name)]
+	elif repairs.size() != 1 or repairs[0].actor != mech:
+		err = "수리 목록 %d개" % repairs.size()
+	elif moves.size() != 1 or moves[0].actor != a:
+		err = "이동 목록 %d개" % moves.size()
 	main.queue_free()
 	return err

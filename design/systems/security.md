@@ -2,7 +2,7 @@
 
 - 상태: ✅ 구현
 - 관련 요청: R-024 (아이디어 [I-011](../../ideas/done/I-011-enemy-info-security-detection.md))
-- 코드: `game/scripts/turn/turn_manager.gd` (보안 단계·탐지 표식·`apply_detects`), `game/scripts/actions/detect_action.gd`, `game/scripts/turn/detect_player.gd` (탐지 연출), `game/scripts/main.gd` (단계별 예고 표시·호버·패널), `game/scripts/hex/hex_map.gd` (위험 범위·번쩍임), `game/scripts/units/character.gd` (`SECURITY`, 눈 아이콘)
+- 코드: `game/scripts/turn/turn_manager.gd` (보안 단계·탐지 표식·`apply_detects`), `game/scripts/actions/detect_action.gd`, `game/scripts/turn/detect_player.gd` (탐지 연출), `game/scripts/ui/order_view.gd` (단계별 예고 표시·호버·패널 글자), `game/scripts/main.gd` (표시 갱신), `game/scripts/hex/hex_map.gd` (위험 범위·번쩍임), `game/scripts/units/character.gd` (`SECURITY`, 눈 아이콘)
 - 테스트: `game/tests/test_security.gd`
 
 ## 목적

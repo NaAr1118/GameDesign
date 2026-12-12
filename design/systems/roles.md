@@ -3,7 +3,7 @@
 - 상태: ✅ 구현
 - 관련 요청: R-025 (아이디어 [I-012](../../ideas/done/I-012-character-roles.md))
 - 코드: `game/scripts/units/character.gd` (`ROLE`·`ROLE_NAMES`·`ROLE_COLORS`, 역할 색 점), `game/scripts/units/equipment.gd` (`role`, 새 장비), `game/scripts/actions/leap_action.gd` (도약), `game/scripts/turn/enemy_ai.gd` (역할별 AI), `game/scripts/turn/collision_resolver.gd` (`approx_direction`), `game/scripts/ui/status_panel.gd` (역할 줄)
-- 테스트: `game/tests/test_roles.gd` (기존 테스트는 `game/tests/fixtures.gd` 의 `TestFixtures.classic` 으로 역할군 이전 배치를 씀)
+- 테스트: `game/tests/test_roles.gd` (기존 테스트는 `game/tests/game_test.gd` 의 `GameTest`(`classic = true`) 로 역할군 이전 배치를 씀)
 
 ## 목적
 

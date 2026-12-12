@@ -1,25 +1,11 @@
-extends Node
+extends GameTest
 ## 캐릭터 선택 → 정보 패널 → 이동 명령 흐름 테스트.
 
 const Main := preload("res://scripts/main.gd")
 
 
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	return main
-
-
-func _wait(sec: float = 0.5) -> void:
-	await get_tree().create_timer(sec).timeout
-
-
-func _unit(main: Node2D, unit_name: String) -> Character:
-	for ch in main.map.get_characters():
-		if ch.display_name == unit_name:
-			return ch
-	return null
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 ## I-001: 캐릭터가 있는 인접 칸도 이동 대상 (맵 밖만 제외).

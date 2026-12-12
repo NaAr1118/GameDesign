@@ -2,7 +2,7 @@
 
 - 상태: ✅ 구현
 - 관련 요청: R-003, R-004, R-005, R-007, R-008, R-009, R-021 (패널 역할 분리)
-- 코드: `game/scripts/main.gd` (상태 흐름, 카메라), `game/scripts/ui/slide_panel.gd` (패널 공통 슬라이드), `game/scripts/ui/status_panel.gd` + `game/scenes/ui/status_panel.tscn` (왼쪽 캐릭터 정보), `game/scripts/ui/action_panel.gd` + `game/scenes/ui/action_panel.tscn` (오른쪽 전투 · 조작)
+- 코드: `game/scripts/main.gd` (상태 흐름, 카메라), `game/scripts/ui/order_view.gd` (호버 타일 정보·예정 행동 글자), `game/scripts/ui/slide_panel.gd` (패널 공통 슬라이드), `game/scripts/ui/status_panel.gd` + `game/scenes/ui/status_panel.tscn` (왼쪽 캐릭터 정보), `game/scripts/ui/action_panel.gd` + `game/scenes/ui/action_panel.tscn` (오른쪽 전투 · 조작)
 - 테스트: `game/tests/test_selection.gd`
 
 ## 목적

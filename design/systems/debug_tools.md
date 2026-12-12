@@ -1,8 +1,8 @@
 # 디버그 / 성능 도구
 
 - 상태: ✅ 구현
-- 관련 요청: R-004, R-011, R-022 (테스트 실행기 스크립트 오류 감지)
-- 코드: `game/scripts/debug/perf_overlay.gd` (autoload `PerfOverlay`), `game/scripts/debug/web_debug.gd` (autoload `WebDebug`), `tools/perf_web.js`, `tools/verify_web.js`, `game/tests/run_tests.gd` + `tools/run_tests.sh` (헤드리스 테스트 실행기)
+- 관련 요청: R-004, R-011, R-022 (테스트 실행기 스크립트 오류 감지), R-026 (테스트 공용 바탕·코드 정리)
+- 코드: `game/scripts/debug/perf_overlay.gd` (autoload `PerfOverlay`), `game/scripts/debug/web_debug.gd` (autoload `WebDebug`), `tools/perf_web.js`, `tools/verify_web.js`, `game/tests/run_tests.gd` + `tools/run_tests.sh` (헤드리스 테스트 실행기), `game/tests/game_test.gd` (테스트 공용 바탕 `GameTest`)
 - 테스트: `game/tests/test_performance.gd` (성능 구조 회귀 테스트), `game/tests/test_web_debug.gd`, `game/tests/test_runner.gd`
 
 ## 목적
@@ -64,7 +64,18 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 | 대상 | `game/tests/test_*.gd` 의 `test_*` 메서드. 실패 시 사유 문자열, 성공 시 `""` 반환 |
 | 실패로 세는 것 | ① 사유 문자열 반환 ② 문자열이 아닌 값(오류로 중단) ③ 스크립트 파싱 실패 ④ **테스트 도중 SCRIPT ERROR** — Godot 는 없는 키 읽기 같은 오류를 찍고 계속 진행해 `""` 를 반환할 수 있으므로, 엔진 로그(`OS.add_logger`)로 받아 그 테스트를 실패 처리. 출력: `FAIL 파일::테스트 — SCRIPT ERROR N개: 문구 (파일:줄 함수)` (최대 3개) ⑤ **테스트 밖 SCRIPT ERROR** (테스트가 끝난 뒤 지연 호출 등) — 마지막에 `FAIL 테스트 밖 SCRIPT ERROR N개` 한 줄 |
 | 세지 않는 것 | 엔진 경고·`push_error` 등 스크립트 오류가 아닌 로그 |
-| 제한 시간 | 120초 (넘으면 `TIMEOUT`, 종료 코드 2). 실패가 있으면 종료 코드 1 |
+| 제한 시간 | 300초 (넘으면 `TIMEOUT`, 종료 코드 2). 실패가 있으면 종료 코드 1. 전체 실행은 1분 남짓 — 연출을 실제 시간으로 기다리기 때문 |
+
+### 테스트 공용 바탕 (game/tests/game_test.gd, R-026)
+
+게임 씬을 쓰는 테스트 파일은 `extends GameTest` 로 같은 도우미를 쓴다 (파일마다 복사하지 않음). 파일 이름이 `test_` 로 시작하지 않아 실행기가 테스트로 돌리지 않는다.
+
+| 항목 | 내용 |
+|---|---|
+| 상수 | 헥스 6방향 `E NE NW W SW SE`, 기준 칸 `O` = axial (5, 4), 팀 `P`(아군) / `X`(적) |
+| 도우미 | `_make_main()` 메인 씬 생성, `_setup(main, [[이름, 팀, 칸, (장비|null), (보안)], …])` 맵을 비우고 그 캐릭터만 배치 → 이름 → 캐릭터, `_unit`, `_execute`(한 페이즈), `_execute_phases(n)`(적 대기), `_wait`, `_far(열, 행)`, `_g`/`_sum`(AttackResolver 입력) |
+| 파일별 설정 | `_init()` 에서: `classic = true` — I-012 역할군 이전 배치(돌격수 톱날검, 유적 파수기 청소부, 유적 수복기 없음, `classic_units`), `reveal_all = true` — 모든 적 보안 0단계(예고 표시 규칙 테스트), `setup_plans` — `_setup` 뒤 적 계획 `CLEAR`(기본, 적 대기) / `REPLAN`(새로 세움) / `KEEP` |
+| 새 테스트 파일 | 게임 씬이 필요하면 `extends GameTest`, 순수 계산만이면 `extends Node` 도 됨 |
 
 ## 성능 원칙 (R-004 에서 정함)
 
@@ -82,3 +93,4 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 | 2026-12-12 | R-010 | perf_web.js 충돌 구간 추가, verify_web.js 영상 녹화 옵션(`VERIFY_VIDEO`), `충돌!` 글자·`!` 마커 prewarm |
 | 2026-12-12 | R-011 | 작업 시간 단축: WebDebug 질의 창구, verify_web.js 이름·타일 지정/준비 감지/waitIdle/expect/clip, perf_web.js 기준값 저장·비교 |
 | 2026-12-12 | R-022 | 테스트 실행기: 테스트 도중·테스트 밖 SCRIPT ERROR 를 실패로 셈 (`OS.add_logger`), 실행기 절 추가 |
+| 2026-12-12 | R-026 | 코드·파일 구조 정리 (게임 동작 변경 없음): 테스트 공용 바탕 `GameTest`(`fixtures.gd` 대체, 14개 파일의 반복 도우미 제거), 실행기 제한 시간 300초, `main.gd` 의 예고·호버 글자 계산을 `ui/order_view.gd`(`OrderView`)로 분리, `TurnManager.orders_of` 로 행동 종류별 목록 함수 통합, 기획서의 없는 파일·옛 함수명 참조 수정 |

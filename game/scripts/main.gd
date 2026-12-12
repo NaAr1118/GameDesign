@@ -279,22 +279,6 @@ func execute_orders() -> void:
 	_start_enemy_phase()
 
 
-## 정보 패널의 보안 줄 (I-011): 적만 `보안 2`, 탐지 중이면 `보안 2 → 0 (탐지)`.
-func security_text(ch: Character) -> String:
-	if ch.team != Character.Team.ENEMY:
-		return ""
-	var base := turns.base_security(ch)
-	if turns.is_detected(ch):
-		return "보안 %d → %d (탐지)" % [base, turns.security_level(ch)]
-	return "보안 %d" % base
-
-
-## 보안 단계별 예정 행동 글자 (I-011)
-const HIDDEN_TARGET := " — 대상 숨김"
-const UNKNOWN_SIGN := "? (%d페이즈 후)"
-const UNKNOWN_PLAN := "알 수 없음"
-const DANGER_TEXT := "%s %s (대상 미상)"
-
 ## 화면 위 표시 `턴 N · 페이즈 s/9 · 명령 단계` (executing 이면 `수행 단계`).
 func phase_text(executing: bool) -> String:
 	return PHASE_TEXT % [turns.turn, turns.phase, TurnManager.PHASES_PER_TURN,
@@ -318,89 +302,18 @@ func _refresh_charges() -> void:
 
 
 ## 적 예정 행동 표시: 보라 화살표·선(맵) + 머리 위 표지. 계획이 바뀌었을 때만 다시 그림.
-## 보안 단계(I-011)에 따라: 0 = 전부, 1 = 대상 숨김(선 대신 위험 범위, 표지는 기술 이름), 2 = 표지 `? N`, 3 = 없음.
+## 보안 단계(I-011)별로 보이는 만큼만 — OrderView.enemy_lines / intent_text.
 func _show_enemy_plans(fade := false) -> void:
-	var moves := []
-	var attacks := []
-	var danger := {}
-	for o in turns.get_enemy_orders():
-		var level := turns.security_level(o.actor)
-		if level == 0:
-			if o.action.preview == "arrow":
-				moves.append(move_line(o))
-			elif o.action.preview == "attack":
-				attacks.append(attack_line(o))
-			elif o.action.preview == "repair":  # 적 수복 (I-012): 보라 선 + 대상 링
-				attacks.append([o.actor.tile, o.target_tile(), "object", 0])
-		elif level == 1:
-			for t in danger_tiles(o):
-				danger[t] = true
-	var lines := { "moves": moves, "attacks": attacks, "danger": danger.keys() }
-	var changed := fade or lines != map.get_enemy_order_lines()
-	if changed:
-		map.set_enemy_orders(moves, attacks, fade, danger.keys())
+	var lines := OrderView.enemy_lines(map, turns)
+	if fade or lines != map.get_enemy_order_lines():
+		map.set_enemy_orders(lines.moves, lines.attacks, fade, lines.danger)
 	for ch in map.get_characters():
 		if ch.team != Character.Team.ENEMY:
 			continue
-		var intent := intent_text(ch)
+		var intent := OrderView.intent_text(turns, ch)
 		if fade or intent != ch.get_intent():
 			ch.set_intent(intent, fade)
 		ch.set_detected(turns.is_detected(ch) and state != State.BUSY)  # 탐지 결과는 다음 페이즈 명령 단계부터
-
-
-## 보안 1단계 적의 위험 범위: 그 공격 기술로 지금 위치에서 닿는 칸 (범위형은 범위까지). 공격이 아니면 없음.
-func danger_tiles(o: Order) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
-	if not o.action is AttackAction:
-		return result
-	var a := o.action as AttackAction
-	var seen := {}
-	for t in map.get_tiles():
-		if a.in_range(o.actor.tile, t):
-			var covered: Array[Vector2i] = [t]
-			if a.area > 0:
-				covered = a.area_tiles(t)
-			for u in covered:
-				if map.has_tile(u) and not seen.has(u):
-					seen[u] = true
-					result.append(u)
-	return result
-
-
-## 머리 위 예정 행동 표지 (보안 단계별). 계획이 없으면(무력화) "".
-func intent_text(ch: Character) -> String:
-	if not turns.has_enemy_plan(ch):
-		return ""
-	var o := turns.get_enemy_plan(ch)
-	match turns.security_level(ch):
-		0, 1:
-			return o.action.display_name if o else "대기"
-		2:
-			return "? %d" % remaining_of(o)
-	return ""
-
-
-## 효과까지 남은 페이즈 (이번 페이즈에 끝나면 1, 대기도 1).
-static func remaining_of(o: Order) -> int:
-	return 1 if o == null else o.charge_total - o.charge_step + 1
-
-
-## 플레이어에게 보이는 적 예정 행동 설명 (호버·패널, 보안 단계별, I-011).
-func visible_plan_text(ch: Character) -> String:
-	var o := turns.get_enemy_plan(ch)
-	match turns.security_level(ch):
-		0:
-			return plan_text(o)
-		1:
-			if o == null:
-				return "대기"
-			var text := o.action.display_name
-			if o.is_charge():
-				text += " (충전 %d/%d)" % [o.charge_step, o.charge_total]
-			return text + HIDDEN_TARGET
-		2:
-			return UNKNOWN_SIGN % remaining_of(o)
-	return UNKNOWN_PLAN
 
 
 ## 주소 검색 문자열에서 `security=N` (음수 가능, I-011 전투 보정). 없으면 0.
@@ -415,31 +328,6 @@ static func parse_seed(search: String) -> int:
 	var re := RegEx.create_from_string("[?&]seed=(\\d+)")
 	var m := re.search(search)
 	return int(m.get_string(1)) if m else -1
-
-
-## 맵에 그릴 이동 명령: [출발 칸, 도착 칸] (도약이면 세 번째 값 "leap" — 화살표 머리에 호 표시, I-012).
-static func move_line(o: Order) -> Array:
-	if o.action is LeapAction:
-		return [o.actor.tile, o.target, "leap"]
-	return [o.actor.tile, o.target]
-
-
-## 맵에 그릴 공격 명령: [공격자 칸, 대상 칸(오브젝트면 대상 캐릭터의 칸), 유형, 범위].
-static func attack_line(o: Order) -> Array:
-	var a := o.action as AttackAction
-	return [o.actor.tile, o.target_tile(), "object" if a.is_object() else "tile", a.area]
-
-
-## 적 예정 행동 설명: `베기 → (열, 행) 피해 3`, `이동 → (열, 행)`, `대기`.
-static func plan_text(o: Order) -> String:
-	if o == null:
-		return "대기"
-	var text := o.describe()
-	if o.action is AttackAction:
-		text += " 피해 %d" % (o.action as AttackAction).damage
-	if o.is_charge():
-		text += " (%d페이즈 중 %d)" % [o.charge_total, o.charge_step]
-	return text
 
 
 ## 승부가 남: 입력을 모두 막고 결과 배너를 중앙에 띄운다 (턴 증가·턴 배너 없음).
@@ -538,25 +426,14 @@ func _refresh_panel() -> void:
 	elif selected.actions.is_empty():
 		note = "행동 장비가 없어 명령할 수 없습니다."
 	var order := turns.get_order(selected)
-	var plan := visible_plan_text(selected) if turns.has_enemy_plan(selected) else ""
+	var plan := OrderView.visible_plan_text(turns, selected) if turns.has_enemy_plan(selected) else ""
 	panel.show_character(selected, usable, note, order.describe() if order else "", plan, reasons)
-	status_panel.show_character(selected, security_text(selected))
+	status_panel.show_character(selected, OrderView.security_text(turns, selected))
 
 
 func _on_orders_changed() -> void:
-	var moves := []
-	var attacks := []
-	var repairs := []
-	for order in turns.get_orders():
-		if order.action.preview == "arrow":
-			moves.append(move_line(order))
-		elif order.action.preview == "attack":
-			attacks.append(attack_line(order))
-		elif order.action.preview == "repair":
-			repairs.append([order.actor.tile, order.target_tile()])
-		elif order.action.preview == "detect":  # 탐지 (I-011): 초록 선 + 링, 광역은 자기 둘레 링만
-			repairs.append([order.actor.tile, order.target_tile() if order.is_object() else order.actor.tile])
-	map.set_order_arrows(moves, turns.predict_collisions(map), attacks, repairs)
+	var lines := OrderView.player_lines(turns.get_orders())
+	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs)
 	_show_enemy_plans()
 	_refresh_charges()
 	map.refresh_hover()
@@ -656,51 +533,7 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 		info_label.text = ""
 		_update_friendly_fire_hint(hex)
 		return
-	var off := HexGrid.axial_to_offset(hex)
-	var text := "타일 (%d, %d)" % [off.x, off.y]
-	var ch := map.get_character_at(hex)
-	if ch:
-		text += " · %s (%s) · %s · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.role_name(), ch.hp_text(),
-				ch.collision_power]
-		var order := turns.get_order(ch)
-		if order:
-			text += " · 명령: " + order.describe()
-			if order.is_charge():
-				text += " · 충전: %s (%d/%d)" % [order.action.display_name, order.charge_step, order.charge_total]
-		if turns.has_enemy_plan(ch):
-			text += " · 예정: " + visible_plan_text(ch)
-		var fixes: Array[String] = []
-		for o in turns.get_orders():
-			var e := o.slot_equipment()
-			if e and o.target_character == ch:
-				fixes.append("%s +%d" % [e.display_name, (o.action as RepairAction).amount])
-		if not fixes.is_empty():
-			text += " · 수리 예정: " + ", ".join(fixes)
-	var warnings := map.get_collision_warnings()
-	if warnings.has(hex):
-		text += " · 충돌 예상 (%d명)" % warnings[hex]
-	var threats: Array[String] = []
-	var dangers: Array[String] = []
-	for o in turns.get_enemy_orders():
-		if not o.action is AttackAction:
-			continue
-		var a := o.action as AttackAction
-		var level := turns.security_level(o.actor)
-		if level == 1 and hex in danger_tiles(o):
-			dangers.append(DANGER_TEXT % [o.actor.display_name, a.display_name])
-		if level != 0:
-			continue  # 0단계 적의 공격만 대상 공개
-		var center := o.target_tile()
-		if a.is_object() or a.area == 0:
-			if center == hex:
-				threats.append("%s %s (피해 %d)" % [o.actor.display_name, a.display_name, a.damage])
-		elif hex in a.area_tiles(center):
-			threats.append("%s %s (피해 %d) (범위)" % [o.actor.display_name, a.display_name, a.damage])
-	if not threats.is_empty():
-		text += " · 적 공격 예정: " + ", ".join(threats)
-	if not dangers.is_empty():
-		text += " · 위험: " + ", ".join(dangers)
-	info_label.text = text
+	info_label.text = OrderView.tile_info(map, turns, hex)
 	_update_friendly_fire_hint(hex)
 
 

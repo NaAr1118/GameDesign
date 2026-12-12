@@ -1,70 +1,9 @@
-extends Node
+extends GameTest
 ## 장비 체력 · 무력화 (I-007): 장비별 체력, 무작위 피해 분배(시드), 파괴 즉시 효과, 무력화·3턴 제거, 승패.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비)] 만 둔다. 적 계획은 지운다.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		TestFixtures.classic_unit(ch)
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main.turns.clear_enemy_plans()
-	return by_name
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
-
-
-## n 페이즈 진행 (I-010). 페이즈마다 적 계획을 지워 적은 그 자리에 둔다.
-func _execute_phases(main: Node2D, n: int) -> void:
-	for k in n:
-		if main.turns.is_game_over():
-			return
-		main.turns.clear_enemy_plans()
-		await _execute(main)
-
-
-func _g(durs: Array, reds: Array = []) -> Array:
-	var list: Array = []
-	for i in durs.size():
-		list.append({ "id": "boots", "dur": durs[i], "red": reds[i] if i < reds.size() else 0 })
-	return list
-
-
-func _sum(a: Array) -> int:
-	var t := 0
-	for v: int in a:
-		t += v
-	return t
-
-
-func _far(col: int, row: int) -> Vector2i:
-	return HexGrid.offset_to_axial(col, row)
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 # --- 장비 체력 -------------------------------------------------------------
@@ -301,7 +240,7 @@ func test_enemy_ai_ignores_incapacitated_allies() -> String:
 	var plan: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	var err := ""
 	if plan == null or plan.action.id != "move" or plan.target != O + W:
-		err = "무력화 사수 대신 돌격수에게 다가가야 함: %s" % main.plan_text(plan)
+		err = "무력화 사수 대신 돌격수에게 다가가야 함: %s" % OrderView.plan_text(plan)
 	# 무력화된 적은 계획 없음
 	(u["유적 파수기"] as Character).set_total_hp(0)
 	main._start_enemy_phase()

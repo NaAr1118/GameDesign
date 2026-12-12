@@ -1,21 +1,9 @@
-extends Node
+extends GameTest
 ## 승리 / 패배 (I-003): 판정 함수, 제거 즉시 판정·연출 중단, 종료 상태 입력 차단.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const NW := Vector2i(0, -1)
-const SW := Vector2i(-1, 1)
-const SE := Vector2i(0, 1)
 
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
-
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
+func _init() -> void:
+	setup_plans = Plans.KEEP
 
 
 func _chars(teams: Array) -> Array[Character]:
@@ -46,20 +34,6 @@ func test_judge_outcomes() -> String:
 			return "%s → %s (기대 %s)" % [c[0], TurnManager.Outcome.keys()[got],
 					TurnManager.Outcome.keys()[c[1]]]
 	return ""
-
-
-## 맵을 비우고 지정 캐릭터만 둔다: [이름, 팀, 칸] 목록 → 이름 → 캐릭터.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	return by_name
 
 
 func test_player_stops_after_deciding_removal() -> String:
@@ -122,12 +96,6 @@ func _pin_scenario(main: Node2D, victim: Array, wall_team: Character.Team) -> Di
 	turns.set_order(Order.new(u["공격"], u["공격"].actions[0], a))
 	turns.set_order(Order.new(u["보충"], u["보충"].actions[0], a + W))
 	return u
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
 
 
 func test_last_enemy_removed_victory_and_input_blocked() -> String:

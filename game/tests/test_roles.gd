@@ -1,41 +1,10 @@
-extends Node
+extends GameTest
 ## 캐릭터 역할군 (I-012): 역할 표시(패널·호버), 역할 전용/공용 장비 규칙, 도약(거리 1~2, 도착 충돌),
 ## 유적 파수기(와해꾼) AI — 절단·아군 칸 도약·다가가는 도약, 유적 수복기(수선인) AI — 수복 우선순위·곁에 머묾·무력화 해제.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비)] 만 둔다. 적 계획은 새로 정한다.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		if u.size() > 3 and u[3] != null:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main._start_enemy_phase()
-	return by_name
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
+func _init() -> void:
+	setup_plans = Plans.REPLAN
 
 
 func test_roles_shown_in_panel_and_hover() -> String:
@@ -127,7 +96,7 @@ func test_disruptor_ai_cut_leap_onto_weakest_and_approach() -> String:
 	var u := _setup(main, [["유적 파수기", X, O], ["사수", P, O + E]])
 	var o: Order = main.turns.get_enemy_plan(u["유적 파수기"])
 	if o == null or o.action.id != "cut" or o.target_character != u["사수"] or o.charge_total != 1:
-		err = "① 절단 아님: %s" % main.plan_text(o)
+		err = "① 절단 아님: %s" % OrderView.plan_text(o)
 	await _execute(main)
 	if err == "" and (u["사수"] as Character).hp != 6:
 		err = "절단 피해: 사수 HP %d" % (u["사수"] as Character).hp
@@ -135,14 +104,14 @@ func test_disruptor_ai_cut_leap_onto_weakest_and_approach() -> String:
 	u = _setup(main, [["유적 파수기", X, O], ["사수", P, O + E * 2], ["돌격수", P, O + W * 2]])
 	o = main.turns.get_enemy_plan(u["유적 파수기"])
 	if err == "" and (o == null or o.action.id != "leap" or o.target != O + E * 2):
-		err = "② 약한 아군 칸 도약 아님: %s" % main.plan_text(o)
+		err = "② 약한 아군 칸 도약 아님: %s" % OrderView.plan_text(o)
 	elif err == "" and (main.map.get_enemy_order_lines().moves as Array) != [[O, O + E * 2, "leap"]]:
 		err = "적 도약 화살표: %s" % [main.map.get_enemy_order_lines().moves]
 	# ③ 멀리 있으면 거리를 가장 많이 줄이는 칸 (2칸 다가감)
 	u = _setup(main, [["유적 파수기", X, O + E * 3], ["사수", P, O + W * 3]])
 	o = main.turns.get_enemy_plan(u["유적 파수기"])
 	if err == "" and (o == null or o.action.id != "leap" or o.target != O + E):
-		err = "③ 다가가는 도약: %s" % main.plan_text(o)
+		err = "③ 다가가는 도약: %s" % OrderView.plan_text(o)
 	main.queue_free()
 	return err
 
@@ -161,9 +130,9 @@ func test_mender_ai_priorities_and_stays_near() -> String:
 	main._start_enemy_phase()
 	var o: Order = main.turns.get_enemy_plan(u["유적 수복기"])
 	if o == null or o.action.id != "mend" or o.target_character != u["유적 파수기"] or o.slot != 1:
-		err = "무력화 동료 수복 아님: %s" % main.plan_text(o)
-	elif not main.plan_text(o).contains("수복 → 유적 파수기 (절단 팔)"):
-		err = "수복 글자: %s" % main.plan_text(o)
+		err = "무력화 동료 수복 아님: %s" % OrderView.plan_text(o)
+	elif not OrderView.plan_text(o).contains("수복 → 유적 파수기 (절단 팔)"):
+		err = "수복 글자: %s" % OrderView.plan_text(o)
 	elif (u["유적 수복기"] as Character).get_intent() != "수복":
 		err = "머리 위 표지: %s" % (u["유적 수복기"] as Character).get_intent()
 	await _execute(main)
@@ -175,12 +144,12 @@ func test_mender_ai_priorities_and_stays_near() -> String:
 	main._start_enemy_phase()
 	o = main.turns.get_enemy_plan(u["유적 수복기"])
 	if err == "" and (o == null or o.action.id != "move" or o.target != O + E):
-		err = "손상된 동료에게 다가가지 않음: %s" % main.plan_text(o)
+		err = "손상된 동료에게 다가가지 않음: %s" % OrderView.plan_text(o)
 	# 손상 없음: 멀면 가장 가까운 동료 쪽으로, 곁이면 대기. 아군이 옆에 있어도 공격하지 않음
 	u = _setup(main, [["유적 수복기", X, O], ["바위 갑각수", X, O + E * 3], ["사수", P, O + W]])
 	o = main.turns.get_enemy_plan(u["유적 수복기"])
 	if err == "" and (o == null or o.action.id != "move" or o.target != O + E):
-		err = "동료 곁으로 가지 않음: %s" % main.plan_text(o)
+		err = "동료 곁으로 가지 않음: %s" % OrderView.plan_text(o)
 	u = _setup(main, [["유적 수복기", X, O], ["바위 갑각수", X, O + E], ["사수", P, O + W]])
 	if err == "" and (not main.turns.has_enemy_plan(u["유적 수복기"]) or main.turns.get_enemy_plan(u["유적 수복기"]) != null):
 		err = "곁에 있는데 대기하지 않음"

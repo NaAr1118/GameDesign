@@ -1,16 +1,10 @@
-extends Node
+extends GameTest
 ## I-001 캐릭터 충돌: 겹침 해소 계산(순수 함수) + 게임 연결(UI, 실행, 제거) 테스트.
 ## 방향 (axial): E(1,0) NE(1,-1) NW(0,-1) W(-1,0) SW(-1,1) SE(0,1)
 
-const E := Vector2i(1, 0)
-const NE := Vector2i(1, -1)
-const NW := Vector2i(0, -1)
-const W := Vector2i(-1, 0)
-const SW := Vector2i(-1, 1)
-const SE := Vector2i(0, 1)
 
-## 맵 중앙 근처 기준 칸 (offset 5,4)
-var O := HexGrid.offset_to_axial(5, 4)
+## 맵 중앙 근처 기준 칸 (offset 5,4 — GameTest.O 와 다름)
+var MID := HexGrid.offset_to_axial(5, 4)
 
 
 ## 12×9 직사각형 맵 타일 집합.
@@ -71,8 +65,8 @@ func _count(result: Dictionary, type: String) -> int:
 
 func test_arrival_stronger_pushes_original_forward() -> String:
 	# 돌격수(5+2=7) → 서 있는 유적 파수기(3) 칸. 유적 파수기은 돌격수 진입 방향(E)으로 1칸
-	var r := _resolve({ "돌격수": [O + W, 5], "유적 파수기": [O, 3] }, { "돌격수": O })
-	var err := _expect(r, { "돌격수": O, "유적 파수기": O + E })
+	var r := _resolve({ "돌격수": [MID + W, 5], "유적 파수기": [MID, 3] }, { "돌격수": MID })
+	var err := _expect(r, { "돌격수": MID, "유적 파수기": MID + E })
 	if err == "" and _count(r, "overlap") != 1:
 		err = "겹침 이벤트 %d" % _count(r, "overlap")
 	return err
@@ -80,34 +74,34 @@ func test_arrival_stronger_pushes_original_forward() -> String:
 
 func test_arrival_weaker_goes_back_to_start() -> String:
 	# 사수(2+2=4) → 바위 갑각수(6) 칸. 바위 갑각수가 주인, 사수는 출발 칸으로
-	var r := _resolve({ "사수": [O + W, 2], "바위 갑각수": [O, 6] }, { "사수": O })
-	return _expect(r, { "사수": O + W, "바위 갑각수": O })
+	var r := _resolve({ "사수": [MID + W, 2], "바위 갑각수": [MID, 6] }, { "사수": MID })
+	return _expect(r, { "사수": MID + W, "바위 갑각수": MID })
 
 
 func test_tie_with_original_original_wins() -> String:
 	# 도착(1+2=3) vs 원래(3) 동점 → 원래 캐릭터 승
-	var r := _resolve({ "A": [O + W, 1], "B": [O, 3] }, { "A": O })
-	return _expect(r, { "A": O + W, "B": O })
+	var r := _resolve({ "A": [MID + W, 1], "B": [MID, 3] }, { "A": MID })
+	return _expect(r, { "A": MID + W, "B": MID })
 
 
 func test_arrivals_tie_no_owner_both_back() -> String:
 	# 사수(4)와 척탄수(4)가 같은 빈 칸으로 → 주인 없음, 각자 출발 칸으로
-	var r := _resolve({ "사수": [O + W, 2], "척탄수": [O + E, 2] }, { "사수": O, "척탄수": O })
-	return _expect(r, { "사수": O + W, "척탄수": O + E })
+	var r := _resolve({ "사수": [MID + W, 2], "척탄수": [MID + E, 2] }, { "사수": MID, "척탄수": MID })
+	return _expect(r, { "사수": MID + W, "척탄수": MID + E })
 
 
 func test_arrivals_stronger_owner_pushes_other_in_owner_direction() -> String:
-	# 돌격수(7) W→O, 사수(4) NW 쪽에서 → O. 돌격수가 주인, 사수는 돌격수 진입 방향(E)으로
-	var r := _resolve({ "돌격수": [O + W, 5], "사수": [O + NW, 2] }, { "돌격수": O, "사수": O })
-	return _expect(r, { "돌격수": O, "사수": O + E })
+	# 돌격수(7) W→MID, 사수(4) NW 쪽에서 → MID. 돌격수가 주인, 사수는 돌격수 진입 방향(E)으로
+	var r := _resolve({ "돌격수": [MID + W, 5], "사수": [MID + NW, 2] }, { "돌격수": MID, "사수": MID })
+	return _expect(r, { "돌격수": MID, "사수": MID + E })
 
 
 func test_second_try_random_side() -> String:
 	# 앞(E) 바위 갑각수에 막힘 → 2차: 양옆(SE / NE) 중 랜덤. 둘 다 비었으면 두 결과가 모두 나와야 함
-	var units := { "돌격수": [O + W, 5], "유적 파수기": [O, 3], "바위 갑각수1": [O + E, 6] }
-	var seen := _outcomes(units, { "돌격수": O }, ["유적 파수기"])
-	var se := "유적 파수기=%s" % (O + SE)
-	var ne := "유적 파수기=%s" % (O + NE)
+	var units := { "돌격수": [MID + W, 5], "유적 파수기": [MID, 3], "바위 갑각수1": [MID + E, 6] }
+	var seen := _outcomes(units, { "돌격수": MID }, ["유적 파수기"])
+	var se := "유적 파수기=%s" % (MID + SE)
+	var ne := "유적 파수기=%s" % (MID + NE)
 	if seen.size() != 2 or not seen.has(se) or not seen.has(ne):
 		return "양옆 랜덤 결과가 SE/NE 둘 다 나오지 않음: %s" % seen
 	return ""
@@ -116,11 +110,11 @@ func test_second_try_random_side() -> String:
 func test_second_try_blocked_side_then_nearest_empty() -> String:
 	# 앞(E) 바위 갑각수1, 오른쪽 앞(SE) 바위 갑각수2: 랜덤으로 SE 를 고르면 부딪힌 뒤(3차) 가장 가까운 빈 칸 NE.
 	# NE 를 고르면 바로 NE. → 위치는 항상 NE, 막힘은 1번 또는 2번 (둘 다 나와야 함)
-	var units := { "돌격수": [O + W, 5], "유적 파수기": [O, 3], "바위 갑각수1": [O + E, 6], "바위 갑각수2": [O + SE, 6] }
+	var units := { "돌격수": [MID + W, 5], "유적 파수기": [MID, 3], "바위 갑각수1": [MID + E, 6], "바위 갑각수2": [MID + SE, 6] }
 	var bumps := {}
 	for seed in 60:
-		var r := _resolve(units, { "돌격수": O }, {}, seed)
-		var err := _expect(r, { "유적 파수기": O + NE, "바위 갑각수2": O + SE })
+		var r := _resolve(units, { "돌격수": MID }, {}, seed)
+		var err := _expect(r, { "유적 파수기": MID + NE, "바위 갑각수2": MID + SE })
 		if err != "":
 			return "시드 %d: %s" % [seed, err]
 		bumps[_count(r, "bump")] = true
@@ -131,16 +125,16 @@ func test_second_try_blocked_side_then_nearest_empty() -> String:
 
 func test_front_weaker_pushed_in_chain() -> String:
 	# 1차는 앞: 앞(E) 사수(2) < 유적 파수기(3) → 유적 파수기이 들어가고 사수가 E 로 연쇄 밀림
-	var r := _resolve({ "돌격수": [O + W, 5], "유적 파수기": [O, 3], "사수": [O + E, 2] }, { "돌격수": O })
-	return _expect(r, { "돌격수": O, "유적 파수기": O + E, "사수": O + E + E })
+	var r := _resolve({ "돌격수": [MID + W, 5], "유적 파수기": [MID, 3], "사수": [MID + E, 2] }, { "돌격수": MID })
+	return _expect(r, { "돌격수": MID, "유적 파수기": MID + E, "사수": MID + E + E })
 
 
 func test_second_try_pushes_weaker_side() -> String:
 	# 앞(E) 바위 갑각수에 막힘 → 2차 랜덤으로 고른 옆 칸에 약한 캐릭터 → 밀어내고 들어감 (그 캐릭터는 같은 방향으로 연쇄)
-	var units := { "돌격수": [O + W, 5], "유적 파수기": [O, 3], "바위 갑각수": [O + E, 6], "사수1": [O + SE, 2], "사수2": [O + NE, 2] }
-	var seen := _outcomes(units, { "돌격수": O }, ["유적 파수기", "사수1", "사수2"])
-	var a := "유적 파수기=%s, 사수1=%s, 사수2=%s" % [O + SE, O + SE + SE, O + NE]
-	var b := "유적 파수기=%s, 사수1=%s, 사수2=%s" % [O + NE, O + SE, O + NE + NE]
+	var units := { "돌격수": [MID + W, 5], "유적 파수기": [MID, 3], "바위 갑각수": [MID + E, 6], "사수1": [MID + SE, 2], "사수2": [MID + NE, 2] }
+	var seen := _outcomes(units, { "돌격수": MID }, ["유적 파수기", "사수1", "사수2"])
+	var a := "유적 파수기=%s, 사수1=%s, 사수2=%s" % [MID + SE, MID + SE + SE, MID + NE]
+	var b := "유적 파수기=%s, 사수1=%s, 사수2=%s" % [MID + NE, MID + SE, MID + NE + NE]
 	if seen.size() != 2 or not seen.has(a) or not seen.has(b):
 		return "결과 %s" % seen
 	return ""
@@ -149,11 +143,11 @@ func test_second_try_pushes_weaker_side() -> String:
 func test_third_try_nearest_empty_first() -> String:
 	# 앞·양옆 모두 강함 → 2차에서 한쪽에 부딪힘 → 3차: 가까운 순(앞 → 양옆 앞 → 양옆 뒤 → 뒤)
 	# 오른쪽 뒤(SW) 강함, 왼쪽 뒤(NW) 빈 칸, 뒤(W, 돌격수 출발 칸) 빈 칸 → 더 가까운 NW
-	var units := { "돌격수": [O + W, 5], "유적 파수기": [O, 3],
-			"바위 갑각수1": [O + E, 6], "바위 갑각수2": [O + SE, 6], "바위 갑각수3": [O + NE, 6], "바위 갑각수4": [O + SW, 6] }
+	var units := { "돌격수": [MID + W, 5], "유적 파수기": [MID, 3],
+			"바위 갑각수1": [MID + E, 6], "바위 갑각수2": [MID + SE, 6], "바위 갑각수3": [MID + NE, 6], "바위 갑각수4": [MID + SW, 6] }
 	for seed in 30:
-		var r := _resolve(units, { "돌격수": O }, {}, seed)
-		var err := _expect(r, { "유적 파수기": O + NW })
+		var r := _resolve(units, { "돌격수": MID }, {}, seed)
+		var err := _expect(r, { "유적 파수기": MID + NW })
 		if err == "" and _count(r, "bump") != 2:
 			err = "막힘 %d번 != 2 (앞 + 옆 하나)" % _count(r, "bump")
 		if err != "":
@@ -164,16 +158,16 @@ func test_third_try_nearest_empty_first() -> String:
 func test_pinned_character_removed_on_fifth_hit() -> String:
 	# 갇힘: 유적 파수기 주변 6칸이 모두 강한 캐릭터 (뒤 = 돌격수 출발 칸은 바위 갑각수Z 가 들어와 채움)
 	# 1(겹침) + 1(앞) + 1(2차 옆) + 2(3차 랜덤 캐릭터) = 5회째 제거 — 시드와 관계없이 항상
-	var units := { "돌격수": [O + W, 5], "바위 갑각수Z": [O + W + W, 6], "유적 파수기": [O, 3],
-			"바위 갑각수1": [O + E, 6], "바위 갑각수2": [O + SE, 6], "바위 갑각수3": [O + NE, 6], "바위 갑각수4": [O + SW, 6], "바위 갑각수5": [O + NW, 6] }
+	var units := { "돌격수": [MID + W, 5], "바위 갑각수Z": [MID + W + W, 6], "유적 파수기": [MID, 3],
+			"바위 갑각수1": [MID + E, 6], "바위 갑각수2": [MID + SE, 6], "바위 갑각수3": [MID + NE, 6], "바위 갑각수4": [MID + SW, 6], "바위 갑각수5": [MID + NW, 6] }
 	for seed in 30:
-		var r := _resolve(units, { "돌격수": O, "바위 갑각수Z": O + W }, {}, seed)
-		var err := _expect(r, { "돌격수": O, "바위 갑각수Z": O + W, "바위 갑각수1": O + E }, ["유적 파수기"])
+		var r := _resolve(units, { "돌격수": MID, "바위 갑각수Z": MID + W }, {}, seed)
+		var err := _expect(r, { "돌격수": MID, "바위 갑각수Z": MID + W, "바위 갑각수1": MID + E }, ["유적 파수기"])
 		if err == "" and _count(r, "bump") != 4:
 			err = "막힘 %d번 != 4" % _count(r, "bump")
 		if err == "":
 			var first: Vector2i = r.events.filter(func(e: Dictionary) -> bool: return e.type == "bump")[0].to
-			if first != O + E:
+			if first != MID + E:
 				err = "첫 충돌이 앞이 아님: %s" % first
 		if err == "" and r.events.back().type != "remove":
 			err = "마지막 이벤트가 제거가 아님"
@@ -185,11 +179,11 @@ func test_pinned_character_removed_on_fifth_hit() -> String:
 func test_third_try_random_character_win_pushes_it() -> String:
 	# 빈 칸 없음: 주변 5칸 강함 + 오른쪽 뒤(SW)에 약한 척탄수(1) → 3차는 인접 캐릭터 중 랜덤.
 	# 척탄수를 고르면 이겨서 들어가고 척탄수가 SW 로 연쇄 밀림, 아니면 부딪힘 → 5회째 제거.
-	var units := { "돌격수": [O + W, 5], "바위 갑각수Z": [O + W + W, 6], "유적 파수기": [O, 3],
-			"바위 갑각수1": [O + E, 6], "바위 갑각수2": [O + SE, 6], "바위 갑각수3": [O + NE, 6], "척탄수": [O + SW, 1], "바위 갑각수5": [O + NW, 6] }
-	var seen := _outcomes(units, { "돌격수": O, "바위 갑각수Z": O + W }, ["유적 파수기", "척탄수"])
-	var win := "유적 파수기=%s, 척탄수=%s" % [O + SW, O + SW + SW]
-	var lose := "유적 파수기=제거, 척탄수=%s" % (O + SW)
+	var units := { "돌격수": [MID + W, 5], "바위 갑각수Z": [MID + W + W, 6], "유적 파수기": [MID, 3],
+			"바위 갑각수1": [MID + E, 6], "바위 갑각수2": [MID + SE, 6], "바위 갑각수3": [MID + NE, 6], "척탄수": [MID + SW, 1], "바위 갑각수5": [MID + NW, 6] }
+	var seen := _outcomes(units, { "돌격수": MID, "바위 갑각수Z": MID + W }, ["유적 파수기", "척탄수"])
+	var win := "유적 파수기=%s, 척탄수=%s" % [MID + SW, MID + SW + SW]
+	var lose := "유적 파수기=제거, 척탄수=%s" % (MID + SW)
 	for k in seen:
 		if k != win and k != lose:
 			return "허용되지 않은 결과: %s" % k
@@ -251,17 +245,17 @@ func test_front_off_map_random_side_without_collision() -> String:
 
 
 func test_hits_reset_per_chain() -> String:
-	# 연쇄 1 (칸 O): 돌격수1 이 위(NW)에서 들어와 유적 파수기을 SE 로 → 바위 갑각수1 막힘 → 2차 옆(SW 바위 갑각수2 / E 빈 칸) → 결국 E (유적 파수기 2~3회)
-	# 연쇄 2 (칸 O+2E): 보스(8+2)가 들어와 돌격수2 를 W 로 → 돌격수2(5) 가 유적 파수기을 W 로 밀어냄
-	#   → 유적 파수기 앞(O) 돌격수1(7) 막힘 → 2차 옆(NW 빈 칸 / SW 바위 갑각수1) → 결국 NW. 연쇄 2 의 횟수는 2~3 (누적 아님)
+	# 연쇄 1 (칸 MID): 돌격수1 이 위(NW)에서 들어와 유적 파수기을 SE 로 → 바위 갑각수1 막힘 → 2차 옆(SW 바위 갑각수2 / E 빈 칸) → 결국 E (유적 파수기 2~3회)
+	# 연쇄 2 (칸 MID+2E): 보스(8+2)가 들어와 돌격수2 를 W 로 → 돌격수2(5) 가 유적 파수기을 W 로 밀어냄
+	#   → 유적 파수기 앞(MID) 돌격수1(7) 막힘 → 2차 옆(NW 빈 칸 / SW 바위 갑각수1) → 결국 NW. 연쇄 2 의 횟수는 2~3 (누적 아님)
 	var units := {
-		"돌격수1": [O + NW, 5], "유적 파수기": [O, 3], "바위 갑각수1": [O + SE, 6], "바위 갑각수2": [O + SW, 6],
-		"돌격수2": [O + E + E, 5], "보스": [O + E + E + E, 8],
+		"돌격수1": [MID + NW, 5], "유적 파수기": [MID, 3], "바위 갑각수1": [MID + SE, 6], "바위 갑각수2": [MID + SW, 6],
+		"돌격수2": [MID + E + E, 5], "보스": [MID + E + E + E, 8],
 	}
 	for seed in 30:
-		var r := _resolve(units, { "돌격수1": O, "보스": O + E + E }, {}, seed)
-		var err := _expect(r, { "돌격수1": O, "유적 파수기": O + E + NW, "돌격수2": O + E, "보스": O + E + E,
-				"바위 갑각수1": O + SE, "바위 갑각수2": O + SW })
+		var r := _resolve(units, { "돌격수1": MID, "보스": MID + E + E }, {}, seed)
+		var err := _expect(r, { "돌격수1": MID, "유적 파수기": MID + E + NW, "돌격수2": MID + E, "보스": MID + E + E,
+				"바위 갑각수1": MID + SE, "바위 갑각수2": MID + SW })
 		if err == "" and r.hits.size() != 2:
 			err = "연쇄 수 %d != 2" % r.hits.size()
 		if err == "":
@@ -275,16 +269,16 @@ func test_hits_reset_per_chain() -> String:
 
 
 func test_swap_and_rotation_no_collision() -> String:
-	var r := _resolve({ "돌격수": [O, 5], "사수": [O + E, 2] }, { "돌격수": O + E, "사수": O })
-	var err := _expect(r, { "돌격수": O + E, "사수": O })
+	var r := _resolve({ "돌격수": [MID, 5], "사수": [MID + E, 2] }, { "돌격수": MID + E, "사수": MID })
+	var err := _expect(r, { "돌격수": MID + E, "사수": MID })
 	if err == "" and not r.events.is_empty():
 		err = "자리 교환에서 충돌 이벤트 발생"
 	if err != "":
 		return err
 	# 회전: A→B, B→C, C→A (세 칸이 서로 인접)
-	var a := O
-	var b := O + E
-	var c := O + NE
+	var a := MID
+	var b := MID + E
+	var c := MID + NE
 	r = _resolve({ "A": [a, 2], "B": [b, 2], "C": [c, 2] }, { "A": b, "B": c, "C": a })
 	err = _expect(r, { "A": b, "B": c, "C": a })
 	if err == "" and not r.events.is_empty():
@@ -326,20 +320,20 @@ func test_random_always_terminates_one_per_tile() -> String:
 
 
 func test_predict_overlaps_marks() -> String:
-	var start := { "돌격수": O, "사수": O + E + E, "유적 파수기": O + E + NE, "바위 갑각수": O + W + W }
-	# 돌격수·사수 → O+E (화살표 2개), 바위 갑각수 → 유적 파수기 없는 칸... 유적 파수기(명령 없음) 칸으로 이동
-	var targets := { "돌격수": O + E, "사수": O + E, "바위 갑각수": O + W }
+	var start := { "돌격수": MID, "사수": MID + E + E, "유적 파수기": MID + E + NE, "바위 갑각수": MID + W + W }
+	# 돌격수·사수 → MID+E (화살표 2개), 바위 갑각수 → 유적 파수기 없는 칸... 유적 파수기(명령 없음) 칸으로 이동
+	var targets := { "돌격수": MID + E, "사수": MID + E, "바위 갑각수": MID + W }
 	var p := CollisionResolver.predict_overlaps(start, targets)
-	if p.get(O + E, 0) != 2:
+	if p.get(MID + E, 0) != 2:
 		return "같은 칸 화살표 2개 → 마커 없음: %s" % p
 	if p.size() != 1:
 		return "빈 칸 이동에 마커: %s" % p
-	targets = { "바위 갑각수": O + E + NE }  # 명령 없는 유적 파수기 칸 (거리 무시, 표시 규칙만)
+	targets = { "바위 갑각수": MID + E + NE }  # 명령 없는 유적 파수기 칸 (거리 무시, 표시 규칙만)
 	p = CollisionResolver.predict_overlaps(start, targets)
-	if p.get(O + E + NE, 0) != 2:
+	if p.get(MID + E + NE, 0) != 2:
 		return "명령 없는 캐릭터 칸 → 마커 없음: %s" % p
 	# 자리 교환·떠날 예정인 칸은 표시 안 함
-	p = CollisionResolver.predict_overlaps(start, { "돌격수": O + E + NE, "유적 파수기": O })
+	p = CollisionResolver.predict_overlaps(start, { "돌격수": MID + E + NE, "유적 파수기": MID })
 	if not p.is_empty():
 		return "자리 교환에 마커: %s" % p
 	return ""
@@ -352,29 +346,10 @@ func _move_observer_away(main: Node2D) -> void:
 	main.map.place_character(_unit(main, "관측수"), HexGrid.offset_to_axial(0, 8))
 
 
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
-
-
-func _unit(main: Node2D, unit_name: String) -> Character:
-	for ch in main.map.get_characters():
-		if ch.display_name == unit_name:
-			return ch
-	return null
-
-
 func _order_move(main: Node2D, ch: Character, target: Vector2i) -> void:
 	main.select_character(ch)
 	main.begin_action(ch.actions[0])
 	main._on_tile_clicked(target, MOUSE_BUTTON_LEFT)
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
 
 
 func test_collision_power_values_and_display() -> String:

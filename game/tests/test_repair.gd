@@ -1,42 +1,9 @@
-extends Node
+extends GameTest
 ## 정비공 · 장비 수리 (I-008): 수리 대상 지정·장비 선택 창, 피해 뒤 수리, 복구·무력화 해제, 취소.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	return main
-
-
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		TestFixtures.classic_unit(ch)
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main.turns.clear_enemy_plans()
-	return by_name
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 func _repair(main: Node2D, mech: Character, target: Character, slot: int) -> Order:
@@ -44,10 +11,6 @@ func _repair(main: Node2D, mech: Character, target: Character, slot: int) -> Ord
 	o.slot = slot
 	main.turns.set_order(o)
 	return o
-
-
-func _far(col: int, row: int) -> Vector2i:
-	return HexGrid.offset_to_axial(col, row)
 
 
 # --- 정비공 ---------------------------------------------------------------

@@ -1,50 +1,10 @@
-extends Node
+extends GameTest
 ## 적 정보 보안 단계 · 탐지 (I-011): 보안 단계(기본값 + 전투 보정, 0~3), 단계별 예고 표시,
 ## 관측수의 광역·정밀 탐지, 탐지 표식의 기간(현재 행동이 끝날 때까지 · 다음 행동으로 넘어감), 중복 규칙.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비), (보안)] 만 둔다. 적 계획은 새로 정한다.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		if u.size() > 3 and u[3] != null:
-			ch.set_equipment(u[3])
-		if u.size() > 4:
-			ch.security = u[4]
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main._start_enemy_phase()
-	return by_name
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
-
-
-func _action(ch: Character, id: String) -> CharacterAction:
-	for a in ch.actions:
-		if a.id == id:
-			return a
-	return null
+func _init() -> void:
+	setup_plans = Plans.REPLAN
 
 
 func test_security_levels_base_bonus_clamp_and_url() -> String:
@@ -157,9 +117,9 @@ func test_observer_start_and_detect_buttons() -> String:
 		err = "관측수 장비"
 	elif obs.hp != 9 or obs.collision_power != 2:
 		err = "관측수 HP %d 충돌력 %d" % [obs.hp, obs.collision_power]
-	elif _action(obs, "detect_wide") == null or _action(obs, "detect_focus") == null:
+	elif obs.get_action("detect_wide") == null or obs.get_action("detect_focus") == null:
 		err = "탐지 행동 없음"
-	elif _action(obs, "detect_wide").charge_steps != 1 or _action(obs, "detect_focus").charge_steps != 1:
+	elif obs.get_action("detect_wide").charge_steps != 1 or obs.get_action("detect_focus").charge_steps != 1:
 		err = "탐지 충전 페이즈"
 	main.queue_free()
 	return err
@@ -179,7 +139,7 @@ func test_wide_and_focus_detection_and_mark_lifetime() -> String:
 		err = "배치: 나 거리 %d" % HexGrid.distance(O, na.tile)
 	# 광역 탐지: 버튼을 누르면 바로 접수 (대상 지정 없음), 관측수 둘레 초록 링
 	main.select_character(obs)
-	main.begin_action(_action(obs, "detect_wide"))
+	main.begin_action(obs.get_action("detect_wide"))
 	var order := turns.get_order(obs)
 	if err == "" and (order == null or order.action.id != "detect_wide" or main.state == main.State.TARGETING):
 		err = "광역 탐지 접수 안 됨 (상태 %s)" % main.State.keys()[main.state]
@@ -199,7 +159,7 @@ func test_wide_and_focus_detection_and_mark_lifetime() -> String:
 		err = "패널: %s" % main.status_panel.get_info_text()
 	# 정밀 탐지: 적 지정 (초록 하이라이트) → 다 0
 	main.select_character(obs)
-	main.begin_action(_action(obs, "detect_focus"))
+	main.begin_action(obs.get_action("detect_focus"))
 	if err == "" and (main.state != main.State.TARGETING or not main.map.is_repair_highlight() or not da.tile in main.target_tiles):
 		err = "정밀 탐지 대상 지정"
 	main.choose_target(da.tile)
@@ -228,7 +188,7 @@ func test_mark_lasts_through_enemy_charge() -> String:
 	if en.get_intent() != "? 3":
 		err = "시작 표지: '%s'" % en.get_intent()
 	main.select_character(obs)
-	main.begin_action(_action(obs, "detect_focus"))
+	main.begin_action(obs.get_action("detect_focus"))
 	main.choose_target(en.tile)
 	await _execute(main)  # 집게질 1/3 → 2/3, 표식
 	if err == "" and (turns.security_level(en) != 0 or en.get_intent() != "집게질" or en.get_charge() != "충전 2/3"):
@@ -251,8 +211,8 @@ func test_overlap_rules_and_hidden_enemy() -> String:
 	var obs: Character = u["관측수"]
 	var ga: Character = u["가"]
 	var turns: TurnManager = main.turns
-	var wide := _action(obs, "detect_wide")
-	var focus := _action(obs, "detect_focus")
+	var wide := obs.get_action("detect_wide")
+	var focus := obs.get_action("detect_focus")
 	var err := ""
 	var hits := turns.apply_detects(main.map, [Order.new(obs, wide, O), Order.new(obs, wide, O)] as Array[Order])
 	if turns.security_level(ga) != 1:

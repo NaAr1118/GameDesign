@@ -1,60 +1,13 @@
-extends Node
+extends GameTest
 ## 장비와 공격·피격 (I-004): 장비 데이터, 정보 패널, 사거리, 공격 판정·제거·밀침, 실행 순서.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const SE := Vector2i(0, 1)
-const O := Vector2i(5, 4)  # 맵 안쪽 기준 칸 (axial)
 const TILES_W := 12
 const TILES_H := 9
 
 
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	return main
-
-
-func _unit(main: Node2D, unit_name: String) -> Character:
-	for ch in main.map.get_characters():
-		if ch.display_name == unit_name:
-			return ch
-	return null
-
-
-## 맵을 비우고 [이름, 팀, 칸] 만 둔다 → 이름 → 캐릭터.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		TestFixtures.classic_unit(ch)
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main._on_orders_changed()
-	return by_name
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
-
-
-## n 페이즈 진행 (충전 행동이 효과를 낼 때까지, I-010). 페이즈마다 적 계획을 지워 적은 그 자리에 둔다.
-func _execute_phases(main: Node2D, n: int) -> void:
-	for k in n:
-		if main.turns.is_game_over():
-			return
-		main.turns.clear_enemy_plans()
-		await _execute(main)
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
+	setup_plans = Plans.KEEP
 
 
 func _tiles() -> Dictionary:
@@ -67,21 +20,6 @@ func _tiles() -> Dictionary:
 
 func _attack(attacker: String, origin: Vector2i, tile: Vector2i, damage: int, push := false) -> Dictionary:
 	return { "attacker": attacker, "origin": origin, "tile": tile, "damage": damage, "push": push }
-
-
-## AttackResolver gear 입력: 슬롯 체력 목록 (+ 슬롯별 피해 감소).
-func _g(durs: Array, reds: Array = []) -> Array:
-	var list: Array = []
-	for i in durs.size():
-		list.append({ "id": "boots", "dur": durs[i], "red": reds[i] if i < reds.size() else 0 })
-	return list
-
-
-func _sum(a: Array) -> int:
-	var t := 0
-	for v: int in a:
-		t += v
-	return t
 
 
 # --- 장비 데이터 ---------------------------------------------------------

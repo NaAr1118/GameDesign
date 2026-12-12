@@ -1,52 +1,10 @@
-extends Node
+extends GameTest
 ## 턴 · 페이즈 구조와 충전 행동 (I-010): 9페이즈 턴, 충전 페이즈 수, 충전 중 명령 불가·표지,
 ## 남은 페이즈 제한(아군 버튼·적 AI), 충전 취소(사거리 이탈·장비 파괴·무력화), 집게질 회피.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const SE := Vector2i(0, 1)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비)] 만 둔다. 적 계획은 지운다.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		TestFixtures.classic_unit(ch)
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main.turns.clear_enemy_plans()
-	main._on_orders_changed()
-	return by_name
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
-
-
-## 적 계획을 지우고 한 페이즈 (적은 가만히).
-func _execute_hold(main: Node2D) -> void:
-	main.turns.clear_enemy_plans()
-	await _execute(main)
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
 
 
 func _far_units() -> Array:
@@ -63,7 +21,7 @@ func test_nine_phases_then_next_turn_banner_and_dial() -> String:
 	if main.turn_label.text != "턴 1 · 페이즈 1/9 · 명령 단계" or main.phase_dial.lit != 9:
 		err = "시작 표시: %s / 눈금 %d" % [main.turn_label.text, main.phase_dial.lit]
 	for k in 8:
-		await _execute_hold(main)
+		await _execute_phases(main, 1)
 	if err == "" and (turns.phase != 9 or turns.turn != 1 or main.phase_dial.lit != 1):
 		err = "8페이즈 뒤: 턴 %d 페이즈 %d 눈금 %d" % [turns.turn, turns.phase, main.phase_dial.lit]
 	elif err == "" and main.turn_label.text != "턴 1 · 페이즈 9/9 · 명령 단계":
@@ -106,7 +64,7 @@ func test_slash_charges_two_phases_and_locks_actor() -> String:
 	main.choose_target(goblin.tile)
 	if err == "" and warrior.get_charge() != "충전 1/2":
 		err = "접수 후 표지: '%s'" % warrior.get_charge()
-	await _execute_hold(main)  # 페이즈 1: 준비
+	await _execute_phases(main, 1)  # 페이즈 1: 준비
 	if err == "" and goblin.hp != 5:
 		err = "준비 페이즈에 피해: HP %d" % goblin.hp
 	elif err == "" and (warrior.get_charge() != "충전 2/2" or not main.turns.is_charging(warrior)):
@@ -127,7 +85,7 @@ func test_slash_charges_two_phases_and_locks_actor() -> String:
 	if err == "" and not main.info_label.text.contains("· 충전: 베기 (2/2)"):
 		err = "호버: %s" % main.info_label.text
 	main.deselect()
-	await _execute_hold(main)  # 페이즈 2: 효과 (피해 4)
+	await _execute_phases(main, 1)  # 페이즈 2: 효과 (피해 4)
 	if err == "" and goblin.hp != 1:
 		err = "효과 페이즈 피해: HP %d" % goblin.hp
 	elif err == "" and (warrior.get_charge() != "" or main.turns.get_order(warrior) != null or main.turns.is_charging(warrior)):
@@ -145,7 +103,7 @@ func test_shoot_two_phases_damage_three_and_fireball_three_phases() -> String:
 	turns.set_order(Order.new(u["척탄수"], u["척탄수"].get_action("fireball"), u["바위 갑각수"].tile))
 	var hp := []
 	for k in 3:
-		await _execute_hold(main)
+		await _execute_phases(main, 1)
 		hp.append([u["유적 파수기"].hp, u["바위 갑각수"].hp])
 	var err := ""
 	# 유적 파수기 9 → 사격(2페이즈) 피해 3 → 6. 바위 갑각수 9 → 소이탄(3페이즈) 피해 4 → 5
@@ -183,13 +141,13 @@ func test_remaining_phases_limit_buttons_and_enemy_ai() -> String:
 	main._start_enemy_phase()
 	var o: Order = turns.get_enemy_plan(u["유적 파수기"])
 	if err == "" and (o == null or o.action.id != "move"):
-		err = "페이즈 8 적 계획: %s" % main.plan_text(o)
+		err = "페이즈 8 적 계획: %s" % OrderView.plan_text(o)
 	turns.phase = 1
 	turns.clear_enemy_plans()
 	main._start_enemy_phase()
 	o = turns.get_enemy_plan(u["유적 파수기"])
 	if err == "" and (o == null or o.action.id != "fireball"):
-		err = "페이즈 1 적 계획: %s" % main.plan_text(o)
+		err = "페이즈 1 적 계획: %s" % OrderView.plan_text(o)
 	main.queue_free()
 	return err
 
@@ -203,15 +161,15 @@ func test_crab_pinch_telegraphed_and_dodged_or_hits() -> String:
 	var o: Order = main.turns.get_enemy_plan(crab)
 	var err := ""
 	if o == null or o.action.id != "pinch" or o.target_character != archer:
-		err = "집게질 예고 없음: %s" % main.plan_text(o)
+		err = "집게질 예고 없음: %s" % OrderView.plan_text(o)
 	elif crab.get_charge() != "충전 1/3" or crab.get_intent() != "집게질":
 		err = "적 표지: '%s' / '%s'" % [crab.get_charge(), crab.get_intent()]
-	elif main.plan_text(o) != "집게질 → 사수 피해 7 (3페이즈 중 1)":
-		err = "예정 문구: %s" % main.plan_text(o)
+	elif OrderView.plan_text(o) != "집게질 → 사수 피해 7 (3페이즈 중 1)":
+		err = "예정 문구: %s" % OrderView.plan_text(o)
 	await _execute(main)  # 페이즈 1: 준비
 	var o2: Order = main.turns.get_enemy_plan(crab)
 	if err == "" and (o2 != o or o2.charge_step != 2 or crab.get_charge() != "충전 2/3"):
-		err = "충전 중 적이 다시 결정함: %s" % main.plan_text(o2)
+		err = "충전 중 적이 다시 결정함: %s" % OrderView.plan_text(o2)
 	# 페이즈 2: 사수가 사거리 밖으로 → 집게질 취소
 	main.turns.set_order(Order.new(archer, archer.get_action("move"), O + E * 2))
 	await _execute(main)
@@ -239,14 +197,14 @@ func test_charge_cancelled_by_broken_gear_incapacitation_or_removal() -> String:
 	var turns: TurnManager = main.turns
 	var grenadier: Character = u["척탄수"]
 	turns.set_order(Order.new(grenadier, grenadier.get_action("fireball"), O + E * 2))
-	await _execute_hold(main)
+	await _execute_phases(main, 1)
 	var err := ""
 	if not turns.is_charging(grenadier):
 		err = "충전이 시작되지 않음"
 	# 페이즈 사이 장비 파괴 → 다음 수행 단계 시작에 취소
 	grenadier.equipment[1].durability = 0
 	grenadier.refresh_state()
-	await _execute_hold(main)
+	await _execute_phases(main, 1)
 	if err == "" and (turns.get_order(grenadier) != null or grenadier.get_charge() != ""):
 		err = "장비 파괴 후 충전이 남음"
 	# 수행 중 무력화 → 충전 취소: 척탄수(소이탄 투척기만) 충전 중 적 베기(효과 페이즈)로 장비 전부 파괴
@@ -273,7 +231,7 @@ func test_charge_cancelled_by_broken_gear_incapacitation_or_removal() -> String:
 		goblin2.incap_left = 1
 		goblin2.refresh_state()
 		# 무력화된 캐릭터는 대상이 될 수 없지만, 충전 도중 무력화된 대상이 사라지는 경우를 재현
-		await _execute_hold(main)
+		await _execute_phases(main, 1)
 		if is_instance_valid(goblin2) and main.map.get_characters().has(goblin2):
 			err = "시나리오 오류: 대상이 제거되지 않음"
 		elif turns.get_order(u["돌격수"]) != null:

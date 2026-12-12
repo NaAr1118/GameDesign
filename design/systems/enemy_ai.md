@@ -2,7 +2,7 @@
 
 - 상태: ✅ 구현
 - 관련 요청: R-016 (아이디어 [I-005](../../ideas/done/I-005-enemy-actions.md))
-- 코드: `game/scripts/turn/enemy_ai.gd` (결정, 순수 계산), `game/scripts/turn/turn_manager.gd` (`plan_enemy_turn`, 적 계획 보관·실행), `game/scripts/main.gd` (`_start_enemy_turn`, 표시·호버), `game/scripts/hex/hex_map.gd` (EnemyOrders 레이어), `game/scripts/units/character.gd` (머리 위 표지), `game/scripts/ui/character_panel.gd` (예정된 행동)
+- 코드: `game/scripts/turn/enemy_ai.gd` (결정, 순수 계산), `game/scripts/turn/turn_manager.gd` (`plan_enemy_phase`, 적 계획 보관·실행), `game/scripts/main.gd` (`_start_enemy_phase`, 표시), `game/scripts/ui/order_view.gd` (예고 선·표지·호버 글자), `game/scripts/hex/hex_map.gd` (EnemyOrders 레이어), `game/scripts/units/character.gd` (머리 위 표지), `game/scripts/ui/action_panel.gd` (예정된 행동)
 - 테스트: `game/tests/test_enemy_ai.gd`
 
 ## 목적

@@ -1,53 +1,15 @@
-extends Node
+extends GameTest
 ## 적 행동 (I-005): 턴 시작 결정, 공격·이동·대기 규칙, 결정성, 표시, 실행.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const NW := Vector2i(0, -1)
-const SW := Vector2i(-1, 1)
-const SE := Vector2i(0, 1)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	# 예고 표시 규칙(보안 0단계) 테스트 — 모든 적을 완전 공개로 (I-011 보안 단계는 test_security.gd)
-	main.turns.security_bonus = -Character.MAX_SECURITY
-	main._start_enemy_phase()
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비 id 목록)] 만 둔 뒤 적 계획을 새로 세운다.
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		TestFixtures.classic_unit(ch)
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main._start_enemy_phase()
-	return by_name
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
+	reveal_all = true  # 예고 표시 규칙 테스트 — 모든 적 보안 0단계
+	setup_plans = Plans.REPLAN
 
 
 func _plan(main: Node2D, ch: Character) -> Order:
 	return main.turns.get_enemy_plan(ch)
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
 
 
 func test_turn_one_plans_at_start() -> String:
@@ -62,7 +24,7 @@ func test_turn_one_plans_at_start() -> String:
 		var o: Order = main.turns.get_enemy_plan(ch)
 		# 시작 배치에서 적은 아군과 멀리 있음 → 다가가는 이동
 		if o == null or o.action.id != "move" or HexGrid.distance(o.target, ch.tile) != 1:
-			err = "%s 계획: %s" % [ch.display_name, main.plan_text(o)]
+			err = "%s 계획: %s" % [ch.display_name, OrderView.plan_text(o)]
 		elif ch.get_intent() != "이동":
 			err = "%s 머리 위 표지: '%s'" % [ch.display_name, ch.get_intent()]
 	if err == "" and main.map.get_enemy_order_lines().moves.size() != 2:
@@ -82,14 +44,14 @@ func test_attack_nearest_then_lowest_hp_strongest_skill() -> String:
 	var o := _plan(main, u["적"])
 	var err := ""
 	if o == null or o.action.id != "slash" or o.target != O + W:
-		err = "인접 공격: %s" % main.plan_text(o)
+		err = "인접 공격: %s" % OrderView.plan_text(o)
 	# 거리 2 에만 아군 → 검은 안 닿음 → 소이탄
 	main.map.place_character(u["돌격수"], O + E * 2)
 	main.map.place_character(u["사수"], O + W * 4)
 	main._start_enemy_phase()
 	o = _plan(main, u["적"])
 	if err == "" and (o == null or o.action.id != "fireball" or o.target != O + E * 2):
-		err = "거리 2 공격: %s" % main.plan_text(o)
+		err = "거리 2 공격: %s" % OrderView.plan_text(o)
 	if err == "" and u["적"].get_intent() != "소이탄":
 		err = "표지: %s" % u["적"].get_intent()
 	main.queue_free()
@@ -103,14 +65,14 @@ func test_move_closer_charge_and_avoid_other_enemies() -> String:
 	var o := _plan(main, u["돌격"])
 	var err := ""
 	if o == null or o.action.id != "move" or o.target != O + E:
-		err = "아군 칸 돌진: %s" % main.plan_text(o)
+		err = "아군 칸 돌진: %s" % OrderView.plan_text(o)
 	# 두 적이 같은 칸을 원함: 먼저 결정하는 적((행, 열) 순)이 차지, 다음 적은 다른 칸
 	# 사수 O, 적A O+NW+NW (행 위), 적B O+W+W. 적이 서 있는 칸은 후보에서 제외
 	u = _setup(main, [["사수", P, O], ["적A", X, O + NW * 2, ["boots"]], ["적B", X, O + NW + W, ["boots"]]])
 	var a := _plan(main, u["적A"])
 	var b := _plan(main, u["적B"])
 	if err == "" and (a == null or b == null):
-		err = "이동 계획 없음: A %s / B %s" % [main.plan_text(a), main.plan_text(b)]
+		err = "이동 계획 없음: A %s / B %s" % [OrderView.plan_text(a), OrderView.plan_text(b)]
 	elif err == "" and a.target == b.target:
 		err = "두 적이 같은 칸으로: %s" % a.target
 	elif err == "" and (a.target == u["적B"].tile or b.target == u["적A"].tile):
@@ -133,7 +95,7 @@ func test_wait_when_no_action_or_cannot_approach() -> String:
 	u = _setup(main, [["갇힌적", X, O, ["boots"]], ["사수", P, O + E * 3],
 			["막이1", X, O + E, []], ["막이2", X, O + NE, []], ["막이3", X, O + SE, []]])
 	if err == "" and _plan(main, u["갇힌적"]) != null:
-		err = "다가갈 수 없는데 이동: %s" % main.plan_text(_plan(main, u["갇힌적"]))
+		err = "다가갈 수 없는데 이동: %s" % OrderView.plan_text(_plan(main, u["갇힌적"]))
 	main.queue_free()
 	return err
 
@@ -204,7 +166,7 @@ func test_enemy_attack_hits_or_misses_after_dodge() -> String:
 	var plan := _plan(main, u["검적"])
 	var err := ""
 	if plan == null or plan.target_character != u["사수"]:
-		err = "예정: %s" % main.plan_text(plan)
+		err = "예정: %s" % OrderView.plan_text(plan)
 	else:
 		main.turns.set_order(Order.new(u["사수"], u["사수"].get_action("move"), O + E + E))
 		await _execute(main)
@@ -248,7 +210,7 @@ func test_new_plans_after_turn_banner() -> String:
 		elif goblin.tile != first.target:
 			err = "유적 파수기이 예정대로 이동하지 않음: %s → %s" % [goblin.tile, first.target]
 		elif o == null or o.origin != goblin.tile:
-			err = "새 계획이 아님: %s" % main.plan_text(o)
+			err = "새 계획이 아님: %s" % OrderView.plan_text(o)
 		elif goblin.get_intent() == "":
 			err = "다음 턴 표지 없음"
 	main.queue_free()

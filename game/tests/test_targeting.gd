@@ -1,62 +1,10 @@
-extends Node
+extends GameTest
 ## 행동 대상 지정 유형 (I-006): 오브젝트 지정형 / 타일 지정형·범위형, 실행 중 사거리 재계산·취소.
 
-const E := Vector2i(1, 0)
-const W := Vector2i(-1, 0)
-const NE := Vector2i(1, -1)
-const SE := Vector2i(0, 1)
-const SW := Vector2i(-1, 1)
-const O := Vector2i(5, 4)
-const P := Character.Team.PLAYER
-const X := Character.Team.ENEMY
 
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	TestFixtures.classic(main)  # I-012 이전 배치 (돌격수 톱날검 등)
-	# 예고 표시 규칙(보안 0단계) 테스트 — 모든 적을 완전 공개로 (I-011 보안 단계는 test_security.gd)
-	main.turns.security_bonus = -Character.MAX_SECURITY
-	main._start_enemy_phase()
-	return main
-
-
-## 맵을 비우고 [이름, 팀, 칸, (장비)] 만 둔다. 적 계획은 지운다 (적은 대기).
-func _setup(main: Node2D, units: Array) -> Dictionary:
-	var map: HexMap = main.map
-	for ch in map.get_characters():
-		map.remove_character(ch)
-		ch.free()
-	var by_name := {}
-	for u: Array in units:
-		var ch := Character.create(u[0], u[1])
-		TestFixtures.classic_unit(ch)
-		if u.size() > 3:
-			ch.set_equipment(u[3])
-		map.place_character(ch, u[2])
-		by_name[u[0]] = ch
-	main.turns.clear_enemy_plans()
-	return by_name
-
-
-func _g(durs: Array, reds: Array = []) -> Array:
-	var list: Array = []
-	for i in durs.size():
-		list.append({ "id": "boots", "dur": durs[i], "red": reds[i] if i < reds.size() else 0 })
-	return list
-
-
-func _sum(a: Array) -> int:
-	var t := 0
-	for v: int in a:
-		t += v
-	return t
-
-
-func _execute(main: Node2D) -> void:
-	main.execute_orders()
-	while main.state == main.State.BUSY:
-		await get_tree().process_frame
+func _init() -> void:
+	classic = true  # I-012 이전 배치 (돌격수 톱날검 등)
+	reveal_all = true  # 예고 표시 규칙 테스트 — 모든 적 보안 0단계
 
 
 func _obj(attacker: String, target: String, mn: int, mx: int) -> Dictionary:
@@ -269,19 +217,19 @@ func test_enemy_ai_object_target_and_area_avoids_allies() -> String:
 	var o: Order = main.turns.get_enemy_plan(u["검적"])
 	var err := ""
 	if o == null or o.target_character != u["사수"]:
-		err = "오브젝트 기술 대상 캐릭터 없음: %s" % main.plan_text(o)
+		err = "오브젝트 기술 대상 캐릭터 없음: %s" % OrderView.plan_text(o)
 	# 소이탄 투척기 적: 아군이 거리 2 에 있지만 그 아군 옆에 다른 적 → 범위에 적 포함 → 소이탄 안 씀 (다가감)
 	u = _setup(main, [["법적", X, O, ["boots", "staff"]], ["사수", P, O + E * 2], ["옆적", X, O + E * 3, []]])
 	main._start_enemy_phase()
 	o = main.turns.get_enemy_plan(u["법적"])
 	if err == "" and (o == null or o.action.id != "move"):
-		err = "범위에 적이 있는데 소이탄: %s" % main.plan_text(o)
+		err = "범위에 적이 있는데 소이탄: %s" % OrderView.plan_text(o)
 	# 옆에 적이 없으면 소이탄
 	u = _setup(main, [["법적", X, O, ["boots", "staff"]], ["사수", P, O + E * 2]])
 	main._start_enemy_phase()
 	o = main.turns.get_enemy_plan(u["법적"])
 	if err == "" and (o == null or o.action.id != "fireball" or o.target != O + E * 2):
-		err = "소이탄 계획: %s" % main.plan_text(o)
+		err = "소이탄 계획: %s" % OrderView.plan_text(o)
 	main.queue_free()
 	return err
 

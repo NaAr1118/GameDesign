@@ -1,10 +1,5 @@
-extends Node
+extends GameTest
 ## 성능 구조 회귀 테스트: 매 프레임 다시 그리는 작업이 다시 생기지 않도록 확인.
-
-func _make_main() -> Node2D:
-	var main: Node2D = load("res://scenes/main.tscn").instantiate()
-	add_child(main)
-	return main
 
 
 func test_tiles_are_single_mesh() -> String:
