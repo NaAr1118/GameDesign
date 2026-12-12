@@ -32,6 +32,8 @@ var _camera_tween: Tween
 @onready var map: HexMap = $HexMap
 @onready var camera: Camera2D = $Camera
 @onready var panel: CharacterPanel = $UI/CharacterPanel
+@onready var left_panel: SlidePanel = $UI/LeftPanel
+@onready var title_label: Label = $UI/Title
 @onready var build_label: Label = $UI/BuildLabel
 @onready var info_label: Label = $UI/InfoLabel
 @onready var hint_label: Label = $UI/HintLabel
@@ -49,9 +51,9 @@ func _ready() -> void:
 		map.place_character(ch, HexGrid.offset_to_axial(u.col, u.row))
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
 	map.tile_clicked.connect(_on_tile_clicked)
+	map.map_dragged.connect(pan_camera)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
-	panel.cancel_order_pressed.connect(cancel_selected_order)
 	turns.orders_changed.connect(_on_orders_changed)
 	execute_button.pressed.connect(execute_orders)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -59,6 +61,7 @@ func _ready() -> void:
 	camera.position = _overview_camera_position()
 	_on_orders_changed()
 	panel.prewarm(map.get_characters()[0])
+	left_panel.prewarm_draw()
 	turn_banner.prewarm()
 	_prewarm_execute_button()
 
@@ -76,9 +79,9 @@ func select_character(ch: Character) -> void:
 	hint_label.visible = false
 	state = State.SELECTED
 	_refresh_panel()
-	panel.slide_in()
+	_set_side_panels(true)
 	_move_camera(focus_camera_position(ch.global_position, get_viewport_rect().size,
-			SELECT_ZOOM, CharacterPanel.WIDTH_RATIO), SELECT_ZOOM)
+			SELECT_ZOOM, SlidePanel.WIDTH_RATIO, SlidePanel.WIDTH_RATIO), SELECT_ZOOM)
 
 
 func deselect() -> void:
@@ -90,50 +93,46 @@ func deselect() -> void:
 	map.clear_highlights()
 	hint_label.visible = false
 	state = State.IDLE
-	panel.slide_out()
+	_set_side_panels(false)
 	_move_camera(_overview_camera_position(), 1.0)
 	_refresh_execute_button()
 
 
-## 행동 버튼: 확대 해제, 패널 닫기, 대상 칸 표시.
+## 행동 버튼: 기존 명령 취소, 확대 해제, 패널 닫기, 대상 칸 표시.
 func begin_action(action: CharacterAction) -> void:
 	if state != State.SELECTED or not _can_command(selected):
 		return
 	var tiles := action.get_target_tiles(map, selected)
 	if tiles.is_empty():
 		return
+	# 명령은 '행동 버튼을 누른 시점'에 취소된다 (대상 지정을 취소해도 되살아나지 않음)
+	var had_order := turns.get_order(selected) != null
+	turns.cancel_order(selected)
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
 	map.set_highlights(tiles)
-	panel.slide_out()
-	hint_label.text = "%s: 대상 칸을 선택하세요   (우클릭 / ESC: 취소)" % action.display_name
-	if turns.get_order(selected):
-		hint_label.text += "\n선택하면 기존 명령이 새 명령으로 바뀝니다"
+	_set_side_panels(false)
+	hint_label.text = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	if had_order:
+		hint_label.text += "\n기존 명령은 취소되었습니다"
 	hint_label.visible = true
 	_refresh_execute_button()
 	_move_camera(_overview_camera_position(), 1.0)
 
 
-## 대상 지정 취소 → 선택 상태로 복귀.
+## 대상 지정 취소 → 선택 완전 해제.
 func cancel_targeting() -> void:
 	if state == State.TARGETING:
-		select_character(selected)
+		deselect()
 
 
-## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서). 기존 명령은 교체된다.
+## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서).
 func choose_target(hex: Vector2i) -> void:
 	if state != State.TARGETING or not hex in target_tiles:
 		return
 	turns.set_order(Order.new(selected, pending_action, hex))
 	deselect()
-
-
-## 선택 캐릭터의 접수된 명령 취소 (패널의 '명령 취소').
-func cancel_selected_order() -> void:
-	if state == State.SELECTED and selected:
-		turns.cancel_order(selected)
-		_refresh_panel()
 
 
 ## '명령 실행' 버튼: 접수된 명령을 일제히 실행 → 턴 변경 배너.
@@ -158,10 +157,16 @@ func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 		State.BUSY:
 			return
 		State.TARGETING:
-			if button == MOUSE_BUTTON_RIGHT:
-				cancel_targeting()
-			elif hex in target_tiles:
+			# 범위 안 좌클릭 → 명령 접수 / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
+			# 그 밖의 좌클릭, 우클릭 → 취소 (선택 해제)
+			if button == MOUSE_BUTTON_LEFT and hex in target_tiles:
 				choose_target(hex)
+			elif button == MOUSE_BUTTON_LEFT and map.get_character_at(hex):
+				var other := map.get_character_at(hex)
+				cancel_targeting()
+				select_character(other)
+			else:
+				cancel_targeting()
 		_:
 			if button == MOUSE_BUTTON_RIGHT:
 				if state == State.SELECTED:
@@ -172,6 +177,22 @@ func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 				select_character(ch)
 			elif state == State.SELECTED:
 				deselect()
+
+
+## 확대(선택) 상태에서 좌클릭 드래그 → 확대 배율은 그대로 두고 화면만 이동.
+## 드래그는 카메라 offset 을 바꾸며(position/zoom 트윈과 독립), 화면 중앙은 맵 범위 밖으로 나가지 않는다.
+## offset 은 다른 캐릭터 선택·선택 해제 등 카메라가 다시 움직일 때 0 으로 돌아간다.
+func pan_camera(screen_delta: Vector2) -> void:
+	if state != State.SELECTED:
+		return
+	camera.offset = _clamp_pan(camera.offset - screen_delta / camera.zoom.x)
+
+
+func _clamp_pan(offset: Vector2) -> Vector2:
+	var bounds := map.get_bounds()
+	var rect := Rect2(map.global_position + bounds.position, bounds.size)
+	var center := (camera.position + offset).clamp(rect.position, rect.end)
+	return center - camera.position
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -224,9 +245,23 @@ func _refresh_execute_button() -> void:
 	execute_button.disabled = state == State.TARGETING or state == State.BUSY
 
 
-## 선택 캐릭터가 '패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
-static func focus_camera_position(world: Vector2, view: Vector2, zoom: float, panel_ratio: float) -> Vector2:
-	return world + Vector2(view.x * panel_ratio / 2.0 / zoom, 0.0)
+## 선택 캐릭터가 '양옆 패널에 가려지지 않은 영역'의 중앙에 오도록 하는 카메라 위치.
+## left_ratio / right_ratio: 왼쪽·오른쪽 패널이 가리는 화면 너비 비율. 둘이 같으면 화면 정중앙.
+static func focus_camera_position(world: Vector2, view: Vector2, zoom: float,
+		left_ratio: float, right_ratio: float) -> Vector2:
+	return world + Vector2(view.x * (right_ratio - left_ratio) / 2.0 / zoom, 0.0)
+
+
+## 선택 시 양옆 패널을 열고, 왼쪽 패널과 겹치는 왼쪽 글자(제목·타일 정보·빌드 번호)는 숨긴다.
+func _set_side_panels(open: bool) -> void:
+	if open:
+		panel.slide_in()
+		left_panel.slide_in()
+	else:
+		panel.slide_out()
+		left_panel.slide_out()
+	for label: Label in [title_label, info_label, build_label]:
+		label.visible = not open
 
 
 func _overview_camera_position() -> Vector2:
@@ -240,6 +275,8 @@ func _move_camera(target: Vector2, zoom: float) -> void:
 	_camera_tween.tween_property(camera, "position", target, CAMERA_DURATION) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_camera_tween.tween_property(camera, "zoom", Vector2.ONE * zoom, CAMERA_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_camera_tween.tween_property(camera, "offset", Vector2.ZERO, CAMERA_DURATION) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 

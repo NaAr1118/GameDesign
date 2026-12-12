@@ -25,57 +25,62 @@ func _order_move(main: Node2D, ch: Character, target: Vector2i) -> void:
 	main.choose_target(target)
 
 
-func test_reorder_replaces_previous_order() -> String:
+func test_action_button_cancels_existing_order() -> String:
 	var main := _make_main()
 	var warrior := _unit(main, "전사")
 	var n := HexGrid.neighbors(warrior.tile)
 	_order_move(main, warrior, n[0])
-	# 다시 선택하면 패널에 접수된 명령이 보이고 버튼은 '다시 명령'
 	main.select_character(warrior)
 	var err := ""
-	if main.panel.get_cancel_order_button() == null:
-		err = "패널에 접수된 명령/취소 버튼이 없음"
+	if main.panel.get_order_label() == null:
+		err = "재선택 시 패널에 접수된 명령이 표시되지 않음"
 	elif not main.panel.get_action_button("move").text.contains("다시"):
 		err = "행동 버튼에 '다시 명령' 표시 없음"
-	main.begin_action(warrior.actions[0])
+	main.panel.get_action_button("move").pressed.emit()
+	if err == "":
+		if main.turns.order_count() != 0:
+			err = "행동 버튼을 눌러도 기존 명령이 남아 있음"
+		elif not main.map.get_order_arrows().is_empty():
+			err = "행동 버튼을 눌러도 화살표가 남아 있음"
+		elif main.execute_button.text != "명령 실행 (0)":
+			err = "실행 버튼 표시: %s" % main.execute_button.text
+		elif not main.hint_label.text.contains("기존 명령은 취소"):
+			err = "안내 문구에 취소 알림 없음"
 	main.choose_target(n[3])
 	if err == "":
-		if main.turns.order_count() != 1:
-			err = "명령이 교체되지 않고 %d개가 됨" % main.turns.order_count()
-		elif main.turns.get_order(warrior).target != n[3]:
-			err = "새 대상으로 바뀌지 않음"
+		if main.turns.order_count() != 1 or main.turns.get_order(warrior).target != n[3]:
+			err = "새 명령이 접수되지 않음"
 		elif main.map.get_order_arrows().size() != 1:
 			err = "화살표 %d개" % main.map.get_order_arrows().size()
 	main.queue_free()
 	return err
 
 
-func test_cancel_targeting_keeps_previous_order() -> String:
-	var main := _make_main()
-	var warrior := _unit(main, "전사")
-	var n := HexGrid.neighbors(warrior.tile)
-	_order_move(main, warrior, n[0])
-	main.select_character(warrior)
-	main.begin_action(warrior.actions[0])
-	main.cancel_targeting()
-	var order: Order = main.turns.get_order(warrior)
-	main.queue_free()
-	return "" if order and order.target == n[0] else "대상 지정 취소 시 기존 명령이 사라짐"
-
-
-func test_cancel_order_button() -> String:
+func test_cancel_targeting_after_reorder_leaves_no_order() -> String:
 	var main := _make_main()
 	var warrior := _unit(main, "전사")
 	_order_move(main, warrior, HexGrid.neighbors(warrior.tile)[0])
 	main.select_character(warrior)
-	main.panel.get_cancel_order_button().pressed.emit()
+	main.begin_action(warrior.actions[0])
+	main._on_tile_clicked(warrior.tile, MOUSE_BUTTON_RIGHT)
 	var err := ""
-	if main.turns.order_count() != 0:
-		err = "명령이 취소되지 않음"
+	if main.turns.get_order(warrior) != null:
+		err = "대상 지정 취소 후 기존 명령이 되살아남"
 	elif not main.map.get_order_arrows().is_empty():
 		err = "화살표가 남아 있음"
-	elif main.panel.get_cancel_order_button() != null:
-		err = "취소 후에도 취소 버튼이 보임"
+	main.queue_free()
+	return err
+
+
+func test_panel_has_no_cancel_order_button() -> String:
+	var main := _make_main()
+	var warrior := _unit(main, "전사")
+	_order_move(main, warrior, HexGrid.neighbors(warrior.tile)[0])
+	main.select_character(warrior)
+	var err := ""
+	for b in main.panel.find_children("*", "Button", true, false):
+		if (b as Button).text.contains("명령 취소"):
+			err = "패널에 '명령 취소' 버튼이 남아 있음"
 	main.queue_free()
 	return err
 
