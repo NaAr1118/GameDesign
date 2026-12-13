@@ -12,17 +12,17 @@
 
 - `todo/` — 구현 대기. 아이디어 세션에서 확정된 것.
 - `done/` — 구현 완료. 구현 중 결정·변경된 내용을 반영한 최종본.
-- I-012 까지의 done 은 예전 형식(단일 파일, 계획서 없음). I-013~I-016 은 계획서 없이 폴더로만 옮겨 두었다 — 구현 세션이 시작할 때 plan.md 를 먼저 만든다.
+- I-012 까지의 done 은 예전 형식(단일 파일, 계획서 없음). I-013~I-016 은 계획서가 있다. 권장 구현 순서: I-013 → I-016 → I-014 → I-015.
 - 현재 게임의 실제 동작은 [`design/`](../design/GDD.md) 기획서를 본다. (아이디어 = 계획, 기획서 = 구현 결과)
 
 ## 구현 대기 (todo)
 
 | ID | 제목 | 관련 시스템 | 작성일 | 계획서 |
 |---|---|---|---|---|
-| [I-013](todo/I-013-objects-structures-reef/idea.md) | 오브젝트 · 구조물 · 암초 | 캐릭터, 공격, 충돌, 선택 | 2026-12-13 | 없음 (구현 시 작성) |
-| [I-014](todo/I-014-reef-uprising/idea.md) | 환경 특성: 암초 융기 — I-013·I-016 선행 | 보안·탐지, 턴, 충돌 | 2026-12-13 | 없음 (구현 시 작성) |
-| [I-015](todo/I-015-interceptor-turret/idea.md) | 주시자 설치물: 요격기 — I-013 선행 | 역할군, 공격, 적 행동, 충돌 | 2026-12-13 | 없음 (구현 시 작성) |
-| [I-016](todo/I-016-security-detection-revision/idea.md) | 보안 단계 · 탐지 보완 (`!` 누출 수정, 2단계 시기 숨김, 지점 스캔 탐지) | 보안·탐지, 충돌 | 2026-12-13 | 없음 (구현 시 작성) |
+| [I-013](todo/I-013-objects-structures-reef/idea.md) | 오브젝트 · 구조물 · 암초 | 캐릭터, 공격, 충돌, 선택 | 2026-12-13 | [plan](todo/I-013-objects-structures-reef/plan.md) |
+| [I-014](todo/I-014-reef-uprising/idea.md) | 환경 특성: 암초 융기 — I-013·I-016 선행 | 보안·탐지, 턴, 충돌 | 2026-12-13 | [plan](todo/I-014-reef-uprising/plan.md) |
+| [I-015](todo/I-015-interceptor-turret/idea.md) | 주시자 설치물: 요격기 — I-013·I-016 선행 | 역할군, 공격, 적 행동, 충돌 | 2026-12-13 | [plan](todo/I-015-interceptor-turret/plan.md) |
+| [I-016](todo/I-016-security-detection-revision/idea.md) | 보안 단계 · 탐지 보완 (`!` 누출 수정, 2단계 시기 숨김, 지점 스캔 탐지) | 보안·탐지, 충돌 | 2026-12-13 | [plan](todo/I-016-security-detection-revision/plan.md) |
 
 ## 구현 완료 (done)
 
