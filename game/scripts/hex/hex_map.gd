@@ -65,9 +65,11 @@ const SCAN_FILL := Color(0.45, 1.0, 0.6, 0.18)
 ## 자동 요격 선 (I-015, 노랑)
 @export var intercept_color := Color(1.0, 0.92, 0.3)
 ## 요격기 설치 명령 (I-015): 대상 칸 초록 점선 육각
-## 암초 융기 예고 (I-014, 청록): 정확한 칸 점선 테두리 / 위험 범위 채움 / 칸 안 글자
-@export var uprising_color := Color(0.25, 0.9, 0.85)
-@export var uprising_fill_alpha := 0.16
+## 암초 융기 (I-014, 청록): 위험 구역 채움 + 실선 테두리 / 감지된 칸 진한 테두리 / 칸 안 글자
+@export var uprising_color := Color(0.3, 0.85, 0.85)
+const HAZARD_FILL := Color(0.3, 0.85, 0.85, 0.16)
+const HAZARD_EDGE := Color(0.3, 0.85, 0.85, 0.55)
+const HAZARD_FOUND := Color(0.1, 0.7, 0.7, 0.95)
 const UPRISING_FONT_SIZE := 13
 const UPRISING_DASH := 7.0
 
@@ -440,8 +442,8 @@ func set_enemy_orders(moves: Array, attacks: Array, fade := false, danger: Array
 		_enemy_tween.tween_property(_enemy_fill_layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
 
 
-## 암초 융기 예고 표시 (I-014). items: [{ "exact": 칸 또는 null, "area": [칸], "label_at": 칸, "text": 글자, "eye": bool }].
-## exact 면 점선 테두리, area 면 옅은 청록 채움. 글자는 label_at 칸 안. fade 면 0.2초에 걸쳐 나타남. 바뀔 때만 다시 그림.
+## 암초 융기 표시 (I-014). items: [{ "exact": 칸 또는 null, "area": [칸], "label_at": 칸, "text": 글자, "eye": bool }].
+## area 면 옅은 청록 채움 + 실선 테두리 (위험 구역), exact 면 진한 청록 테두리 (감지된 칸). 글자는 label_at 칸 안 ("" 이면 없음). fade 면 0.2초에 걸쳐 나타남. 바뀔 때만 다시 그림.
 func set_uprisings(items: Array, fade := false) -> void:
 	_uprisings = items.duplicate(true)
 	_uprising_fill_layer.queue_redraw()
@@ -450,6 +452,8 @@ func set_uprisings(items: Array, fade := false) -> void:
 		_uprising_layer.remove_child(child)
 		child.queue_free()
 	for it: Dictionary in _uprisings:
+		if it.text == "":
+			continue
 		var label := Label.new()
 		label.text = it.text
 		label.add_theme_font_size_override("font_size", UPRISING_FONT_SIZE)
@@ -486,18 +490,22 @@ func _draw_uprising_fills() -> void:
 		for t: Vector2i in it.get("area", []):
 			tiles[t] = true
 	if not tiles.is_empty():
-		_fill_tiles(_uprising_fill_layer, tiles.keys(), Color(uprising_color, uprising_fill_alpha), Color(uprising_color, 0.35))
+		_fill_tiles(_uprising_fill_layer, tiles.keys(), HAZARD_FILL, HAZARD_EDGE)
 
 
-## 정확한 칸: 청록 점선 육각 (선분 묶음 하나).
+## 감지된 칸: 진한 청록 육각 테두리 (선분 묶음 하나).
 func _draw_uprisings() -> void:
-	var exact: Array = []
+	var edges := PackedVector2Array()
+	var corners := HexGrid.corners(hex_size * 0.86)
 	for it: Dictionary in _uprisings:
-		if it.get("exact") != null:
-			exact.append(it.exact)
-	var dashes := _dashed_hexes(exact)
-	if not dashes.is_empty():
-		_uprising_layer.draw_multiline(dashes, uprising_color, 3.0)
+		if it.get("exact") == null:
+			continue
+		var c := tile_to_local(it.exact)
+		for i in corners.size():
+			edges.append(c + corners[i])
+			edges.append(c + corners[(i + 1) % corners.size()])
+	if not edges.is_empty():
+		_uprising_layer.draw_multiline(edges, HAZARD_FOUND, 3.5)
 
 
 func get_enemy_order_lines() -> Dictionary:

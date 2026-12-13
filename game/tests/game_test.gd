@@ -24,17 +24,18 @@ var classic := false
 ## 모든 적을 보안 0단계로 (예고 표시 규칙 테스트, I-011 보안 단계 자체는 test_security.gd)
 var reveal_all := false
 var setup_plans := Plans.CLEAR
-## 암초 융기 (I-014) 를 켤지 — 기본은 끔 (무작위 암초가 다른 시나리오를 흔들지 않게). 융기 테스트만 true
-var uprising := false
+## 환경 특성 (I-014 암초 융기) 을 켤지 — 기본은 끔 (무작위 암초가 다른 시나리오를 흔들지 않게). 환경 테스트만 true
+var environment := false
 
 
 # --- 메인 씬 -------------------------------------------------------------
 
 func _make_main() -> Node2D:
-	TurnManager.uprising_default = uprising
+	TurnManager.environment_default = environment
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
+	main.play_intro = false  # 시작 환경 배너 건너뜀 (상태 BUSY 방지)
 	add_child(main)
-	TurnManager.uprising_default = true
+	TurnManager.environment_default = true
 	if classic:
 		classic_units(main)
 	if reveal_all:

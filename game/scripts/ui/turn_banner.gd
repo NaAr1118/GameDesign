@@ -11,6 +11,8 @@ const MOVE_OUT_SEC := 0.45
 const TITLE_FONT_SIZE := 64
 const RESULT_TITLE_FONT_SIZE := 56
 const SUB_FONT_SIZE := 20
+## 환경 배너 글자 크기 (I-014)
+const ENV_FONT_SIZE := 30
 
 var is_playing := false
 
@@ -48,6 +50,19 @@ func _ready() -> void:
 func play(turn: int) -> void:
 	is_playing = true
 	_set_text("턴 %d" % turn, "", TITLE_FONT_SIZE)
+	var tween := _enter()
+	tween.tween_interval(HOLD_SEC)
+	tween.tween_property(self, "position:x", end_x(get_viewport_rect().size), MOVE_OUT_SEC) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	await tween.finished
+	visible = false
+	is_playing = false
+
+
+## 환경 배너 (I-014): 턴 배너와 같은 상자·움직임, 글자만 작게 (`N턴 - 암초 융기 발생 예정!`). 끝날 때까지 await 가능.
+func play_environment(text: String) -> void:
+	is_playing = true
+	_set_text(text, "", ENV_FONT_SIZE)
 	var tween := _enter()
 	tween.tween_interval(HOLD_SEC)
 	tween.tween_property(self, "position:x", end_x(get_viewport_rect().size), MOVE_OUT_SEC) \
@@ -120,7 +135,7 @@ func prewarm() -> void:
 	position = Vector2(center_x(view), center_y(view))
 	modulate.a = 0.01
 	visible = true
-	for item: Array in [["Turn 0123456789", "", TITLE_FONT_SIZE],
+	for item: Array in [["Turn 0123456789", "", TITLE_FONT_SIZE], ["0123456789턴 - 암초 융기 발생 예정!", "", ENV_FONT_SIZE],
 			["승리!패배무승부", "0123456789턴 · 새로고침하면 다시 시작", RESULT_TITLE_FONT_SIZE]]:
 		if is_playing:
 			return

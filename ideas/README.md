@@ -19,7 +19,6 @@
 
 | ID | 제목 | 관련 시스템 | 작성일 | 계획서 |
 |---|---|---|---|---|
-| [I-014](todo/I-014-reef-uprising/idea.md) | 환경 특성: 암초 융기 — I-013·I-016 선행 | 보안·탐지, 턴, 충돌 | 2026-12-13 | [plan](todo/I-014-reef-uprising/plan.md) |
 | [I-015](todo/I-015-interceptor-turret/idea.md) | 주시자 설치물: 요격기 — I-013·I-016 선행 | 역할군, 공격, 적 행동, 충돌 | 2026-12-13 | [plan](todo/I-015-interceptor-turret/plan.md) |
 
 ## 구현 완료 (done)
@@ -40,3 +39,4 @@
 | [I-012](done/I-012-character-roles.md) | 캐릭터 역할군 (청소부 · 와해꾼 · 수선인 · 주시자) | R-025 | #78 | 2026-12-12 |
 | [I-013](done/I-013-objects-structures-reef/idea.md) | 오브젝트 · 구조물 · 암초 | R-029, R-032 | #86, #96 | 2026-12-13 |
 | [I-016](done/I-016-security-detection-revision/idea.md) | 보안 단계 · 탐지 보완 (`!` 누출 수정, 2단계 시기 숨김, 지점 스캔 탐지) | R-033 | #97 | 2026-12-13 |
+| [I-014](done/I-014-reef-uprising/idea.md) | 환경 특성: 암초 융기 | R-030, R-034 | #87, #98 | 2026-12-13 |

@@ -6,7 +6,7 @@ extends Node
 ##     "tile"   [열, 행]   → [x, y]  타일 중심의 화면(브라우저) 좌표
 ##     "unit"   "이름"     → [x, y]  캐릭터의 화면 좌표
 ##     "button" "글자"     → [x, y]  화면 안에 보이는 버튼 중 글자가 같거나(우선) 포함하는 버튼 중심
-##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP }, structures: [[열, 행, 체력]], uprisings: [[열, 행, 남은 페이즈]] }
+##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP }, structures: [[열, 행, 체력]], hazard: { zone, detected, remaining } 또는 null }
 ##     "arrange" {이름: [열, 행] 또는 null} → 배치 변경 (null = 맵에서 뺌) + 적 명령 다시 결정. 검증 시나리오 준비용, 대기 상태에서만
 ##                                         → 바뀐 state (실패 시 null)
 ##   찾지 못하면 null.
@@ -79,9 +79,7 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 				"units": units,
 				"hp": hp,
 				"structures": structures,
-				"uprisings": main.turns.uprisings.map(func(u: Dictionary) -> Array:  # 융기 예고 [열, 행, 남은 페이즈] (I-014)
-					var o := HexGrid.axial_to_offset(u.tile)
-					return [o.x, o.y, u.left]),
+				"hazard": _hazard(main.turns),
 			}
 		"arrange":
 			if not arg is Dictionary or main.state != main.State.IDLE:
@@ -124,3 +122,11 @@ func _find_button(root: Node, text: String) -> Button:
 func _point(viewport_pos: Vector2) -> Array:
 	var p := get_viewport().get_final_transform() * viewport_pos
 	return [roundi(p.x), roundi(p.y)]
+
+
+## 암초 융기 사건 (I-014): { zone: 칸 수, detected, remaining } 또는 null.
+static func _hazard(turns: TurnManager) -> Variant:
+	var ev := turns.reef_event
+	if ev == null:
+		return null
+	return { "zone": ev.zone.size(), "detected": ev.detected, "remaining": ev.remaining() }

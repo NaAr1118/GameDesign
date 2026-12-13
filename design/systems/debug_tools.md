@@ -54,7 +54,7 @@ R-010 에서 `충돌 명령(! 마커)`, `충돌 실행(연출+배너)` 구간 �
 | 항목 | 내용 |
 |---|---|
 | `window.godotReady` | 메인 씬 준비 + 시작 prewarm 끝(10프레임 후) 에 true |
-| `window.godotQuery(kind, argJson)` | 결과 JSON 을 `window.godotResult` 에 동기 기록. kind: `tile`, `unit`, `button`(화면 안에 보이는 버튼만), `state`(`outcome` 포함, 구조물은 `암초(5,4)` 처럼 이름(열,행), `uprisings` 융기 예고 `[열, 행, 남은 페이즈]`), `arrange`(배치 변경, 검증용) |
+| `window.godotQuery(kind, argJson)` | 결과 JSON 을 `window.godotResult` 에 동기 기록. kind: `tile`, `unit`, `button`(화면 안에 보이는 버튼만), `state`(`outcome` 포함, 구조물은 `암초(5,4)` 처럼 이름(열,행), `structures` 구조물 `[[열, 행, 체력]]`, `hazard` 암초 융기 사건 `{zone, detected, remaining}` 또는 null), `arrange`(배치 변경, 검증용) |
 | 성능 | 매 프레임 하는 일 없음, 질의가 올 때만 계산. 플레이어 화면에 영향 없음 |
 
 ## 테스트 실행기 (tools/run_tests.sh → game/tests/run_tests.gd)

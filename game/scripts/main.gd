@@ -37,8 +37,6 @@ const EXECUTE_STAGE := "수행 단계"
 const DIAL_OFFSET := Vector2(190, 14)
 
 ## 암초 융기 징후 글자 (I-014)
-const UPRISING_SIGN_SIZE := 16
-const UPRISING_SIGN_COLOR := Color(0.45, 0.95, 0.9)
 
 ## 선택 시 화면 확대 배율
 const SELECT_ZOOM := 1.5
@@ -68,7 +66,8 @@ var repair_target: Character
 ## 태엽 다이얼 (UI 레이어에 코드로 추가, I-010)
 var phase_dial: PhaseDial
 ## 암초 융기 징후 글자 (I-014, 보안 2단계 예고)
-var uprising_label: Label
+## 시작 시 환경 배너 (I-014). 테스트(GameTest)는 add_child 전에 false
+var play_intro := true
 var _hint_base := ""
 
 @onready var map: HexMap = $HexMap
@@ -88,6 +87,7 @@ var _hint_base := ""
 func _ready() -> void:
 	build_label.text = BuildInfo.read()
 	var reefs: Array[Vector2i] = []
+	var reefrise: Array[int] = []
 	if OS.has_feature("web"):  # 주소 뒤 ?seed=N → 난수 고정 (재현·검증용)
 		var search: Variant = JavaScriptBridge.eval("window.location.search", true)
 		var query := search as String if search is String else ""
@@ -96,8 +96,9 @@ func _ready() -> void:
 			turns.set_seed(fixed)
 		turns.security_bonus = parse_security(query)  # ?security=N (I-011)
 		reefs = parse_reefs(query)  # ?reef=열,행;열,행 (I-013)
-		if query.contains("uprising=0"):  # 암초 융기 끔 (I-014, 테스트)
-			turns.uprising_enabled = false
+		if query.contains("env=off") or query.contains("uprising=0"):  # 환경 특성 끔 (I-014)
+			turns.environment_enabled = false
+		reefrise = parse_reefrise(query)  # ?reefrise=열,행,잠복 (I-014 검증용)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
@@ -120,20 +121,6 @@ func _ready() -> void:
 	phase_dial.offset_right = DIAL_OFFSET.x + phase_dial.size.x
 	phase_dial.offset_bottom = DIAL_OFFSET.y + phase_dial.size.y
 	# 암초 융기 징후 글자 (I-014): 화면 위 턴 표시 아래
-	uprising_label = Label.new()
-	uprising_label.name = "UprisingSign"
-	uprising_label.anchor_left = 0.5
-	uprising_label.anchor_right = 0.5
-	uprising_label.offset_left = -200.0
-	uprising_label.offset_right = 200.0
-	uprising_label.offset_top = 54.0
-	uprising_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	uprising_label.add_theme_font_size_override("font_size", UPRISING_SIGN_SIZE)
-	uprising_label.add_theme_color_override("font_color", UPRISING_SIGN_COLOR)
-	uprising_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	uprising_label.add_theme_constant_override("outline_size", 4)
-	uprising_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	$UI.add_child(uprising_label)
 	turn_label.text = phase_text(false)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
@@ -152,7 +139,26 @@ func _ready() -> void:
 	AttackPlayer.prewarm(map)
 	gear_picker.prewarm(map.get_characters()[0])
 	_prewarm_execute_button()
+	turns.environment_changed.connect(_on_environment_changed)
+	# 1턴 환경 특성 (I-014): 고정 사건(?reefrise) 또는 무작위
+	if reefrise.size() == 3 and turns.environment_enabled:
+		turns.force_reef_event(map, HexGrid.offset_to_axial(reefrise[0], reefrise[1]), reefrise[2])
+	else:
+		turns.start_turn_environment(map)
 	_start_enemy_phase()
+	if play_intro and turns.reef_event:
+		_play_intro()
+
+
+## 게임 시작 직후 환경 배너만 (1턴은 턴 배너 없음, I-014). 배너 중 입력 막힘.
+func _play_intro() -> void:
+	state = State.BUSY
+	_refresh_execute_button()
+	map.set_uprisings([])
+	await turn_banner.play_environment(ReefUprising.BANNER_TEXT % turns.turn)
+	_refresh_hazard(true)
+	state = State.IDLE
+	_refresh_execute_button()
 
 
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
@@ -308,6 +314,8 @@ func execute_orders() -> void:
 		turn_label.text = phase_text(false)
 		phase_dial.wind_up()  # 배너와 함께 감김
 		await turn_banner.play(turns.turn)
+		if turns.reef_event:  # 환경 배너 (I-014)
+			await turn_banner.play_environment(ReefUprising.BANNER_TEXT % turns.turn)
 	else:
 		turn_label.text = phase_text(false)
 		await phase_dial.unwind_to(turns.remaining_phases())
@@ -324,17 +332,21 @@ func phase_text(executing: bool) -> String:
 
 ## 페이즈 시작: 충전 중이 아닌 적의 명령을 정해 맵에 보라색으로 공개 (0.2초 페이드인).
 func _start_enemy_phase() -> void:
-	var fresh := turns.plan_uprising(map)  # 암초 융기 예고 (I-014): 페이즈 1, 적 결정 전
 	turns.plan_enemy_phase(map)
 	_show_enemy_plans(true)
 	_refresh_charges()
-	_show_uprisings(fresh)
+	_refresh_hazard(turns.phase == 1)
 
 
-## 암초 융기 예고 표시 (I-014): 맵(청록 점선·범위·`암초 N`) + 화면 위 징후 글자. 페이즈 시작마다 숫자 갱신.
-func _show_uprisings(fade := false) -> void:
-	map.set_uprisings(OrderView.uprising_items(map, turns), fade)
-	uprising_label.text = OrderView.uprising_sign_text(turns)
+## 암초 융기 표시 (I-014): 위험 구역 + 감지되면 실제 칸·`암초 N`·눈. 명령 단계 시작에만 갱신 (감지는 다음 명령 단계부터 보임).
+func _refresh_hazard(fade := false) -> void:
+	map.set_uprisings(OrderView.hazard_items(turns), fade)
+
+
+## 융기(사건 끝) → 위험 구역 표시를 바로 지움. 새 사건은 명령 단계 시작에 표시.
+func _on_environment_changed() -> void:
+	if turns.reef_event == null and not map.get_uprisings().is_empty():
+		map.set_uprisings([])
 
 
 ## 머리 위 충전 표지 `충전 n/N` (아군 명령·적 계획 모두).
@@ -384,6 +396,16 @@ static func parse_reefs(search: String) -> Array[Vector2i]:
 	return result
 
 
+## 주소 검색 문자열에서 `reefrise=열,행,잠복` (I-014 검증용 고정 사건). 없거나 형식이 틀리면 [].
+static func parse_reefrise(search: String) -> Array[int]:
+	var result: Array[int] = []
+	var m := RegEx.create_from_string("[?&]reefrise=(\\d+),(\\d+),(\\d+)").search(search)
+	if m:
+		for i in range(1, 4):
+			result.append(int(m.get_string(i)))
+	return result
+
+
 ## 주소 검색 문자열에서 `security=N` (음수 가능, I-011 전투 보정). 없으면 0.
 static func parse_security(search: String) -> int:
 	var re := RegEx.create_from_string("[?&]security=(-?\\d+)")
@@ -405,8 +427,7 @@ func _end_game() -> void:
 	_refresh_execute_button()
 	map.set_input_enabled(false)
 	info_label.text = ""
-	map.set_uprisings([])  # 남은 융기 예고는 무시 (I-014)
-	uprising_label.text = ""
+	map.set_uprisings([])  # 남은 융기 사건은 무시 (I-014)
 	await turn_banner.show_result(OUTCOME_TITLES[turns.outcome], RESULT_SUBTITLE % turns.turn)
 
 
@@ -509,9 +530,6 @@ func _on_orders_changed() -> void:
 	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs, lines.installs, lines.scans)
 	_show_enemy_plans()
 	_refresh_charges()
-	var ups := OrderView.uprising_items(map, turns)
-	if ups != map.get_uprisings():  # 솟은 예고는 바로 지움 (I-014)
-		_show_uprisings()
 	map.refresh_hover()
 	_refresh_execute_button()
 
@@ -533,7 +551,7 @@ func _prewarm_execute_button() -> void:
 	var probes: Array[Label] = []
 	for pair: Array in [[turn_label.get_theme_font_size("font_size"), EXECUTE_STAGE + COMMAND_STAGE + " 턴페이즈·/0123456789"],
 			[Character.INTENT_FONT_SIZE, "충전설치 0123456789/?"],
-			[HexMap.UPRISING_FONT_SIZE, "암초? 0123456789"], [UPRISING_SIGN_SIZE, OrderView.UPRISING_SIGN]]:
+			[HexMap.UPRISING_FONT_SIZE, "암초? 0123456789"]]:
 		var probe := Label.new()
 		probe.add_theme_font_size_override("font_size", pair[0])
 		probe.text = pair[1]
