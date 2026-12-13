@@ -227,3 +227,25 @@ func test_security_on_head() -> String:
 			err = "꼬리 클릭 → 생명체 선택·부위 목록: %s" % [main.status_panel.get_slot_texts()]
 	main.queue_free()
 	return err
+
+
+## R-037: 방향이 바뀌는 헤엄은 머리가 먼저 새 방향으로 돌아본 뒤 (TURN_SEC) 이동한다.
+func test_swim_turns_head_first() -> String:
+	var main := _make_main()
+	_setup(main, [["사수", P, _far(0, 8)]])
+	var g := _eel(main, O)
+	main.turns.set_enemy_plan(g, Order.new(g, g.swim, O + NW))
+	var start: Vector2 = g.position
+	main.execute_orders()
+	await _wait(SwimAction.TURN_SEC * 0.5)
+	var err := ""
+	if g.facing != 2:
+		err = "이동 전에 방향이 바뀌지 않음: %d" % g.facing
+	elif g.position != start:
+		err = "방향을 돌리기 전에 이미 움직임"
+	while main.state == main.State.BUSY:
+		await get_tree().process_frame
+	if err == "" and (g.tile != O + NW or g.facing != 2):
+		err = "헤엄 결과: %s 방향 %d" % [g.tile, g.facing]
+	main.queue_free()
+	return err
