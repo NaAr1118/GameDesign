@@ -212,7 +212,7 @@ func _resolve_tile(tile: Vector2i) -> void:
 		if dir < 0:
 			dir = approx_direction(tile, _start[key])  # 자기 진입 방향의 반대 (출발 칸 쪽)
 		if dir < 0:
-			dir = 0  # 안전장치: 원래 캐릭터끼리 겹치는 일은 없음
+			dir = _rng.randi_range(0, 5)  # 제자리에서 겹침 (그 칸에 암초가 솟음 등, I-014): 무작위 방향
 		_arrived.erase(key)
 		_push(key, dir)
 

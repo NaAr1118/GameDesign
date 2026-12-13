@@ -23,6 +23,16 @@ enum Outcome { NONE, VICTORY, DEFEAT, DRAW }
 
 ## 한 턴의 페이즈 수
 const PHASES_PER_TURN := 9
+## 암초 융기 (I-014): 예고 후 이 페이즈째의 수행 단계에서 솟음 (페이즈 1 예고 → 페이즈 3 융기)
+const UPRISING_PHASES := 3
+## 필드의 암초 + 예고 중인 암초가 이 수 이상이면 새로 예고하지 않음
+const UPRISING_MAX_REEFS := 4
+## 융기 예고의 기본 보안 단계 (+ 전투 보정)
+const UPRISING_SECURITY := 1
+## 융기 연출 시간 (초)
+const RISE_SEC := 0.3
+## 새 게임의 융기 사용 여부 (테스트는 끔 — GameTest). 게임마다 uprising_enabled 로 복사
+static var uprising_default := true
 
 var turn: int = 1
 ## 이번 턴의 몇 번째 페이즈인지 (1 ~ PHASES_PER_TURN)
@@ -48,6 +58,12 @@ var last_detect: Array = []
 ## 게임 난수 (충돌 비켜나기·피해 분배). 시작 시 무작위 시드, set_seed 로 고정 (`?seed=N`, 테스트)
 var rng := RandomNumberGenerator.new()
 var rng_seed := 0
+## 암초 융기 (I-014) 사용 여부. 주소 뒤 `?uprising=0` 이면 끔 (테스트)
+var uprising_enabled := uprising_default
+## 융기 예고 목록 [{ "tile": 실제 칸, "center": 위험 범위 중심, "left": 남은 페이즈(3→1), "mark": 탐지로 낮춘 단계(-1 없음) }]
+var uprisings: Array[Dictionary] = []
+## 마지막 실행에서 솟은 암초 (테스트·디버그용)
+var last_risen: Array[Structure] = []
 
 
 func _init() -> void:
@@ -98,6 +114,82 @@ func _age_marks(map: HexMap) -> void:
 			_marks[e].fresh = false
 		elif not _enemy_plans.has(e):
 			_marks.erase(e)
+
+
+## 페이즈 1 시작 (적 결정 전): 암초 융기 예고 1개 (I-014). 필드 암초 + 예고가 최대면, 빈 칸이 없으면, 승부가 났으면 안 함.
+## 칸·위험 범위 중심은 게임 난수로 (같은 시드 → 같은 위치). 새로 예고했으면 true.
+func plan_uprising(map: HexMap) -> bool:
+	if not uprising_enabled or phase != 1 or is_game_over():
+		return false
+	var reefs := 0
+	var occupied := {}
+	for ch in map.get_characters():
+		occupied[ch.tile] = true
+		if ch is Structure and (ch as Structure).kind == "reef":
+			reefs += 1
+	for u in uprisings:
+		occupied[u.tile] = true
+	if reefs + uprisings.size() >= UPRISING_MAX_REEFS:
+		return false
+	var free: Array[Vector2i] = []
+	for t in map.get_tiles():
+		if not occupied.has(t):
+			free.append(t)
+	if free.is_empty():
+		return false
+	free.sort_custom(CollisionResolver._hex_before)  # 난수와 무관한 순서 → 시드 재현
+	var tile := free[rng.randi_range(0, free.size() - 1)]
+	var centers: Array[Vector2i] = [tile]
+	for n in HexGrid.neighbors(tile):
+		if map.has_tile(n):
+			centers.append(n)
+	var center := centers[rng.randi_range(0, centers.size() - 1)]
+	uprisings.append({ "tile": tile, "center": center, "left": UPRISING_PHASES, "mark": -1 })
+	return true
+
+
+## 융기 예고의 기본 보안 단계 (탐지 무시): 1 + 전투 보정 → 0~3.
+func uprising_base_security() -> int:
+	return clampi(UPRISING_SECURITY + security_bonus, 0, Character.MAX_SECURITY)
+
+
+## 융기 예고의 실제 보안 단계: 탐지 표식이 있으면 그 단계 이하.
+func uprising_level(u: Dictionary) -> int:
+	var level := uprising_base_security()
+	if int(u.mark) >= 0:
+		level = mini(level, int(u.mark))
+	return level
+
+
+## 1단계 위험 범위 7칸 (맵 안만): 중심 + 인접.
+static func uprising_area(map: HexMap, u: Dictionary) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for t: Vector2i in [u.center] + HexGrid.neighbors(u.center):
+		if map.has_tile(t):
+			result.append(t)
+	return result
+
+
+## 이번 페이즈에 솟는 예고를 암초로 만든다 (이동 처리와 같은 때): 맵에 겹쳐 놓고 크기 0 → 충돌 해소는 다른 이동과 함께.
+func _raise_reefs(map: HexMap) -> Array[Structure]:
+	var risen: Array[Structure] = []
+	var rest: Array[Dictionary] = []
+	for u in uprisings:
+		if int(u.left) > 1:
+			rest.append(u)
+			continue
+		var reef := Structure.make("reef")
+		map.add_stacked(reef, u.tile)
+		reef.scale = Vector2.ZERO
+		risen.append(reef)
+	uprisings = rest
+	return risen
+
+
+## 페이즈 종료: 남은 예고의 페이즈 −1.
+func _age_uprisings() -> void:
+	for u in uprisings:
+		u.left = int(u.left) - 1
 
 
 ## 남은 페이즈 수 (이번 페이즈 포함). 충전 페이즈 수가 이보다 큰 행동은 고를 수 없다.
@@ -223,6 +315,7 @@ func execute_phase(map: HexMap) -> void:
 	var player_orders := get_orders()
 	_orders.clear()
 	_enemy_plans.clear()
+	last_risen = _raise_reefs(map)  # 암초 융기 (I-014): 이동과 동시에 그 칸에 '도착'
 	orders_changed.emit()
 	last_result = compute_collisions(map, orders, rng)
 	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
@@ -267,6 +360,9 @@ func execute_phase(map: HexMap) -> void:
 		if order.action is MoveAction:
 			_running += 1
 			_run(order, map)  # await 하지 않음 → 동시에 시작
+	for reef in last_risen:
+		_running += 1
+		_rise(reef)
 	while _running > 0:
 		await get_tree().process_frame
 	# 처리 순서 2: 겹침 해소 연출 (점유 정보도 함께 갱신)
@@ -318,6 +414,7 @@ func execute_phase(map: HexMap) -> void:
 		return
 	_carry_over(map, carry, player_orders)
 	_age_marks(map)
+	_age_uprisings()
 	phase += 1
 	var new_turn := phase > PHASES_PER_TURN
 	if new_turn:
@@ -510,6 +607,10 @@ func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
 				if ch.team != o.actor.team and not ch.is_structure() and HexGrid.distance(o.actor.tile, ch.tile) <= a.radius:
 					hits.append(ch)
 					mark_detected(ch, maxi(0, base_security(ch) - 1))
+			for u in uprisings:  # 융기 예고 (I-014): 실제 칸이 반경 안이면 −1 (누적 안 함)
+				if HexGrid.distance(o.actor.tile, u.tile) <= a.radius:
+					var lv := maxi(0, uprising_base_security() - 1)
+					u.mark = lv if int(u.mark) < 0 else mini(int(u.mark), lv)
 		elif is_instance_valid(o.target_character) and o.target_character in on_map:
 			hits.append(o.target_character)
 			mark_detected(o.target_character, 0)
@@ -600,6 +701,16 @@ func _check_result(map: HexMap, positions: Dictionary) -> void:
 	for ch in map.get_characters():
 		if not positions.has(ch) or positions[ch] != ch.tile:
 			push_error("충돌 연출 결과가 계산과 다름: %s" % ch.display_name)
+
+
+## 융기 연출: 아래에서 솟음 (크기 0 → 1, 끝에 살짝 흔들림).
+func _rise(reef: Structure) -> void:
+	var tw := reef.create_tween()
+	tw.tween_property(reef, "scale", Vector2.ONE * 1.15, RISE_SEC * 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(reef, "scale", Vector2.ONE, RISE_SEC * 0.3)
+	tw.parallel().tween_property(reef, "rotation", 0.0, RISE_SEC * 0.3).from(0.12)
+	await tw.finished
+	_running -= 1
 
 
 func _run(order: Order, map: HexMap) -> void:

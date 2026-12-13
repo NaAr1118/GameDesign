@@ -3,7 +3,7 @@
 - 상태: ✅ done
 - 작성: 2026-12-13 (아이디어 세션)
 - 관련 시스템: [캐릭터](../../design/systems/character.md), [장비 / 공격](../../design/systems/combat.md), [충돌](../../design/systems/collision.md), [선택 / 정보 패널](../../design/systems/selection.md), [적 행동](../../design/systems/enemy_ai.md)
-- 관련 아이디어: [I-014](../todo/I-014-reef-uprising.md) (암초 융기 — 이 문서의 암초를 무작위로 생성), [I-015](../todo/I-015-interceptor-turret.md) (요격기 — 첫 설치형·자동 행동 구조물. 아군 구조물에 한해 적 AI 공격 대상·수리 대상 규칙을 바꿈)
+- 관련 아이디어: [I-014](I-014-reef-uprising.md) (암초 융기 — 이 문서의 암초를 무작위로 생성), [I-015](../todo/I-015-interceptor-turret.md) (요격기 — 첫 설치형·자동 행동 구조물. 아군 구조물에 한해 적 AI 공격 대상·수리 대상 규칙을 바꿈)
 - 구현: R-028, 빌드 #86, 2026-12-13
 
 ## 의도

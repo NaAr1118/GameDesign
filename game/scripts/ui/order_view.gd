@@ -9,6 +9,10 @@ const HIDDEN_TARGET := " — 대상 숨김"
 const UNKNOWN_SIGN := "? (%d페이즈 후)"
 const UNKNOWN_PLAN := "알 수 없음"
 const DANGER_TEXT := "%s %s (대상 미상)"
+## 암초 융기 예고 (I-014)
+const UPRISING_SIGN := "암초 융기 징후 · %d페이즈 후"
+const UPRISING_EXACT := "암초 융기 예정 (%d페이즈 후)"
+const UPRISING_DANGER := "암초 융기 위험 (%d페이즈 후, 정확한 칸 모름)"
 
 
 # --- 맵에 그릴 선 -----------------------------------------------------------
@@ -81,6 +85,30 @@ static func danger_tiles(map: HexMap, o: Order) -> Array[Vector2i]:
 					seen[u] = true
 					result.append(u)
 	return result
+
+
+## 암초 융기 예고의 맵 표시 (I-014, HexMap.set_uprisings 입력). 0단계 = 정확한 칸 점선 + `암초 N`,
+## 1단계 = 위험 범위 7칸 + 중심에 `암초? N`, 2·3단계 = 맵에 없음.
+static func uprising_items(map: HexMap, turns: TurnManager) -> Array:
+	var items: Array = []
+	for u in turns.uprisings:
+		var eye := int(u.mark) >= 0
+		match turns.uprising_level(u):
+			0:
+				items.append({ "exact": u.tile, "area": [], "label_at": u.tile, "text": "암초 %d" % u.left, "eye": eye })
+			1:
+				items.append({ "exact": null, "area": TurnManager.uprising_area(map, u), "label_at": u.center,
+						"text": "암초? %d" % u.left, "eye": eye })
+	return items
+
+
+## 화면 위 징후 글자 (보안 2단계 예고, I-014): `암초 융기 징후 · N페이즈 후` (여럿이면 줄마다). 없으면 "".
+static func uprising_sign_text(turns: TurnManager) -> String:
+	var lines: Array[String] = []
+	for u in turns.uprisings:
+		if turns.uprising_level(u) == 2:
+			lines.append(UPRISING_SIGN % u.left)
+	return "\n".join(lines)
 
 
 # --- 글자 -------------------------------------------------------------------
@@ -198,4 +226,12 @@ static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 		text += " · 적 공격 예정: " + ", ".join(threats)
 	if not dangers.is_empty():
 		text += " · 위험: " + ", ".join(dangers)
+	for u in turns.uprisings:  # 암초 융기 예고 (I-014)
+		match turns.uprising_level(u):
+			0:
+				if u.tile == hex:
+					text += " · " + UPRISING_EXACT % u.left
+			1:
+				if hex in TurnManager.uprising_area(map, u):
+					text += " · " + UPRISING_DANGER % u.left
 	return text

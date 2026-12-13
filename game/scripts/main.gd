@@ -36,6 +36,10 @@ const EXECUTE_STAGE := "수행 단계"
 ## 태엽 다이얼 위치: 화면 위 가운데에서 오른쪽으로 (px)
 const DIAL_OFFSET := Vector2(190, 14)
 
+## 암초 융기 징후 글자 (I-014)
+const UPRISING_SIGN_SIZE := 16
+const UPRISING_SIGN_COLOR := Color(0.45, 0.95, 0.9)
+
 ## 선택 시 화면 확대 배율
 const SELECT_ZOOM := 1.5
 const CAMERA_DURATION := 0.35
@@ -63,6 +67,8 @@ var gear_picker: GearPicker
 var repair_target: Character
 ## 태엽 다이얼 (UI 레이어에 코드로 추가, I-010)
 var phase_dial: PhaseDial
+## 암초 융기 징후 글자 (I-014, 보안 2단계 예고)
+var uprising_label: Label
 var _hint_base := ""
 
 @onready var map: HexMap = $HexMap
@@ -90,6 +96,8 @@ func _ready() -> void:
 			turns.set_seed(fixed)
 		turns.security_bonus = parse_security(query)  # ?security=N (I-011)
 		reefs = parse_reefs(query)  # ?reef=열,행;열,행 (I-013)
+		if query.contains("uprising=0"):  # 암초 융기 끔 (I-014, 테스트)
+			turns.uprising_enabled = false
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
@@ -111,6 +119,21 @@ func _ready() -> void:
 	phase_dial.offset_top = DIAL_OFFSET.y
 	phase_dial.offset_right = DIAL_OFFSET.x + phase_dial.size.x
 	phase_dial.offset_bottom = DIAL_OFFSET.y + phase_dial.size.y
+	# 암초 융기 징후 글자 (I-014): 화면 위 턴 표시 아래
+	uprising_label = Label.new()
+	uprising_label.name = "UprisingSign"
+	uprising_label.anchor_left = 0.5
+	uprising_label.anchor_right = 0.5
+	uprising_label.offset_left = -200.0
+	uprising_label.offset_right = 200.0
+	uprising_label.offset_top = 54.0
+	uprising_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	uprising_label.add_theme_font_size_override("font_size", UPRISING_SIGN_SIZE)
+	uprising_label.add_theme_color_override("font_color", UPRISING_SIGN_COLOR)
+	uprising_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	uprising_label.add_theme_constant_override("outline_size", 4)
+	uprising_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$UI.add_child(uprising_label)
 	turn_label.text = phase_text(false)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
@@ -301,9 +324,17 @@ func phase_text(executing: bool) -> String:
 
 ## 페이즈 시작: 충전 중이 아닌 적의 명령을 정해 맵에 보라색으로 공개 (0.2초 페이드인).
 func _start_enemy_phase() -> void:
+	var fresh := turns.plan_uprising(map)  # 암초 융기 예고 (I-014): 페이즈 1, 적 결정 전
 	turns.plan_enemy_phase(map)
 	_show_enemy_plans(true)
 	_refresh_charges()
+	_show_uprisings(fresh)
+
+
+## 암초 융기 예고 표시 (I-014): 맵(청록 점선·범위·`암초 N`) + 화면 위 징후 글자. 페이즈 시작마다 숫자 갱신.
+func _show_uprisings(fade := false) -> void:
+	map.set_uprisings(OrderView.uprising_items(map, turns), fade)
+	uprising_label.text = OrderView.uprising_sign_text(turns)
 
 
 ## 머리 위 충전 표지 `충전 n/N` (아군 명령·적 계획 모두).
@@ -374,6 +405,8 @@ func _end_game() -> void:
 	_refresh_execute_button()
 	map.set_input_enabled(false)
 	info_label.text = ""
+	map.set_uprisings([])  # 남은 융기 예고는 무시 (I-014)
+	uprising_label.text = ""
 	await turn_banner.show_result(OUTCOME_TITLES[turns.outcome], RESULT_SUBTITLE % turns.turn)
 
 
@@ -476,6 +509,9 @@ func _on_orders_changed() -> void:
 	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs)
 	_show_enemy_plans()
 	_refresh_charges()
+	var ups := OrderView.uprising_items(map, turns)
+	if ups != map.get_uprisings():  # 솟은 예고는 바로 지움 (I-014)
+		_show_uprisings()
 	map.refresh_hover()
 	_refresh_execute_button()
 
@@ -496,7 +532,8 @@ func _prewarm_execute_button() -> void:
 	# I-010: 화면 위 표시의 `수행 단계`·숫자, 머리 위 `충전 n/N` 글자 — 거의 투명한 임시 글자로 (표시는 그대로)
 	var probes: Array[Label] = []
 	for pair: Array in [[turn_label.get_theme_font_size("font_size"), EXECUTE_STAGE + COMMAND_STAGE + " 턴페이즈·/0123456789"],
-			[Character.INTENT_FONT_SIZE, "충전 0123456789/?"]]:
+			[Character.INTENT_FONT_SIZE, "충전 0123456789/?"],
+			[HexMap.UPRISING_FONT_SIZE, "암초? 0123456789"], [UPRISING_SIGN_SIZE, OrderView.UPRISING_SIGN]]:
 		var probe := Label.new()
 		probe.add_theme_font_size_override("font_size", pair[0])
 		probe.text = pair[1]

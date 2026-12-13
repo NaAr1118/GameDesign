@@ -60,6 +60,11 @@ const ENEMY_FADE_SEC := 0.2
 ## 충돌 예상 `!` 마커
 @export var warning_color := Color(1.0, 0.55, 0.1)
 @export var warning_radius := 10.0
+## 암초 융기 예고 (I-014, 청록): 정확한 칸 점선 테두리 / 위험 범위 채움 / 칸 안 글자
+@export var uprising_color := Color(0.25, 0.9, 0.85)
+@export var uprising_fill_alpha := 0.16
+const UPRISING_FONT_SIZE := 13
+const UPRISING_DASH := 7.0
 
 var _tiles: Dictionary[Vector2i, bool] = {}
 var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭터들
@@ -87,6 +92,10 @@ var _hover_layer: Polygon2D
 var _arrow_layer: Node2D
 var _arrow_fill_layer: Node2D  # 아군 범위 채움 (캐릭터 뒤, R-027)
 var _enemy_fill_layer: Node2D  # 적 범위·위험 채움 (캐릭터 뒤, R-027)
+var _uprising_fill_layer: Node2D  # 융기 위험 범위 채움 (캐릭터 뒤, I-014)
+var _uprising_layer: Node2D  # 융기 점선 테두리·글자 (캐릭터 앞, I-014)
+var _uprisings: Array = []  # set_uprisings 입력
+var _uprising_tween: Tween
 var _area_layer: MeshInstance2D
 var _area_center: Variant = null
 var _pulse_tween: Tween
@@ -111,17 +120,24 @@ func _ready() -> void:
 	_enemy_fill_layer = Node2D.new()
 	_enemy_fill_layer.name = "EnemyFills"
 	_enemy_fill_layer.draw.connect(_draw_enemy_fills)
+	_uprising_fill_layer = Node2D.new()
+	_uprising_fill_layer.name = "UprisingFills"
+	_uprising_fill_layer.draw.connect(_draw_uprising_fills)
+	_uprising_layer = Node2D.new()
+	_uprising_layer.name = "Uprisings"
+	_uprising_layer.draw.connect(_draw_uprisings)
 	_tile_layer.name = "Tiles"
 	_highlight_layer.name = "Highlights"
 	_hover_layer.name = "Hover"
 	_area_layer = MeshInstance2D.new()
 	_area_layer.name = "AreaPreview"
 	_area_layer.visible = false
-	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
+	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _uprising_fill_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
 		move_child(layer, 0)
 	# 명령 표시는 캐릭터 앞, 반투명 범위 채움만 캐릭터 뒤 (R-027). 최종 순서:
-	# Tiles, Highlights, Hover, AreaPreview, EnemyFills, OrderFills, Characters, EnemyOrders, OrderArrows, Effects
+	# Tiles, Highlights, Hover, AreaPreview, UprisingFills, EnemyFills, OrderFills, Characters, Uprisings, EnemyOrders, OrderArrows, Effects
+	add_child(_uprising_layer)
 	add_child(_enemy_layer)
 	add_child(_arrow_layer)
 	effects_root = Node2D.new()
@@ -247,6 +263,17 @@ func place_character(ch: Character, hex: Vector2i) -> bool:
 	return true
 
 
+## 다른 오브젝트가 있어도 그 칸에 겹쳐 놓는다 (암초 융기·설치 등 생성, I-014). 겹침은 충돌 해소로 풀린다.
+func add_stacked(ch: Character, hex: Vector2i) -> void:
+	if ch.get_parent() != characters_root:
+		if ch.get_parent():
+			ch.get_parent().remove_child(ch)
+		characters_root.add_child(ch)
+	_vacate(ch)
+	_occupy(ch, hex)
+	ch.position = tile_to_local(hex)
+
+
 func remove_character(ch: Character) -> void:
 	_vacate(ch)
 	if ch.get_parent() == characters_root:
@@ -367,6 +394,74 @@ func set_enemy_orders(moves: Array, attacks: Array, fade := false, danger: Array
 		_enemy_tween = create_tween().set_parallel()
 		_enemy_tween.tween_property(_enemy_layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
 		_enemy_tween.tween_property(_enemy_fill_layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
+
+
+## 암초 융기 예고 표시 (I-014). items: [{ "exact": 칸 또는 null, "area": [칸], "label_at": 칸, "text": 글자, "eye": bool }].
+## exact 면 점선 테두리, area 면 옅은 청록 채움. 글자는 label_at 칸 안. fade 면 0.2초에 걸쳐 나타남. 바뀔 때만 다시 그림.
+func set_uprisings(items: Array, fade := false) -> void:
+	_uprisings = items.duplicate(true)
+	_uprising_fill_layer.queue_redraw()
+	_uprising_layer.queue_redraw()
+	for child in _uprising_layer.get_children():
+		_uprising_layer.remove_child(child)
+		child.queue_free()
+	for it: Dictionary in _uprisings:
+		var label := Label.new()
+		label.text = it.text
+		label.add_theme_font_size_override("font_size", UPRISING_FONT_SIZE)
+		label.add_theme_color_override("font_color", uprising_color.lightened(0.5))
+		label.add_theme_color_override("font_outline_color", Color(0.02, 0.1, 0.1))
+		label.add_theme_constant_override("outline_size", 4)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.size = Vector2(64, 18)
+		label.position = tile_to_local(it.label_at) + Vector2(-32, hex_size * 0.28)
+		_uprising_layer.add_child(label)
+		if it.get("eye", false):
+			var eye := Character.EyeIcon.new()
+			eye.position = label.position + Vector2(label.size.x - 2.0, 9.0)
+			_uprising_layer.add_child(eye)
+	if _uprising_tween:
+		_uprising_tween.kill()
+	for layer in [_uprising_layer, _uprising_fill_layer]:
+		layer.modulate.a = 1.0
+	if fade and not _uprisings.is_empty():
+		_uprising_tween = create_tween().set_parallel()
+		for layer in [_uprising_layer, _uprising_fill_layer]:
+			layer.modulate.a = 0.0
+			_uprising_tween.tween_property(layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
+
+
+func get_uprisings() -> Array:
+	return _uprisings.duplicate(true)
+
+
+func _draw_uprising_fills() -> void:
+	var tiles := {}
+	for it: Dictionary in _uprisings:
+		for t: Vector2i in it.get("area", []):
+			tiles[t] = true
+	if not tiles.is_empty():
+		_fill_tiles(_uprising_fill_layer, tiles.keys(), Color(uprising_color, uprising_fill_alpha), Color(uprising_color, 0.35))
+
+
+## 정확한 칸: 청록 점선 육각 (선분 묶음 하나).
+func _draw_uprisings() -> void:
+	var dashes := PackedVector2Array()
+	var corners := HexGrid.corners(hex_size * 0.86)
+	for it: Dictionary in _uprisings:
+		if it.get("exact") == null:
+			continue
+		var c := tile_to_local(it.exact)
+		for i in corners.size():
+			var a: Vector2 = c + corners[i]
+			var b: Vector2 = c + corners[(i + 1) % corners.size()]
+			var n := maxi(1, int(a.distance_to(b) / (UPRISING_DASH * 2.0)))
+			for k in n:
+				dashes.append(a.lerp(b, (k + 0.15) / n))
+				dashes.append(a.lerp(b, (k + 0.65) / n))
+	if not dashes.is_empty():
+		_uprising_layer.draw_multiline(dashes, uprising_color, 3.0)
 
 
 func get_enemy_order_lines() -> Dictionary:

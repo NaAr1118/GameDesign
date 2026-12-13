@@ -6,7 +6,7 @@ extends Node
 ##     "tile"   [열, 행]   → [x, y]  타일 중심의 화면(브라우저) 좌표
 ##     "unit"   "이름"     → [x, y]  캐릭터의 화면 좌표
 ##     "button" "글자"     → [x, y]  화면 안에 보이는 버튼 중 글자가 같거나(우선) 포함하는 버튼 중심
-##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP } }
+##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP }, uprisings: [[열, 행, 남은 페이즈]] }
 ##     "arrange" {이름: [열, 행] 또는 null} → 배치 변경 (null = 맵에서 뺌) + 적 명령 다시 결정. 검증 시나리오 준비용, 대기 상태에서만
 ##                                         → 바뀐 state (실패 시 null)
 ##   찾지 못하면 null.
@@ -74,6 +74,9 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 				"orders": main.turns.order_count(),
 				"units": units,
 				"hp": hp,
+				"uprisings": main.turns.uprisings.map(func(u: Dictionary) -> Array:  # 융기 예고 [열, 행, 남은 페이즈] (I-014)
+					var o := HexGrid.axial_to_offset(u.tile)
+					return [o.x, o.y, u.left]),
 			}
 		"arrange":
 			if not arg is Dictionary or main.state != main.State.IDLE:
