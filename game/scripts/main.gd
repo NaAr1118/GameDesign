@@ -174,6 +174,12 @@ func select_character(ch: Character) -> void:
 		status_panel.slide_in()
 		for label: Label in [title_label, info_label, build_label]:
 			label.visible = false
+		if ch is Structure and (ch as Structure).intercept_range() > 0:  # 요격기 (I-015): 요격 범위 옅은 초록
+			var area: Array[Vector2i] = []
+			for t in (ch as Structure).intercept_tiles():
+				if map.has_tile(t):
+					area.append(t)
+			map.set_highlights(area, false, true)
 		_move_camera(_overview_camera_position(), 1.0)
 		return
 	_refresh_panel()
@@ -221,13 +227,15 @@ func begin_action(action: CharacterAction) -> void:
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
-	map.set_highlights(tiles, action is AttackAction, action is RepairAction or action is DetectAction)
+	map.set_highlights(tiles, action is AttackAction, action is RepairAction or action is DetectAction or action is InstallAction)
 	_set_side_panels(false)
 	_hint_base = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if action is RepairAction:
 		_hint_base = "%s: 수리할 아군을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	elif action is DetectAction:
 		_hint_base = "%s: 탐지할 적을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	elif action is InstallAction:
+		_hint_base = "%s: 설치할 빈 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
 		_hint_base += "\n기존 명령은 취소되었습니다"
 	hint_label.text = _hint_base
@@ -506,7 +514,7 @@ func _refresh_panel() -> void:
 
 func _on_orders_changed() -> void:
 	var lines := OrderView.player_lines(turns.get_orders())
-	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs)
+	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs, lines.installs)
 	_show_enemy_plans()
 	_refresh_charges()
 	var ups := OrderView.uprising_items(map, turns)
@@ -532,7 +540,7 @@ func _prewarm_execute_button() -> void:
 	# I-010: 화면 위 표시의 `수행 단계`·숫자, 머리 위 `충전 n/N` 글자 — 거의 투명한 임시 글자로 (표시는 그대로)
 	var probes: Array[Label] = []
 	for pair: Array in [[turn_label.get_theme_font_size("font_size"), EXECUTE_STAGE + COMMAND_STAGE + " 턴페이즈·/0123456789"],
-			[Character.INTENT_FONT_SIZE, "충전 0123456789/?"],
+			[Character.INTENT_FONT_SIZE, "충전설치 0123456789/?"],
 			[HexMap.UPRISING_FONT_SIZE, "암초? 0123456789"], [UPRISING_SIGN_SIZE, OrderView.UPRISING_SIGN]]:
 		var probe := Label.new()
 		probe.add_theme_font_size_override("font_size", pair[0])

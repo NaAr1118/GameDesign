@@ -35,6 +35,7 @@ static func player_lines(orders: Array[Order]) -> Dictionary:
 	var moves := []
 	var attacks := []
 	var repairs := []
+	var installs := []
 	for order in orders:
 		if order.action.preview == "arrow":
 			moves.append(move_line(order))
@@ -44,7 +45,9 @@ static func player_lines(orders: Array[Order]) -> Dictionary:
 			repairs.append([order.actor.tile, order.target_tile()])
 		elif order.action.preview == "detect":  # 탐지 (I-011): 초록 선 + 링, 광역은 자기 둘레 링만
 			repairs.append([order.actor.tile, order.target_tile() if order.is_object() else order.actor.tile])
-	return { "moves": moves, "attacks": attacks, "repairs": repairs }
+		elif order.action.preview == "install":  # 요격기 설치 (I-015): 대상 칸 초록 점선 육각
+			installs.append(order.target)
+	return { "moves": moves, "attacks": attacks, "repairs": repairs, "installs": installs }
 
 
 ## 적 계획의 맵 표시 (보안 단계별): { moves, attacks, danger } (HexMap.set_enemy_orders 입력).
@@ -173,7 +176,7 @@ static func visible_plan_text(turns: TurnManager, ch: Character) -> String:
 
 ## 구조물 호버 글자 (I-013): `암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2`.
 static func structure_info(s: Structure) -> String:
-	var text := "%s (구조물) · %s" % [s.display_name, s.hp_text()]
+	var text := "%s (%s) · %s" % [s.display_name, s.kind_text(), s.hp_text()]
 	var fx := s.effects_text()
 	return text + (" · " + fx if fx != "" else " · 충돌력 %d" % s.collision_power)
 

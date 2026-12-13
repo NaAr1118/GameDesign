@@ -30,10 +30,10 @@ func in_range(actor: Character, from: Vector2i, target: Character, to: Vector2i)
 	return d >= min_range and d <= max_range
 
 
-## 사거리 안 아군 캐릭터가 있는 칸 (자신·무력화 포함, 적 제외).
+## 사거리 안 아군 오브젝트가 있는 칸 (자신·무력화·아군 구조물 포함, 적·중립 제외).
 func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for ch in map.get_characters():
-		if ch.team == actor.team and not ch.is_structure() and in_range(actor, actor.tile, ch, ch.tile):
+		if ch.team == actor.team and in_range(actor, actor.tile, ch, ch.tile):  # 같은 편 구조물(요격기, I-015)도
 			result.append(ch.tile)
 	return result

@@ -113,9 +113,9 @@ func test_observer_start_and_detect_buttons() -> String:
 		err = "관측수 없음"
 	elif HexGrid.axial_to_offset(obs.tile) != Vector2i(1, 3):
 		err = "관측수 위치 %s" % HexGrid.axial_to_offset(obs.tile)
-	elif obs.equipment.map(func(e: Equipment) -> String: return e.id) != ["boots", "radar", "scope", "leather"]:
+	elif obs.equipment.map(func(e: Equipment) -> String: return e.id) != ["boots", "radar", "scope", "turret_kit"]:
 		err = "관측수 장비"
-	elif obs.hp != 9 or obs.collision_power != 2:
+	elif obs.hp != 8 or obs.collision_power != 2:
 		err = "관측수 HP %d 충돌력 %d" % [obs.hp, obs.collision_power]
 	elif obs.get_action("detect_wide") == null or obs.get_action("detect_focus") == null:
 		err = "탐지 행동 없음"

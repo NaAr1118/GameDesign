@@ -60,6 +60,9 @@ const ENEMY_FADE_SEC := 0.2
 ## 충돌 예상 `!` 마커
 @export var warning_color := Color(1.0, 0.55, 0.1)
 @export var warning_radius := 10.0
+## 자동 요격 선 (I-015, 노랑)
+@export var intercept_color := Color(1.0, 0.92, 0.3)
+## 요격기 설치 명령 (I-015): 대상 칸 초록 점선 육각
 ## 암초 융기 예고 (I-014, 청록): 정확한 칸 점선 테두리 / 위험 범위 채움 / 칸 안 글자
 @export var uprising_color := Color(0.25, 0.9, 0.85)
 @export var uprising_fill_alpha := 0.16
@@ -71,6 +74,7 @@ var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭
 var _arrows: Array = []
 var _attacks: Array = []  # [[from, to], ...] 공격 명령 선
 var _repairs: Array = []  # [[from, to], ...] 수리 명령 (초록 선 + 링)
+var _installs: Array = []  # [칸, ...] 요격기 설치 명령 (초록 점선 육각, I-015)
 var _enemy_moves: Array = []
 var _enemy_attacks: Array = []
 var _enemy_danger: Array = []  # 보안 1단계 적의 위험 범위 칸 (I-011, 옅은 보라 채움)
@@ -335,11 +339,13 @@ func _vacate(ch: Character) -> void:
 ## attacks: [[from, to, "object"/"tile", 범위], ...] 공격 명령 (빨간 선 + 오브젝트는 조준 링, 칸은 테두리,
 ## 범위형은 범위 칸 채움). 앞의 두 값만 있으면 칸 지정·범위 0.
 ## repairs: [[from, to], ...] 수리 명령 (초록 선 + 대상 둘레 링).
-func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = [], repairs: Array = []) -> void:
+func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = [], repairs: Array = [],
+		installs: Array = []) -> void:
 	_arrows = moves.duplicate()
 	_warnings = warnings.duplicate()
 	_attacks = attacks.duplicate()
 	_repairs = repairs.duplicate()
+	_installs = installs.duplicate()
 	_arrow_layer.queue_redraw()
 	_arrow_fill_layer.queue_redraw()
 
@@ -447,19 +453,11 @@ func _draw_uprising_fills() -> void:
 
 ## 정확한 칸: 청록 점선 육각 (선분 묶음 하나).
 func _draw_uprisings() -> void:
-	var dashes := PackedVector2Array()
-	var corners := HexGrid.corners(hex_size * 0.86)
+	var exact: Array = []
 	for it: Dictionary in _uprisings:
-		if it.get("exact") == null:
-			continue
-		var c := tile_to_local(it.exact)
-		for i in corners.size():
-			var a: Vector2 = c + corners[i]
-			var b: Vector2 = c + corners[(i + 1) % corners.size()]
-			var n := maxi(1, int(a.distance_to(b) / (UPRISING_DASH * 2.0)))
-			for k in n:
-				dashes.append(a.lerp(b, (k + 0.15) / n))
-				dashes.append(a.lerp(b, (k + 0.65) / n))
+		if it.get("exact") != null:
+			exact.append(it.exact)
+	var dashes := _dashed_hexes(exact)
 	if not dashes.is_empty():
 		_uprising_layer.draw_multiline(dashes, uprising_color, 3.0)
 
@@ -495,8 +493,30 @@ func _draw_arrows() -> void:
 		_draw_attack_line(_arrow_layer, m, attack_line_color)
 	for m in _repairs:
 		_draw_attack_line(_arrow_layer, [m[0], m[1], "object", 0], repair_line_color)
+	if not _installs.is_empty():
+		_arrow_layer.draw_multiline(_dashed_hexes(_installs), repair_line_color, 3.0)
 	for hex: Vector2i in _warnings:
 		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
+
+
+func get_install_marks() -> Array:
+	return _installs.duplicate()
+
+
+## 칸들의 점선 육각 테두리 (선분 묶음 하나로 그릴 점 목록).
+func _dashed_hexes(tiles: Array) -> PackedVector2Array:
+	var dashes := PackedVector2Array()
+	var corners := HexGrid.corners(hex_size * 0.86)
+	for t: Vector2i in tiles:
+		var c := tile_to_local(t)
+		for i in corners.size():
+			var a: Vector2 = c + corners[i]
+			var b: Vector2 = c + corners[(i + 1) % corners.size()]
+			var n := maxi(1, int(a.distance_to(b) / (UPRISING_DASH * 2.0)))
+			for k in n:
+				dashes.append(a.lerp(b, (k + 0.15) / n))
+				dashes.append(a.lerp(b, (k + 0.65) / n))
+	return dashes
 
 
 ## 이동 화살표 + 도착 칸 테두리. leap 이면 화살표 머리 뒤에 작은 호 (도약, I-012).
@@ -641,14 +661,14 @@ func flash_tiles(tiles: Array, color: Color, sec := -1.0) -> Node2D:
 
 
 ## 두 칸 사이 선을 잠깐 그렸다가 흐리게 지움 (정밀 탐지 연출, I-011).
-func flash_line(from: Vector2i, to: Vector2i, color: Color) -> Node2D:
+func flash_line(from: Vector2i, to: Vector2i, color: Color, sec := -1.0) -> Node2D:
 	var node := _Flash.new()
 	node.map = self
 	node.line = [tile_to_local(from), tile_to_local(to)]
 	node.color = color
 	effects_root.add_child(node)
 	var tw := node.create_tween()
-	tw.tween_property(node, "modulate:a", 0.0, detect_flash_sec).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(node, "modulate:a", 0.0, detect_flash_sec if sec < 0.0 else sec).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(node.queue_free)
 	return node
 

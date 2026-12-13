@@ -25,7 +25,7 @@ func _attack(attacker: String, origin: Vector2i, tile: Vector2i, damage: int, pu
 # --- 장비 데이터 ---------------------------------------------------------
 
 func test_equipment_catalog_and_start_loadout() -> String:
-	if Equipment.CATALOG.size() != 19:
+	if Equipment.CATALOG.size() != 21:
 		return "장비 종류 %d" % Equipment.CATALOG.size()
 	var expected := {
 		"돌격수": [11, ["도약 부츠", "황동 방패", "황동 흉갑"], 6, ["leap", "shield_bash"]],

@@ -51,7 +51,10 @@ func is_charge() -> bool:
 
 ## 머리 위 표지 `충전 1/2` (충전 행동이 아니면 "").
 func charge_text() -> String:
-	return "충전 %d/%d" % [charge_step, charge_total] if is_charge() else ""
+	if not is_charge():
+		return ""
+	var word := "설치" if action is InstallAction else "충전"  # 요격기 설치 (I-015): `설치 1/2`
+	return "%s %d/%d" % [word, charge_step, charge_total]
 
 
 ## 다음 페이즈로 넘김: 충전 단계 +1, 처리 순서 기준 칸을 지금 칸으로.

@@ -9,7 +9,9 @@ extends RefCounted
 ##    제외: 맵 밖, 적이 서 있는 칸, 다른 적이 이미 고른 칸. 동률은 (행, 열) 순. 아군 칸은 허용(돌진)
 ## ③ 대기
 ## 무력화된(I-007) 적은 계획 없음, 무력화된 아군은 대상·'가장 가까운 아군'에서 제외. 파괴된 장비의 행동은 후보에서 제외
-## 구조물(I-013)은 공격 대상·'가장 가까운 아군'이 아니고, 구조물이 선 칸은 이동·도약 목적지 후보에서 뺀다
+## 구조물(I-013)은 '가장 가까운 아군'이 아니고, 구조물이 선 칸은 이동·도약 목적지 후보에서 뺀다.
+## 아군 구조물(요격기, I-015)은 캐릭터 다음 순위의 공격 대상 — 사거리 안에 아군 캐릭터가 없으면 공격,
+## 와해꾼의 도약 착지도 아군 캐릭터 칸이 없으면 아군 구조물 칸. 중립 구조물(암초)은 무시
 ## 위 ①②③ 은 청소부(기본) 규칙. 역할별 규칙 (I-012):
 ##   와해꾼: ① 공격(사거리 1 절단) ② 도약으로 아군 칸에 착지 — 충돌력 낮은 → 가까운 → (행, 열)
 ##           ③ 가장 가까운 아군까지 거리를 가장 많이 줄이는 도약 칸 (빈 칸 우선) ④ 대기
@@ -24,9 +26,12 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 	var enemies: Array[Character] = []
 	var all_enemies: Array[Character] = []
 	var structure_tiles := {}
+	var player_structures: Array[Character] = []
 	for ch in map.get_characters():
 		if ch.is_structure():
 			structure_tiles[ch.tile] = true
+			if ch.team == Character.Team.PLAYER:
+				player_structures.append(ch)
 		elif ch.team == Character.Team.PLAYER:
 			if not ch.is_incapacitated():
 				players.append(ch)
@@ -49,11 +54,15 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 			"disruptor":
 				order = _attack_order(e, players, enemy_tiles, remaining)
 				if order == null:
-					order = _leap_order(map, e, players, blocked, taken)
+					order = _attack_order(e, player_structures, enemy_tiles, remaining)
+				if order == null:
+					order = _leap_order(map, e, players, blocked, taken, player_structures)
 			"mender":
 				order = _mender_order(map, e, all_enemies, players, blocked, taken)
 			_:
 				order = _attack_order(e, players, enemy_tiles, remaining)
+				if order == null:
+					order = _attack_order(e, player_structures, enemy_tiles, remaining)
 				if order == null:
 					order = _move_order(map, e, players, blocked, taken)
 		if order and order.action is MoveAction:
@@ -65,15 +74,18 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 ## 와해꾼 ②③: 도약 (I-012). 아군 칸에 착지할 수 있으면 충돌력 낮은 → 가까운 → (행, 열) 아군의 칸.
 ## 아니면 가장 가까운 아군까지 거리가 가장 짧아지는 칸 (현재보다 가까워져야 함, 빈 칸 우선, 동률은 (행, 열)).
 static func _leap_order(map: HexMap, e: Character, players: Array[Character], enemy_tiles: Dictionary,
-		taken: Dictionary) -> Order:
+		taken: Dictionary, structures: Array[Character] = []) -> Order:
 	var leap := e.get_action("leap")
-	if leap == null or not e.can_use_action(leap) or players.is_empty():
+	if leap == null or not e.can_use_action(leap) or (players.is_empty() and structures.is_empty()):
 		return null
 	var tiles := leap.get_target_tiles(map, e)
 	var victims: Array[Character] = []
-	for p in players:
-		if p.tile in tiles and not taken.has(p.tile):
-			victims.append(p)
+	for group: Array[Character] in [players, structures]:  # 아군 캐릭터 칸 우선, 없으면 아군 구조물 칸 (I-015)
+		for p in group:
+			if p.tile in tiles and not taken.has(p.tile):
+				victims.append(p)
+		if not victims.is_empty():
+			break
 	if not victims.is_empty():
 		victims.sort_custom(func(a: Character, b: Character) -> bool:
 			if a.collision_power != b.collision_power:

@@ -36,7 +36,7 @@ const START_EQUIPMENT := {
 	"유적 파수기": ["leap_legs", "cutter_arm"],
 	"바위 갑각수": ["legs", "claw", "rock_shell"],
 	"정비공": ["boots", "repair_kit", "leather"],
-	"관측수": ["boots", "radar", "scope", "leather"],
+	"관측수": ["boots", "radar", "scope", "turret_kit"],
 	"유적 수복기": ["walker_legs", "mend_arm"],
 }
 ## 역할군 (I-012). 표에 없는 이름은 DEFAULT_ROLE. 행동 장비는 역할 전용, 이동·방어구는 공용 (Equipment.role)

@@ -29,6 +29,8 @@ const UPRISING_PHASES := 3
 const UPRISING_MAX_REEFS := 4
 ## 융기 예고의 기본 보안 단계 (+ 전투 보정)
 const UPRISING_SECURITY := 1
+## 자동 요격 선 번쩍임 시간 (초, I-015)
+const INTERCEPT_FLASH_SEC := 0.15
 ## 융기 연출 시간 (초)
 const RISE_SEC := 0.3
 ## 새 게임의 융기 사용 여부 (테스트는 끔 — GameTest). 게임마다 uprising_enabled 로 복사
@@ -64,6 +66,9 @@ var uprising_enabled := uprising_default
 var uprisings: Array[Dictionary] = []
 ## 마지막 실행에서 솟은 암초 (테스트·디버그용)
 var last_risen: Array[Structure] = []
+## 마지막 실행에서 설치된 요격기 / 자동 요격 결과 (AttackResolver 형식 + shots: [[요격기, 대상]], I-015)
+var last_installed: Array[Structure] = []
+var last_intercept: Dictionary = {}
 
 
 func _init() -> void:
@@ -184,6 +189,106 @@ func _raise_reefs(map: HexMap) -> Array[Structure]:
 		risen.append(reef)
 	uprisings = rest
 	return risen
+
+
+## 요격기 설치 (I-015): 설치자가 맵에 있고 무력화되지 않았고 대상 칸과 거리 1 이면 그 칸에 요격기를 겹쳐 놓는다 (크기 0).
+## 같은 설치자의 예전 요격기는 이 순간 사라진다 (흐려지며). 반환: 새 요격기.
+func _install_turrets(map: HexMap, installs: Array[Order]) -> Array[Structure]:
+	var result: Array[Structure] = []
+	var on_map := map.get_characters()
+	for o in installs:
+		if not o.actor in on_map or o.actor.is_incapacitated() or HexGrid.distance(o.actor.tile, o.target) != 1:
+			CollisionPlayer.cancel_text(map, o.actor)
+			continue
+		for ch in on_map:
+			if ch is Structure and (ch as Structure).installer == o.actor:
+				_retire(map, ch)
+		var turret := Structure.make((o.action as InstallAction).structure_kind, o.actor.team)
+		turret.installer = o.actor
+		map.add_stacked(turret, o.target)
+		turret.scale = Vector2.ZERO
+		result.append(turret)
+	return result
+
+
+## 오브젝트를 바로 맵(점유)에서 빼고 흐려지며 사라지게 한다 (교체된 요격기).
+func _retire(map: HexMap, ch: Character) -> void:
+	map.remove_character(ch)
+	_on_character_removed(ch)
+	map.effects_root.add_child(ch)
+	var tw := ch.create_tween()
+	tw.tween_property(ch, "modulate:a", 0.0, AttackPlayer.REMOVE_SEC)
+	tw.tween_callback(ch.queue_free)
+
+
+## 설치 명령의 AttackTracker 입력: 타일 지정형, 사거리 1~1.
+static func install_orders(orders: Array[Order]) -> Array:
+	var result: Array = []
+	for o in orders:
+		var a := o.action as InstallAction
+		result.append({ "attacker": o.actor, "kind": "tile", "tile": o.target, "min": 1, "max": a.max_range })
+	return result
+
+
+## 자동 요격 (I-015, 페이즈 종료): 요격기들을 (행, 열) 순으로, 각자 현재 칸에서 거리 1~N 안의 무력화되지 않은 적 캐릭터 1명에게 피해.
+## 대상: 가까운 → 장비 체력 합 낮은 → (행, 열). 앞 요격기의 피해를 반영해 다음 요격기가 고른다 (무력화된 적은 건너뜀).
+## 반환: AttackResolver.resolve 형식 (hits·gear·disabled, 나머지 빈 목록) + shots: [[요격기, 대상]].
+static func compute_intercepts(map: HexMap, damage_seed: int) -> Dictionary:
+	var positions := {}
+	var gear := {}
+	for ch in map.get_characters():
+		positions[ch] = ch.tile
+		gear[ch] = AttackResolver.gear_of(ch)
+	var turrets: Array[Structure] = []
+	for ch in map.get_characters():
+		if ch is Structure and (ch as Structure).intercept_range() > 0:
+			turrets.append(ch)
+	turrets.sort_custom(func(a: Structure, b: Structure) -> bool: return CollisionResolver._hex_before(a.tile, b.tile))
+	var hits: Array = []
+	var shots: Array = []
+	var touched := {}
+	var disabled: Array = []
+	var k := 0
+	for t in turrets:
+		var best: Character = null
+		var best_key := []
+		for ch in map.get_characters():
+			if ch.is_structure() or ch.team == t.team or ch.team == Character.Team.NEUTRAL:
+				continue
+			var d := HexGrid.distance(t.tile, ch.tile)
+			var hp := _alive_sum(gear[ch])
+			if d < 1 or d > t.intercept_range() or hp <= 0:
+				continue
+			var key := [d, hp]
+			if best == null or key < best_key or (key == best_key and CollisionResolver._hex_before(ch.tile, best.tile)):
+				best = ch
+				best_key = key
+		if best == null:
+			continue
+		var res := AttackResolver.resolve(positions, [{ "attacker": t, "origin": t.tile, "tile": best.tile,
+				"damage": t.intercept_damage(), "push": false, "kind": "object", "target": best, "area": 0 }],
+				gear, damage_seed + k)
+		k += 1
+		hits.append_array(res.hits)
+		shots.append([t, best])
+		for key2 in res.gear:
+			touched[key2] = true
+			var dur: Array = res.gear[key2]
+			for i in dur.size():
+				gear[key2][i].dur = dur[i]
+		disabled.append_array(res.disabled)
+	var new_gear := {}
+	for ch in touched:
+		new_gear[ch] = (gear[ch] as Array).map(func(g: Dictionary) -> int: return int(g.dur))
+	return { "hits": hits, "gear": new_gear, "disabled": disabled, "revived": [], "repairs": [], "pushes": [],
+			"shots": shots }
+
+
+static func _alive_sum(slots: Array) -> int:
+	var t := 0
+	for g: Dictionary in slots:
+		t += maxi(0, int(g.dur))
+	return t
 
 
 ## 페이즈 종료: 남은 예고의 페이즈 −1.
@@ -316,6 +421,15 @@ func execute_phase(map: HexMap) -> void:
 	_orders.clear()
 	_enemy_plans.clear()
 	last_risen = _raise_reefs(map)  # 암초 융기 (I-014): 이동과 동시에 그 칸에 '도착'
+	# 요격기 설치 (I-015): 마지막 페이즈의 설치는 이동과 동시에 생성, 충전 중인 설치는 사거리 재계산
+	var install_carry: Array[Order] = []
+	var install_now: Array[Order] = []
+	for o in orders_of(orders, InstallAction):
+		if o.fires_now():
+			install_now.append(o)
+		else:
+			install_carry.append(o)
+	last_installed = _install_turrets(map, install_now)
 	orders_changed.emit()
 	last_result = compute_collisions(map, orders, rng)
 	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
@@ -328,7 +442,9 @@ func execute_phase(map: HexMap) -> void:
 	var start := {}
 	for ch in map.get_characters():
 		start[ch] = ch.tile
-	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events, attacks + repairs + detects)
+	var installs := install_orders(install_carry)
+	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events,
+			attacks + repairs + detects + installs)
 	last_result.events = tracked.events
 	last_result["cancelled"] = tracked.cancelled
 	last_attack = {}
@@ -354,13 +470,16 @@ func execute_phase(map: HexMap) -> void:
 	for k in detects.size():
 		if not tracked.cancelled.has(attacks.size() + repairs.size() + k):
 			live_detects.append(detect_list[k])
+	for m in installs.size():
+		if not tracked.cancelled.has(attacks.size() + repairs.size() + detects.size() + m):
+			carry.append(install_carry[m])
 	# 처리 순서 1: 모든 이동을 동시에 끝까지
 	_running = 0
 	for order in orders:
 		if order.action is MoveAction:
 			_running += 1
 			_run(order, map)  # await 하지 않음 → 동시에 시작
-	for reef in last_risen:
+	for reef in last_risen + last_installed:
 		_running += 1
 		_rise(reef)
 	while _running > 0:
@@ -406,6 +525,17 @@ func execute_phase(map: HexMap) -> void:
 				_end_game()
 				return
 	_check_result(map, final_positions)
+	# 페이즈 종료: 자동 요격 (I-015) → 무력화 판정 → 승패
+	last_intercept = compute_intercepts(map, rng.randi())
+	if not (last_intercept.hits as Array).is_empty():
+		for shot: Array in last_intercept.shots:  # 요격기 → 대상 노란 선 번쩍임 (0.15초)
+			map.flash_line(shot[0].tile, shot[1].tile, map.intercept_color, INTERCEPT_FLASH_SEC)
+		await AttackPlayer.new(map).play(last_intercept)
+		if not (last_intercept.disabled as Array).is_empty():
+			outcome = judge(map.get_characters())
+		if is_game_over():
+			_end_game()
+			return
 	# 충전 취소 (I-010): 장비 파괴·무력화·제거된 캐릭터의 충전, 제거된 대상을 노린 충전
 	carry = _cancel_broken_charges(map, carry)
 	await _end_turn_incapacitated(map)
