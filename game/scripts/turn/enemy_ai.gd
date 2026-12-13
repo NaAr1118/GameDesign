@@ -9,6 +9,7 @@ extends RefCounted
 ##    제외: 맵 밖, 적이 서 있는 칸, 다른 적이 이미 고른 칸. 동률은 (행, 열) 순. 아군 칸은 허용(돌진)
 ## ③ 대기
 ## 무력화된(I-007) 적은 계획 없음, 무력화된 아군은 대상·'가장 가까운 아군'에서 제외. 파괴된 장비의 행동은 후보에서 제외
+## 구조물(I-013)은 공격 대상·'가장 가까운 아군'이 아니고, 구조물이 선 칸은 이동·도약 목적지 후보에서 뺀다
 ## 위 ①②③ 은 청소부(기본) 규칙. 역할별 규칙 (I-012):
 ##   와해꾼: ① 공격(사거리 1 절단) ② 도약으로 아군 칸에 착지 — 충돌력 낮은 → 가까운 → (행, 열)
 ##           ③ 가장 가까운 아군까지 거리를 가장 많이 줄이는 도약 칸 (빈 칸 우선) ④ 대기
@@ -22,8 +23,11 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 	var players: Array[Character] = []
 	var enemies: Array[Character] = []
 	var all_enemies: Array[Character] = []
+	var structure_tiles := {}
 	for ch in map.get_characters():
-		if ch.team == Character.Team.PLAYER:
+		if ch.is_structure():
+			structure_tiles[ch.tile] = true
+		elif ch.team == Character.Team.PLAYER:
 			if not ch.is_incapacitated():
 				players.append(ch)
 		else:
@@ -35,6 +39,8 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 	var enemy_tiles := {}  # 무력화된 적 칸도 포함 (이동 후보·범위 회피)
 	for e in all_enemies:
 		enemy_tiles[e.tile] = true
+	var blocked := enemy_tiles.duplicate()  # 이동·도약 목적지에서 뺄 칸: 적 + 구조물 (I-013)
+	blocked.merge(structure_tiles)
 	var taken := {}
 	var plans := {}
 	for e in enemies:
@@ -43,13 +49,13 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 			"disruptor":
 				order = _attack_order(e, players, enemy_tiles, remaining)
 				if order == null:
-					order = _leap_order(map, e, players, enemy_tiles, taken)
+					order = _leap_order(map, e, players, blocked, taken)
 			"mender":
-				order = _mender_order(map, e, all_enemies, players, enemy_tiles, taken)
+				order = _mender_order(map, e, all_enemies, players, blocked, taken)
 			_:
 				order = _attack_order(e, players, enemy_tiles, remaining)
 				if order == null:
-					order = _move_order(map, e, players, enemy_tiles, taken)
+					order = _move_order(map, e, players, blocked, taken)
 		if order and order.action is MoveAction:
 			taken[order.target] = true
 		plans[e] = order

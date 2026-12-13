@@ -34,6 +34,6 @@ func in_range(actor: Character, from: Vector2i, target: Character, to: Vector2i)
 func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for ch in map.get_characters():
-		if ch.team == actor.team and in_range(actor, actor.tile, ch, ch.tile):
+		if ch.team == actor.team and not ch.is_structure() and in_range(actor, actor.tile, ch, ch.tile):
 			result.append(ch.tile)
 	return result

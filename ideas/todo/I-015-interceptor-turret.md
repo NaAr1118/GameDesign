@@ -3,7 +3,7 @@
 - 상태: 📝 todo
 - 작성: 2026-12-13 (아이디어 세션)
 - 관련 시스템: [역할군](../../design/systems/roles.md), [장비 / 공격](../../design/systems/combat.md), [보안 단계 · 탐지](../../design/systems/security.md), [적 행동](../../design/systems/enemy_ai.md), [충돌](../../design/systems/collision.md)
-- 관련 아이디어: [I-013](I-013-objects-structures-reef.md) (**선행** — 오브젝트·구조물. 이 문서가 I-013 의 '적 AI 는 구조물을 노리지 않음', '수리는 캐릭터만'을 아군 구조물에 한해 바꾼다)
+- 관련 아이디어: [I-013](../done/I-013-objects-structures-reef.md) (**선행** — 오브젝트·구조물. 이 문서가 I-013 의 '적 AI 는 구조물을 노리지 않음', '수리는 캐릭터만'을 아군 구조물에 한해 바꾼다)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도

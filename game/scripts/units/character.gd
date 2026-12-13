@@ -1,13 +1,17 @@
 class_name Character
 extends Node2D
-## 타일 위에 놓이는 캐릭터. 위치는 HexMap.place_character() 로만 바꾼다.
-## 기획: design/systems/character.md
+## 타일 위에 놓이는 오브젝트 (I-013). 이 클래스 자체는 캐릭터이고, 구조물(Structure)이 이를 상속한다.
+## 칸 점유·충돌·부위(= 장비)·피해는 오브젝트 공통 — 구조물도 같은 코드를 쓴다.
+## 위치는 HexMap.place_character() 로만 바꾼다.
+## 기획: design/systems/character.md, design/systems/objects.md
 
-enum Team { PLAYER, ENEMY }
+## NEUTRAL: 환경 구조물(암초 등, I-013)
+enum Team { PLAYER, ENEMY, NEUTRAL }
 
 const TEAM_COLORS := {
 	Team.PLAYER: Color(0.30, 0.55, 0.95),
 	Team.ENEMY: Color(0.90, 0.32, 0.30),
+	Team.NEUTRAL: Color(0.55, 0.52, 0.48),
 }
 
 ## 캐릭터별 기본 충돌력 (design/systems/collision.md). 표에 없는 이름은 DEFAULT_COLLISION_POWER.
@@ -187,7 +191,9 @@ func refresh_state() -> void:
 		if not e.is_broken():
 			bonus += e.collision_bonus
 	collision_power = base_collision_power + bonus
-	if is_incapacitated():
+	if is_structure():
+		incap_left = 0  # 구조물은 무력화되지 않고 모든 부위가 손상되면 바로 제거 (TurnManager)
+	elif is_incapacitated():
 		if incap_left <= 0:
 			incap_left = INCAP_PHASES
 	else:
@@ -204,6 +210,28 @@ func set_total_hp(value: int) -> void:
 		equipment[i].durability -= take
 		over -= take
 	refresh_state()
+
+
+## 구조물(I-013)인지. 구조물은 명령을 받지 않고, 승패에 세지 않으며, 모든 부위가 손상되면 즉시 제거된다.
+func is_structure() -> bool:
+	return false
+
+
+## 지속 효과 '고정' (I-013): 살아 있는 부위 중 하나라도 고정이면 밀리지 않는다.
+func is_fixed() -> bool:
+	for e in equipment:
+		if not e.is_broken() and e.fixed:
+			return true
+	return false
+
+
+## 지속 효과 '충돌 피해' (I-013): 충돌 1회마다 상대에게 주는 피해 (살아 있는 부위 합).
+func crash_damage() -> int:
+	var t := 0
+	for e in equipment:
+		if not e.is_broken():
+			t += e.crash_damage
+	return t
 
 
 ## 모든 장비가 파괴됨 (장비 0개 포함) → 명령 불가, 공격 무효, 승패에서 빠짐.
@@ -414,7 +442,12 @@ func hp_text() -> String:
 
 
 func team_name() -> String:
-	return "아군" if team == Team.PLAYER else "적"
+	match team:
+		Team.PLAYER:
+			return "아군"
+		Team.ENEMY:
+			return "적"
+	return "중립"
 
 
 func is_ring_visible() -> bool:

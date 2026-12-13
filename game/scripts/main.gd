@@ -81,16 +81,21 @@ var _hint_base := ""
 
 func _ready() -> void:
 	build_label.text = BuildInfo.read()
+	var reefs: Array[Vector2i] = []
 	if OS.has_feature("web"):  # 주소 뒤 ?seed=N → 난수 고정 (재현·검증용)
 		var search: Variant = JavaScriptBridge.eval("window.location.search", true)
-		var fixed := parse_seed(search if search is String else "")
+		var query := search as String if search is String else ""
+		var fixed := parse_seed(query)
 		if fixed >= 0:
 			turns.set_seed(fixed)
-		turns.security_bonus = parse_security(search if search is String else "")  # ?security=N (I-011)
+		turns.security_bonus = parse_security(query)  # ?security=N (I-011)
+		reefs = parse_reefs(query)  # ?reef=열,행;열,행 (I-013)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
 		map.place_character(ch, HexGrid.offset_to_axial(u.col, u.row))
+	for hex in reefs:
+		place_structure("reef", hex)
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
 	map.tile_clicked.connect(_on_tile_clicked)
 	map.map_dragged.connect(pan_camera)
@@ -139,6 +144,15 @@ func select_character(ch: Character) -> void:
 	map.clear_highlights()
 	hint_label.visible = false
 	state = State.SELECTED
+	if ch.is_structure():
+		# 구조물 (I-013): 정보 패널(왼쪽)만 — 행동 버튼·확대 없음
+		status_panel.show_character(ch)
+		panel.slide_out()
+		status_panel.slide_in()
+		for label: Label in [title_label, info_label, build_label]:
+			label.visible = false
+		_move_camera(_overview_camera_position(), 1.0)
+		return
 	_refresh_panel()
 	_set_side_panels(true)
 	_move_camera(focus_camera_position(ch.global_position, get_viewport_rect().size,
@@ -316,6 +330,29 @@ func _show_enemy_plans(fade := false) -> void:
 		ch.set_detected(turns.is_detected(ch) and state != State.BUSY)  # 탐지 결과는 다음 페이즈 명령 단계부터
 
 
+## 구조물(I-013)을 칸에 놓는다. 맵 밖·오브젝트가 있는 칸이면 놓지 않고 null.
+func place_structure(kind: String, hex: Vector2i, team: Character.Team = Character.Team.NEUTRAL) -> Structure:
+	if not map.is_free(hex):
+		return null
+	var s := Structure.make(kind, team)
+	map.place_character(s, hex)
+	return s
+
+
+## 주소 검색 문자열에서 `reef=5,4;6,2` (offset 열,행 목록, I-013) → axial 칸 목록. 없으면 빈 목록.
+static func parse_reefs(search: String) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var re := RegEx.create_from_string("[?&]reef=([0-9,;]+)")
+	var m := re.search(search)
+	if m == null:
+		return result
+	for pair in m.get_string(1).split(";", false):
+		var xy := pair.split(",", false)
+		if xy.size() == 2:
+			result.append(HexGrid.offset_to_axial(int(xy[0]), int(xy[1])))
+	return result
+
+
 ## 주소 검색 문자열에서 `security=N` (음수 가능, I-011 전투 보정). 없으면 0.
 static func parse_security(search: String) -> int:
 	var re := RegEx.create_from_string("[?&]security=(-?\\d+)")
@@ -409,6 +446,9 @@ func _can_command(ch: Character) -> bool:
 
 
 func _refresh_panel() -> void:
+	if selected.is_structure():
+		status_panel.show_character(selected)
+		return
 	var usable := {}
 	var reasons := {}
 	var note := ""

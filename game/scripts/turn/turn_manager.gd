@@ -279,11 +279,14 @@ func execute_phase(map: HexMap) -> void:
 	last_detect = apply_detects(map, live_detects)
 	if not last_detect.is_empty():
 		DetectPlayer.play(map, last_detect)
-	# 처리 순서 3~6: 공격 피해 → 수리 → 무력화 판정 → 밀침 (취소되지 않은, 이번 페이즈에 효과가 나는 공격·수리만)
+	# 처리 순서 3~6: 공격 피해(+ 충돌 피해, I-013) → 수리 → 무력화 판정 → 밀침
+	# (취소되지 않은, 이번 페이즈에 효과가 나는 공격·수리만)
+	live = crash_attacks(map, last_result.crash) + live
 	if not live.is_empty() or not live_repairs.is_empty():
 		last_attack = compute_attacks(map, live, last_result.arrived, rng.randi(), rng, live_repairs)
 		var ap := AttackPlayer.new(map)
 		await ap.play(last_attack.attack)
+		await _remove_broken_structures(map)
 		if not (last_attack.attack.disabled as Array).is_empty() or not (last_attack.attack.revived as Array).is_empty():
 			outcome = judge(map.get_characters())
 		if is_game_over():
@@ -294,6 +297,18 @@ func execute_phase(map: HexMap) -> void:
 			_end_game()
 			return
 		final_positions = last_attack.push.positions
+		# 밀침 중 충돌 피해 (I-013): 밀침이 끝난 뒤 한 번 더 판정
+		var push_crash := crash_attacks(map, last_attack.push.crash)
+		if not push_crash.is_empty():
+			var after := compute_attacks(map, push_crash, {}, rng.randi(), rng)
+			last_attack["push_crash"] = after.attack
+			await AttackPlayer.new(map).play(after.attack)
+			await _remove_broken_structures(map)
+			if not (after.attack.disabled as Array).is_empty():
+				outcome = judge(map.get_characters())
+			if is_game_over():
+				_end_game()
+				return
 	_check_result(map, final_positions)
 	# 충전 취소 (I-010): 장비 파괴·무력화·제거된 캐릭터의 충전, 제거된 대상을 노린 충전
 	carry = _cancel_broken_charges(map, carry)
@@ -362,7 +377,7 @@ func _play_collisions(map: HexMap, events: Array) -> void:
 func _end_turn_incapacitated(map: HexMap) -> void:
 	var expired: Array = []
 	for ch in map.get_characters():
-		if ch.is_incapacitated():
+		if ch.is_incapacitated() and not ch.is_structure():
 			ch.incap_left -= 1
 			if ch.incap_left <= 0:
 				expired.append(ch)
@@ -376,6 +391,19 @@ func _end_turn_incapacitated(map: HexMap) -> void:
 	outcome = judge(map.get_characters())
 
 
+## 모든 부위가 손상된 구조물(I-013)을 즉시 제거 (0.3초 흐려짐).
+func _remove_broken_structures(map: HexMap) -> void:
+	var broken: Array = []
+	for ch in map.get_characters():
+		if ch.is_structure() and ch.is_incapacitated():
+			broken.append(ch)
+	if broken.is_empty():
+		return
+	var ap := AttackPlayer.new(map)
+	ap.character_removed.connect(_on_character_removed)
+	await ap.remove_all(broken)
+
+
 ## 승부가 남: 남은 연출·계산 결과는 적용하지 않음 (_check_result 생략), 턴도 그대로.
 func _end_game() -> void:
 	is_executing = false
@@ -387,12 +415,12 @@ func is_game_over() -> bool:
 
 
 ## 행동 가능한(필드에 남아 있고 무력화되지 않은) 캐릭터로 승부 판정 (I-007):
-## 적 0명 → 승리, 아군 0명 → 패배, 둘 다 0명 → 무승부.
+## 적 0명 → 승리, 아군 0명 → 패배, 둘 다 0명 → 무승부. 구조물은 세지 않음 (I-013).
 static func judge(characters: Array[Character]) -> Outcome:
 	var players := 0
 	var enemies := 0
 	for ch in characters:
-		if ch.is_incapacitated():
+		if ch.is_incapacitated() or ch.is_structure():
 			continue
 		if ch.team == Character.Team.PLAYER:
 			players += 1
@@ -414,7 +442,34 @@ static func compute_collisions(map: HexMap, orders: Array[Order], rng: RandomNum
 	for ch in map.get_characters():
 		start[ch] = ch.tile
 		power[ch] = ch.collision_power
-	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set(), rng)
+	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set(), rng, object_effects(map))
+
+
+## 오브젝트 지속 효과 (I-013) → CollisionResolver effects 입력: { fixed: {오브젝트: true}, crash: {오브젝트: 피해} }.
+static func object_effects(map: HexMap) -> Dictionary:
+	var fixed := {}
+	var crash := {}
+	for ch in map.get_characters():
+		if ch.is_fixed():
+			fixed[ch] = true
+		if ch.crash_damage() > 0:
+			crash[ch] = ch.crash_damage()
+	return { "fixed": fixed, "crash": crash }
+
+
+## 충돌 피해 기록 (I-013) → AttackResolver 공격 입력 (오브젝트 지정형, 밀침 없음). 충돌 1회마다 따로.
+## 피해자·원인이 맵에 없으면 뺀다. 무력화된 피해자는 AttackResolver 가 걸러낸다 (맞지 않음).
+static func crash_attacks(map: HexMap, crash: Array) -> Array:
+	var result: Array = []
+	var on_map := map.get_characters()
+	for c: Dictionary in crash:
+		var victim: Character = c.target
+		var source: Character = c.source
+		if not victim in on_map or not source in on_map:
+			continue
+		result.append({ "attacker": source, "origin": source.tile, "tile": victim.tile, "damage": int(c.amount),
+				"push": false, "kind": "object", "target": victim, "area": 0, "crash": true })
+	return result
 
 
 ## 행동 종류(AttackAction·RepairAction·DetectAction 등)가 같은 명령만 원래 순서대로 고른 목록.
@@ -452,7 +507,7 @@ func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
 		var hits: Array[Character] = []
 		if a.is_wide():
 			for ch in on_map:
-				if ch.team != o.actor.team and HexGrid.distance(o.actor.tile, ch.tile) <= a.radius:
+				if ch.team != o.actor.team and not ch.is_structure() and HexGrid.distance(o.actor.tile, ch.tile) <= a.radius:
 					hits.append(ch)
 					mark_detected(ch, maxi(0, base_security(ch) - 1))
 		elif is_instance_valid(o.target_character) and o.target_character in on_map:
@@ -500,13 +555,19 @@ static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {
 	var attack := AttackResolver.resolve(positions, attacks, gear, damage_seed, Character.MIN_DAMAGE, repairs)
 	var power := {}
 	var still_arrived := {}
+	var effects := object_effects(map)
+	for ch: Character in attack.disabled:
+		if ch.is_structure():  # 모든 부위가 손상된 구조물은 밀침 전에 제거됨 (I-013)
+			positions.erase(ch)
+			(effects.fixed as Dictionary).erase(ch)
+			(effects.crash as Dictionary).erase(ch)
 	for ch in map.get_characters():
 		power[ch] = AttackResolver.power_after(ch, attack.gear[ch]) if attack.gear.has(ch) else ch.collision_power
 		var incap: bool = ch in attack.disabled or (ch.is_incapacitated() and not ch in attack.revived)
 		if arrived.has(ch) and not incap:
 			still_arrived[ch] = arrived[ch]
 	var push := CollisionResolver.resolve_pushes(positions, still_arrived, attack.pushes, power,
-			map.get_tile_set(), rng)
+			map.get_tile_set(), rng, effects)
 	return { "attack": attack, "push": push }
 
 

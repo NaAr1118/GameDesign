@@ -43,7 +43,7 @@ func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:
 		result.append(actor.tile)
 		return result
 	for ch in map.get_characters():
-		if ch.team != actor.team:
+		if ch.team != actor.team and not ch.is_structure():
 			var d := HexGrid.distance(actor.tile, ch.tile)
 			if d >= min_range and d <= max_range:
 				result.append(ch.tile)

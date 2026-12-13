@@ -18,6 +18,8 @@ const REMOVE_HITS := 5
 const SIDE_TURNS: Array[int] = [-1, 1]
 ## 3차 이상 빈 칸 탐색: 원래 방향에 가까운 순. 같은 묶음 안의 두 칸은 랜덤 순서
 const NEAR_GROUPS: Array = [[0], [-1, 1], [-2, 2], [3]]
+## 고정(I-013) 오브젝트의 충돌력 — 누구와 부딪혀도 이긴다 (밀리지 않음)
+const FIXED_POWER := 1 << 20
 
 var _tiles: Dictionary
 var _rng: RandomNumberGenerator
@@ -31,6 +33,9 @@ var _removed: Array = []
 var _events: Array = []
 var _hit_log: Array = []  # 연쇄별 마지막 충돌 횟수
 var _chain := 0
+var _fixed: Dictionary = {}  # key → true: 고정 (밀리지 않음, 충돌 횟수로 제거되지 않음, I-013)
+var _crash: Dictionary = {}  # key → 충돌 1회마다 상대에게 주는 피해 (I-013)
+var _crash_log: Array = []   # [{ target, source, amount, chain }]
 
 
 ## start: key → 시작 칸, targets: key → 이동 대상 칸 (명령 있는 캐릭터만),
@@ -46,26 +51,32 @@ var _chain := 0
 ##   slide   {char, from, to}       1칸 밀려 이동
 ##   remove  {char}                 충돌 5회 → 제거
 ## rng: 밀림 방향의 랜덤 선택용. 없으면 매번 새로 섞은 난수 (테스트는 시드를 고정해 넘긴다).
+## effects (I-013 오브젝트 지속 효과): { "fixed": {key: true}, "crash": {key: 피해} }
+##   고정 — 충돌하면 상대가 충돌력과 무관하게 진다. 밀리지 않고 충돌 횟수로 제거되지 않는다
+##   충돌 피해 — 충돌 1회마다 상대에게 피해. 결과의 "crash": [{ target, source, amount, chain }] (적용은 공격 판정 때)
 static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary,
-		rng: RandomNumberGenerator = null) -> Dictionary:
+		rng: RandomNumberGenerator = null, effects: Dictionary = {}) -> Dictionary:
 	var r := CollisionResolver.new()
 	if rng == null:
 		rng = RandomNumberGenerator.new()
 		rng.randomize()
 	r._rng = rng
+	r._set_effects(effects)
 	return r._resolve(start, targets, power, tiles)
 
 
 ## 밀침 처리 (공격의 밀쳐내기): 겹침 없는 배치에서 pushes 를 순서대로, 하나당 연쇄 하나로 밀림 절차 적용.
 ## positions: key → 칸, arrived: key → 이동 명령으로 도착한 칸 (그 칸에 있으면 충돌력 보너스),
 ## pushes: [[key, 방향 인덱스]]. 이미 제거된 key 는 건너뜀. 반환 형식은 resolve 와 같음 (overlap 이벤트 없음).
+## 고정 오브젝트는 밀치기로 밀리지 않는다 (I-013, 밀침 건너뜀).
 static func resolve_pushes(positions: Dictionary, arrived: Dictionary, pushes: Array, power: Dictionary,
-		tiles: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+		tiles: Dictionary, rng: RandomNumberGenerator = null, effects: Dictionary = {}) -> Dictionary:
 	var r := CollisionResolver.new()
 	if rng == null:
 		rng = RandomNumberGenerator.new()
 		rng.randomize()
 	r._rng = rng
+	r._set_effects(effects)
 	r._tiles = tiles
 	r._start = positions
 	r._base = power
@@ -76,7 +87,7 @@ static func resolve_pushes(positions: Dictionary, arrived: Dictionary, pushes: A
 			r._arrived[key] = arrived[key]
 	for p: Array in pushes:
 		var key: Variant = p[0]
-		if not r._pos.has(key):
+		if not r._pos.has(key) or r._fixed.has(key):
 			continue
 		r._chain += 1
 		r._hits.clear()
@@ -130,6 +141,11 @@ static func approx_direction(from: Vector2i, to: Vector2i) -> int:
 
 # --- 내부 ---------------------------------------------------------------
 
+func _set_effects(effects: Dictionary) -> void:
+	_fixed = effects.get("fixed", {})
+	_crash = effects.get("crash", {})
+
+
 func _resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary) -> Dictionary:
 	_tiles = tiles
 	_start = start
@@ -161,7 +177,7 @@ func _result() -> Dictionary:
 		if _is_arrival(key):
 			arrived[key] = _arrived[key]
 	return { "positions": _pos.duplicate(), "removed": _removed.duplicate(), "events": _events.duplicate(),
-			"hits": _hit_log.duplicate(), "arrived": arrived }
+			"hits": _hit_log.duplicate(), "arrived": arrived, "crash": _crash_log.duplicate() }
 
 
 func _resolve_tile(tile: Vector2i) -> void:
@@ -171,6 +187,10 @@ func _resolve_tile(tile: Vector2i) -> void:
 	_emit({ "type": "overlap", "tile": tile, "chars": group.duplicate() })
 	for key in group:
 		_hit(key)  # 첫 충돌이므로 제거될 수 없음
+	for a in group:  # 충돌 피해 (I-013): 겹친 전원이 서로 한 번씩 부딪힘
+		for b in group:
+			if a != b:
+				_crash_hit(a, b)
 	# ② 칸 주인: 충돌력 최고 1명. 동점이면 원래 캐릭터, 도착끼리 동점이면 주인 없음
 	var ranked := group.duplicate()
 	ranked.sort_custom(_stronger)
@@ -281,7 +301,9 @@ func _nearest_empty(key: Variant, from: Vector2i, dir: int) -> int:
 func _collide(key: Variant, y: Variant, from: Vector2i, to: Vector2i, di: int) -> bool:
 	var x_dead := _hit(key)
 	var y_dead := _hit(y)
-	if int(_base[key]) > _power(y):
+	_crash_hit(key, y)
+	_crash_hit(y, key)
+	if not _fixed.has(y) and (_fixed.has(key) or int(_base[key]) > _power(y)):
 		_emit({ "type": "clash", "char": key, "other": y, "from": from, "to": to })
 		if y_dead:
 			_remove(y)
@@ -314,6 +336,8 @@ func _others_at(hex: Vector2i, key: Variant) -> Array:
 
 
 func _power(key: Variant) -> int:
+	if _fixed.has(key):
+		return FIXED_POWER
 	var p: int = _base[key]
 	if _is_arrival(key):
 		p += ARRIVAL_BONUS
@@ -324,10 +348,17 @@ func _is_arrival(key: Variant) -> bool:
 	return _arrived.has(key) and _pos.has(key) and _arrived[key] == _pos[key]
 
 
-## 충돌 1회. 제거 횟수에 도달하면 true.
+## 충돌 1회. 제거 횟수에 도달하면 true (고정 오브젝트는 제거되지 않음).
 func _hit(key: Variant) -> bool:
 	_hits[key] = _hits.get(key, 0) + 1
-	return _hits[key] >= REMOVE_HITS
+	return _hits[key] >= REMOVE_HITS and not _fixed.has(key)
+
+
+## 충돌 피해 (I-013): victim 이 source 와 한 번 부딪힘 → source 의 충돌 피해만큼 기록.
+func _crash_hit(victim: Variant, source: Variant) -> void:
+	var amount := int(_crash.get(source, 0))
+	if amount > 0:
+		_crash_log.append({ "target": victim, "source": source, "amount": amount, "chain": _chain })
 
 
 func _remove(key: Variant) -> void:

@@ -61,8 +61,11 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 			var hp := {}
 			for ch in map.get_characters():
 				var off := HexGrid.axial_to_offset(ch.tile)
-				units[ch.display_name] = [off.x, off.y]
-				hp[ch.display_name] = ch.hp
+				var key := ch.display_name
+				if ch.is_structure():  # 구조물은 같은 이름이 여럿 → `암초(5,4)` (I-013)
+					key = "%s(%d,%d)" % [ch.display_name, off.x, off.y]
+				units[key] = [off.x, off.y]
+				hp[key] = ch.hp
 			return {
 				"state": main.State.keys()[main.state],
 				"turn": main.turns.turn,

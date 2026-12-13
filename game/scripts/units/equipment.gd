@@ -30,6 +30,8 @@ const CATALOG := {
 	"rock_shell": { "name": "바위 껍질", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1", "role": "common" },
 	"leap_legs": { "name": "도약 다리", "hp": 2, "action": "leap", "role": "disruptor" },
 	"mend_arm": { "name": "수복 팔", "hp": 2, "action": "mend", "role": "mender" },
+	# 구조물 부위 (I-013) — fixed: 밀리지 않음, crash_damage: 충돌 1회마다 상대에게 피해
+	"reef_body": { "name": "몸체", "hp": 6, "fixed": true, "crash_damage": 2, "desc": "고정 · 충돌 피해 2", "role": "common" },
 }
 
 var id: String
@@ -41,6 +43,9 @@ var description: String
 var action: CharacterAction
 var damage_reduction := 0
 var collision_bonus := 0
+## 구조물 부위의 지속 효과 (I-013): 고정(밀리지 않음), 충돌 피해(충돌 1회마다 상대에게)
+var fixed := false
+var crash_damage := 0
 ## 장비 체력 (I-007). 0 이 되면 파괴 — 행동·지속 효과를 잃음
 var max_durability := 1
 var durability := 1
@@ -84,5 +89,7 @@ static func make(p_id: String) -> Equipment:
 		e.kind = Kind.PASSIVE
 		e.damage_reduction = d.get("damage_reduction", 0)
 		e.collision_bonus = d.get("collision_bonus", 0)
+		e.fixed = d.get("fixed", false)
+		e.crash_damage = d.get("crash_damage", 0)
 		e.description = d.get("desc", "")
 	return e

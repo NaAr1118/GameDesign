@@ -143,12 +143,21 @@ static func visible_plan_text(turns: TurnManager, ch: Character) -> String:
 	return UNKNOWN_PLAN
 
 
+## 구조물 호버 글자 (I-013): `암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2`.
+static func structure_info(s: Structure) -> String:
+	var text := "%s (구조물) · %s" % [s.display_name, s.hp_text()]
+	var fx := s.effects_text()
+	return text + (" · " + fx if fx != "" else " · 충돌력 %d" % s.collision_power)
+
+
 ## 화면 아래 타일 정보 줄 (마우스 아래 칸): 좌표 · 캐릭터 · 명령·충전·예정 · 수리 예정 · 충돌 예상 · 적 공격 예정 · 위험.
 static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 	var off := HexGrid.axial_to_offset(hex)
 	var text := "타일 (%d, %d)" % [off.x, off.y]
 	var ch := map.get_character_at(hex)
-	if ch:
+	if ch is Structure:  # 구조물 (I-013): `암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2`
+		text += " · %s" % structure_info(ch as Structure)
+	elif ch:
 		text += " · %s (%s) · %s · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.role_name(), ch.hp_text(),
 				ch.collision_power]
 		var order := turns.get_order(ch)
