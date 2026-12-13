@@ -32,8 +32,8 @@ const CATALOG := {
 	"rock_shell": { "name": "바위 껍질", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1", "role": "common" },
 	"leap_legs": { "name": "도약 다리", "hp": 2, "action": "leap", "role": "disruptor" },
 	"mend_arm": { "name": "수복 팔", "hp": 2, "action": "mend", "role": "mender" },
-	# 구조물 부위 (I-013) — fixed: 밀리지 않음, crash_damage: 충돌 1회마다 상대에게 피해
-	"reef_body": { "name": "몸체", "hp": 6, "fixed": true, "crash_damage": 2, "desc": "고정 · 충돌 피해 2", "role": "common" },
+	# 구조물 부위 (I-013) — fixed: 밀리지 않음, crash_damage: 충돌 1회마다 상대에게 피해, weathering: 페이즈 종료마다 체력 −N
+	"reef_body": { "name": "몸체", "hp": 5, "fixed": true, "crash_damage": 2, "weathering": 1, "desc": "고정 · 충돌 피해 2 · 풍화", "role": "common" },
 	# intercept: [거리, 피해] — 페이즈 종료 시 거리 1~N 의 적 1명에게 자동 피해 (I-015)
 	"intercept_system": { "name": "자동 요격 시스템", "hp": 2, "intercept": [2, 2], "desc": "페이즈 종료 시 거리 1~2 적 1명에게 피해 2", "role": "common" },
 }
@@ -50,6 +50,7 @@ var collision_bonus := 0
 ## 구조물 부위의 지속 효과 (I-013): 고정(밀리지 않음), 충돌 피해(충돌 1회마다 상대에게)
 var fixed := false
 var crash_damage := 0
+var weathering := 0  # 지속 부위: 페이즈 종료마다 이 부위 체력 −N (I-013 풍화)
 ## 자동 요격 (I-015): 페이즈 종료 시 거리 1~intercept_range 의 적 1명에게 intercept_damage (0 이면 없음)
 var intercept_range := 0
 var intercept_damage := 0
@@ -100,6 +101,7 @@ static func make(p_id: String) -> Equipment:
 		e.collision_bonus = d.get("collision_bonus", 0)
 		e.fixed = d.get("fixed", false)
 		e.crash_damage = d.get("crash_damage", 0)
+		e.weathering = d.get("weathering", 0)
 		if d.has("intercept"):
 			e.intercept_range = d.intercept[0]
 			e.intercept_damage = d.intercept[1]

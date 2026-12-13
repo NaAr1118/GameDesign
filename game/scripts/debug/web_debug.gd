@@ -6,7 +6,7 @@ extends Node
 ##     "tile"   [열, 행]   → [x, y]  타일 중심의 화면(브라우저) 좌표
 ##     "unit"   "이름"     → [x, y]  캐릭터의 화면 좌표
 ##     "button" "글자"     → [x, y]  화면 안에 보이는 버튼 중 글자가 같거나(우선) 포함하는 버튼 중심
-##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP }, uprisings: [[열, 행, 남은 페이즈]] }
+##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP }, structures: [[열, 행, 체력]], uprisings: [[열, 행, 남은 페이즈]] }
 ##     "arrange" {이름: [열, 행] 또는 null} → 배치 변경 (null = 맵에서 뺌) + 적 명령 다시 결정. 검증 시나리오 준비용, 대기 상태에서만
 ##                                         → 바뀐 state (실패 시 null)
 ##   찾지 못하면 null.
@@ -59,6 +59,7 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 		"state":
 			var units := {}
 			var hp := {}
+			var structures: Array = []  # [[열, 행, 체력]] (행, 열) 순 (I-013)
 			for ch in map.get_characters():
 				var off := HexGrid.axial_to_offset(ch.tile)
 				var key := ch.display_name
@@ -66,6 +67,9 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 					key = "%s(%d,%d)" % [ch.display_name, off.x, off.y]
 				units[key] = [off.x, off.y]
 				hp[key] = ch.hp
+				if ch.is_structure():
+					structures.append([off.x, off.y, ch.hp])
+			structures.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1] or (a[1] == b[1] and a[0] < b[0]))
 			return {
 				"state": main.State.keys()[main.state],
 				"turn": main.turns.turn,
@@ -74,6 +78,7 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 				"orders": main.turns.order_count(),
 				"units": units,
 				"hp": hp,
+				"structures": structures,
 				"uprisings": main.turns.uprisings.map(func(u: Dictionary) -> Array:  # 융기 예고 [열, 행, 남은 페이즈] (I-014)
 					var o := HexGrid.axial_to_offset(u.tile)
 					return [o.x, o.y, u.left]),

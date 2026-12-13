@@ -86,13 +86,17 @@ func hp_text() -> String:
 	return ", ".join(parts)
 
 
-## 지속 효과 글자: `고정 · 충돌 피해 2` (없으면 "").
+## 지속 효과 글자: `고정 · 충돌 피해 2 · 풍화` (없으면 "").
 func effects_text() -> String:
 	var list: Array[String] = []
 	if is_fixed():
 		list.append("고정")
 	if crash_damage() > 0:
 		list.append("충돌 피해 %d" % crash_damage())
+	for e in equipment:
+		if e.weathering > 0 and not e.is_broken():
+			list.append("풍화")
+			break
 	if intercept_range() > 0:
 		list.append("충돌력 %d · 요격 거리 %d · 피해 %d" % [collision_power, intercept_range(), intercept_damage()])
 	return " · ".join(list)

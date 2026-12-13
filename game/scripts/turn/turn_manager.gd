@@ -525,7 +525,9 @@ func execute_phase(map: HexMap) -> void:
 				_end_game()
 				return
 	_check_result(map, final_positions)
-	# 페이즈 종료: 자동 요격 (I-015) → 무력화 판정 → 승패
+	# 페이즈 종료: 구조물 풍화 (I-013) → 구조물 제거 → 자동 요격 (I-015) → 무력화 판정 → 승패
+	if weather(map):
+		await _remove_broken_structures(map)
 	last_intercept = compute_intercepts(map, rng.randi())
 	if not (last_intercept.hits as Array).is_empty():
 		for shot: Array in last_intercept.shots:  # 요격기 → 대상 노란 선 번쩍임 (0.15초)
@@ -616,6 +618,21 @@ func _end_turn_incapacitated(map: HexMap) -> void:
 	ap.character_removed.connect(_on_character_removed)
 	await ap.remove_all(expired)
 	outcome = judge(map.get_characters())
+
+
+## 풍화 (I-013): 구조물의 살아 있는 풍화 부위 체력을 그 값만큼 직접 깎는다 (무작위·감소 없음, 글자 없음).
+## 깎인 구조물이 있으면 true.
+static func weather(map: HexMap) -> bool:
+	var any := false
+	for ch in map.get_characters():
+		if not ch.is_structure():
+			continue
+		for e: Equipment in ch.equipment:
+			if e.weathering > 0 and not e.is_broken():
+				e.durability = maxi(0, e.durability - e.weathering)
+				any = true
+		ch.refresh_state()
+	return any
 
 
 ## 모든 부위가 손상된 구조물(I-013)을 즉시 제거 (0.3초 흐려짐).

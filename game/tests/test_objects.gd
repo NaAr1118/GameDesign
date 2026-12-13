@@ -1,6 +1,6 @@
 extends GameTest
 ## 오브젝트 · 구조물 · 암초 (I-013): 암초 배치(`?reef=`)·호버·패널, 고정(밀리지 않음)·충돌 피해 2,
-## 밀림 연쇄 중 두 번 부딪힘, 방패 밀치기, 공격으로 파괴, 무력화 캐릭터 면제, 적 AI 무시, 승패 제외.
+## 밀림 연쇄 중 두 번 부딪힘, 방패 밀치기, 공격으로 파괴, 풍화 소멸, 무력화 캐릭터 면제, 적 AI 무시, 승패 제외.
 
 
 func _reef(main: Node2D, hex: Vector2i) -> Structure:
@@ -19,14 +19,14 @@ func test_reef_url_hover_and_panel() -> String:
 	var err := ""
 	if reef == null or main.map.get_character_at(O) != reef or reef.team != Character.Team.NEUTRAL:
 		err = "암초 배치"
-	elif reef.hp != 6 or not reef.is_fixed() or reef.crash_damage() != 2:
+	elif reef.hp != 5 or not reef.is_fixed() or reef.crash_damage() != 2:
 		err = "암초 수치: 몸체 %d 고정 %s 충돌 피해 %d" % [reef.hp, reef.is_fixed(), reef.crash_damage()]
 	elif main.place_structure("reef", u["사수"].tile) != null:
 		err = "캐릭터가 있는 칸에 암초가 놓임"
 	if err == "":
 		reef.set_durability([4])
 		main._on_hovered_tile_changed(O, true)
-		if not main.info_label.text.contains("· 암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2"):
+		if not main.info_label.text.contains("· 암초 (구조물) · 몸체 4/5 · 고정 · 충돌 피해 2 · 풍화"):
 			err = "호버: %s" % main.info_label.text
 	if err == "":
 		main.select_character(reef)
@@ -59,7 +59,7 @@ func test_moving_into_reef_pushes_back_with_damage() -> String:
 		return "암초 칸 이동에 충돌 예상 `!` 없음"
 	await _execute(main)
 	var err := ""
-	if reef.tile != O + E or not is_instance_valid(reef) or reef.hp != 6:
+	if reef.tile != O + E or not is_instance_valid(reef) or reef.hp != 4:  # 풍화 −1
 		err = "암초가 움직이거나 다침: %s HP %d" % [reef.tile, reef.hp]
 	elif u["척탄수"].tile != O:
 		err = "척탄수가 밀려나지 않음: %s" % u["척탄수"].tile
@@ -114,7 +114,7 @@ func test_shield_bash_into_reef_and_on_reef() -> String:
 	var err := ""
 	if u["척탄수"].hp != 5:
 		err = "밀치기 1 + 암초 충돌 2: HP %d (기대 5)" % u["척탄수"].hp
-	elif reef.tile != O + E * 2 or reef.hp != 6:
+	elif reef.tile != O + E * 2 or reef.hp != 4:  # 풍화 −1
 		err = "암초 위치·체력 %s %d" % [reef.tile, reef.hp]
 	if err == "":
 		# 암초를 밀치기: 밀리지 않고 밀치기 피해 1 만
@@ -123,8 +123,8 @@ func test_shield_bash_into_reef_and_on_reef() -> String:
 		main._on_orders_changed()
 		main.turns.set_order(Order.new(w, w.get_action("shield_bash"), reef.tile, reef))
 		await _execute(main)
-		if reef.tile != O + E * 2 or reef.hp != 5:
-			err = "암초 밀치기: 위치 %s 몸체 %d (기대 그대로, 5)" % [reef.tile, reef.hp]
+		if reef.tile != O + E * 2 or reef.hp != 2:
+			err = "암초 밀치기: 위치 %s 몸체 %d (기대 그대로, 4 − 밀치기 1 − 풍화 1 = 2)" % [reef.tile, reef.hp]
 	main.queue_free()
 	return err
 
@@ -194,5 +194,22 @@ func test_judge_ignores_structures() -> String:
 	var err := ""
 	if TurnManager.judge(main.map.get_characters()) != TurnManager.Outcome.VICTORY:
 		err = "적 0명 + 암초 → 승리가 아님"
+	main.queue_free()
+	return err
+
+
+func test_reef_weathers_away() -> String:
+	var main := _make_main()
+	_setup(main, [["사수", P, O + W * 3], ["유적 파수기", X, O + SE * 3]])
+	var reef := _reef(main, O + E * 3)
+	var seen: Array[int] = []
+	for i in 5:
+		await _execute(main)
+		seen.append(reef.hp if is_instance_valid(reef) and reef.is_inside_tree() else -1)
+	var err := ""
+	if seen.slice(0, 4) != [4, 3, 2, 1]:
+		err = "풍화 체력 변화: %s (기대 4,3,2,1)" % [seen]
+	elif main.map.get_character_at(O + E * 3) != null and main.map.get_character_at(O + E * 3) is Structure:
+		err = "5페이즈 뒤에도 암초가 남음"
 	main.queue_free()
 	return err
