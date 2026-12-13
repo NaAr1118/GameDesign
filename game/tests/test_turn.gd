@@ -209,3 +209,28 @@ func test_orders_of_filters_by_action_type_in_order() -> String:
 		err = "이동 목록 %d개" % moves.size()
 	main.queue_free()
 	return err
+
+
+## R-027: 명령 표시(아군·적 화살표·선·링·`!`)와 머리 위 표지는 캐릭터 앞에 그린다.
+func test_order_layers_drawn_in_front_of_characters() -> String:
+	var main := _make_main()
+	var map: HexMap = main.map
+	var order: Array = map.get_children().map(func(n: Node) -> String: return n.name)
+	var err := ""
+	var ci := order.find("Characters")
+	if not (order.find("Tiles") < order.find("Highlights") and order.find("Highlights") < ci):
+		err = "타일·하이라이트가 캐릭터 뒤가 아님: %s" % [order]
+	elif not (ci < order.find("EnemyOrders") and order.find("EnemyOrders") < order.find("OrderArrows")
+			and order.find("OrderArrows") < order.find("Effects")):
+		err = "명령 표시가 캐릭터 앞이 아님: %s" % [order]
+	elif not (order.find("Highlights") < order.find("EnemyFills") and order.find("EnemyFills") < ci
+			and order.find("Highlights") < order.find("OrderFills") and order.find("OrderFills") < ci):
+		err = "범위 채움이 캐릭터 뒤가 아님: %s" % [order]
+	if err == "":
+		for ch: Character in map.get_characters():
+			var label := ch.get_node_or_null("Intent") as CanvasItem
+			if label and label.z_index < 1:
+				err = "%s 머리 위 표지가 다른 캐릭터 뒤에 그려짐" % ch.display_name
+				break
+	main.queue_free()
+	return err

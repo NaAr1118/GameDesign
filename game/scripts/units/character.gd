@@ -83,6 +83,8 @@ const HP_BAR_COLOR := Color(0.35, 0.9, 0.4)
 const HP_BAR_LOW_COLOR := Color(1.0, 0.75, 0.2)
 const HP_BAR_BG := Color(0.08, 0.08, 0.08, 0.85)
 
+## 머리 위 표지(예정 행동·충전·무력화·탐지 눈)의 z_index — 다른 캐릭터·명령 선보다 앞에 (R-027)
+const LABEL_Z := 1
 ## 적 예정 행동 표지 (머리 위 보라 상자)
 const INTENT_BG := Color(0.42, 0.22, 0.68, 0.95)
 const INTENT_FONT_SIZE := 12
@@ -299,6 +301,7 @@ func set_intent(text: String, fade := false) -> void:
 		style.content_margin_right = 4
 		_intent.add_theme_stylebox_override("normal", style)
 		_intent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_intent.z_index = LABEL_Z
 		add_child(_intent)
 	_intent.text = text
 	_intent.visible = text != ""
@@ -331,6 +334,7 @@ func set_charge(text: String) -> void:
 		style.content_margin_right = 4
 		_charge.add_theme_stylebox_override("normal", style)
 		_charge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_charge.z_index = LABEL_Z
 		add_child(_charge)
 	_charge.text = text
 	_charge.visible = text != ""
@@ -349,6 +353,7 @@ func set_detected(on: bool) -> void:
 			return
 		_eye = EyeIcon.new()
 		_eye.name = "Eye"
+		_eye.z_index = LABEL_Z
 		add_child(_eye)
 	_eye.visible = on
 	var y := -radius - 2.0 - EyeIcon.SIZE.y / 2.0
@@ -392,6 +397,7 @@ func _update_status() -> void:
 		style.content_margin_right = 4
 		_status.add_theme_stylebox_override("normal", style)
 		_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_status.z_index = LABEL_Z
 		add_child(_status)
 	_status.text = text
 	_status.visible = text != ""

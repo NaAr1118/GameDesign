@@ -85,6 +85,8 @@ var _tile_layer: MeshInstance2D
 var _highlight_layer: MeshInstance2D
 var _hover_layer: Polygon2D
 var _arrow_layer: Node2D
+var _arrow_fill_layer: Node2D  # 아군 범위 채움 (캐릭터 뒤, R-027)
+var _enemy_fill_layer: Node2D  # 적 범위·위험 채움 (캐릭터 뒤, R-027)
 var _area_layer: MeshInstance2D
 var _area_center: Variant = null
 var _pulse_tween: Tween
@@ -103,15 +105,25 @@ func _ready() -> void:
 	_enemy_layer = Node2D.new()
 	_enemy_layer.name = "EnemyOrders"
 	_enemy_layer.draw.connect(_draw_enemy_orders)
+	_arrow_fill_layer = Node2D.new()
+	_arrow_fill_layer.name = "OrderFills"
+	_arrow_fill_layer.draw.connect(_draw_arrow_fills)
+	_enemy_fill_layer = Node2D.new()
+	_enemy_fill_layer.name = "EnemyFills"
+	_enemy_fill_layer.draw.connect(_draw_enemy_fills)
 	_tile_layer.name = "Tiles"
 	_highlight_layer.name = "Highlights"
 	_hover_layer.name = "Hover"
 	_area_layer = MeshInstance2D.new()
 	_area_layer.name = "AreaPreview"
 	_area_layer.visible = false
-	for layer: Node2D in [_arrow_layer, _enemy_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
+	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
-		move_child(layer, 0)  # 최종 순서: Tiles, Highlights, Hover, AreaPreview, EnemyOrders, OrderArrows, Characters
+		move_child(layer, 0)
+	# 명령 표시는 캐릭터 앞, 반투명 범위 채움만 캐릭터 뒤 (R-027). 최종 순서:
+	# Tiles, Highlights, Hover, AreaPreview, EnemyFills, OrderFills, Characters, EnemyOrders, OrderArrows, Effects
+	add_child(_enemy_layer)
+	add_child(_arrow_layer)
 	effects_root = Node2D.new()
 	effects_root.name = "Effects"
 	add_child(effects_root)  # Characters 위
@@ -302,6 +314,7 @@ func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = 
 	_attacks = attacks.duplicate()
 	_repairs = repairs.duplicate()
 	_arrow_layer.queue_redraw()
+	_arrow_fill_layer.queue_redraw()
 
 
 func get_collision_warnings() -> Dictionary:
@@ -313,11 +326,13 @@ func prewarm_arrows() -> void:
 	if not _arrows.is_empty():
 		return
 	_arrow_layer.modulate.a = 0.01
+	_arrow_fill_layer.modulate.a = 0.01
 	set_order_arrows([[Vector2i(0, 0), Vector2i(1, 0)]], { Vector2i(1, 0): 2 },
 			[[Vector2i(0, 0), Vector2i(2, 0)], [Vector2i(0, 1), Vector2i(1, 1), "object", 0], [Vector2i(0, 2), Vector2i(2, 2), "tile", 1]])
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_arrow_layer.modulate.a = 1.0
+	_arrow_fill_layer.modulate.a = 1.0
 	if _arrows == [[Vector2i(0, 0), Vector2i(1, 0)]]:
 		set_order_arrows([])
 
@@ -341,22 +356,37 @@ func set_enemy_orders(moves: Array, attacks: Array, fade := false, danger: Array
 	_enemy_attacks = attacks.duplicate()
 	_enemy_danger = danger.duplicate()
 	_enemy_layer.queue_redraw()
+	_enemy_fill_layer.queue_redraw()
 	if _enemy_tween:
 		_enemy_tween.kill()
 	_enemy_layer.modulate.a = 1.0
+	_enemy_fill_layer.modulate.a = 1.0
 	if fade:
 		_enemy_layer.modulate.a = 0.0
-		_enemy_tween = create_tween()
+		_enemy_fill_layer.modulate.a = 0.0
+		_enemy_tween = create_tween().set_parallel()
 		_enemy_tween.tween_property(_enemy_layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
+		_enemy_tween.tween_property(_enemy_fill_layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
 
 
 func get_enemy_order_lines() -> Dictionary:
 	return { "moves": _enemy_moves.duplicate(), "attacks": _enemy_attacks.duplicate(), "danger": _enemy_danger.duplicate() }
 
 
-func _draw_enemy_orders() -> void:
+## 반투명 채움은 캐릭터 뒤 레이어에 (캐릭터가 물들지 않게, R-027).
+func _draw_enemy_fills() -> void:
 	if not _enemy_danger.is_empty():
-		_fill_tiles(_enemy_layer, _enemy_danger, Color(enemy_color, danger_fill_alpha), Color(enemy_color, 0.35))
+		_fill_tiles(_enemy_fill_layer, _enemy_danger, Color(enemy_color, danger_fill_alpha), Color(enemy_color, 0.35))
+	for m in _enemy_attacks:
+		_draw_area_fill(_enemy_fill_layer, m, enemy_color)
+
+
+func _draw_arrow_fills() -> void:
+	for m in _attacks:
+		_draw_area_fill(_arrow_fill_layer, m, attack_line_color)
+
+
+func _draw_enemy_orders() -> void:
 	for m in _enemy_moves:
 		_draw_move_arrow(_enemy_layer, m[0], m[1], enemy_color, m.size() > 2 and m[2] == "leap")
 	for m in _enemy_attacks:
@@ -424,35 +454,17 @@ func _draw_attack_line(layer: Node2D, m: Array, color: Color) -> void:
 			ticks.append(b + v * (aim_ring_radius + 6.0))
 		layer.draw_multiline(ticks, color, 3.0)
 	else:
-		# 범위 칸: 채움은 삼각형 배열 하나, 테두리는 선분 묶음 하나 (그리기 호출 수 고정)
-		var tiles: Array[Vector2i] = [to]
-		if area >= 1:
-			tiles.append_array(HexGrid.neighbors(to))
+		# 범위 칸 테두리는 선분 묶음 하나 (채움은 _draw_area_fill 이 캐릭터 뒤에)
 		var corners := HexGrid.corners(hex_size * 0.86)
-		var points := PackedVector2Array()
-		var indices := PackedInt32Array()
 		var edges := PackedVector2Array()
-		for t in tiles:
-			if not has_tile(t) or t == to:
-				continue
-			var c := tile_to_local(t)
-			var base := points.size()
-			for i in corners.size():
-				points.append(c + corners[i])
-				edges.append(c + corners[i])
-				edges.append(c + corners[(i + 1) % corners.size()])
-				if i >= 2:
-					indices.append_array([base, base + i - 1, base + i])
 		if area >= 1:
-			var cb := points.size()  # 중심 칸 채움도 같은 배열에
-			for i in corners.size():
-				points.append(b + corners[i])
-				if i >= 2:
-					indices.append_array([cb, cb + i - 1, cb + i])
-			var colors := PackedColorArray()
-			colors.resize(points.size())
-			colors.fill(Color(color, area_fill_alpha))
-			RenderingServer.canvas_item_add_triangle_array(layer.get_canvas_item(), indices, points, colors)
+			for t in HexGrid.neighbors(to):
+				if not has_tile(t):
+					continue
+				var c := tile_to_local(t)
+				for i in corners.size():
+					edges.append(c + corners[i])
+					edges.append(c + corners[(i + 1) % corners.size()])
 		if not edges.is_empty():
 			layer.draw_multiline(edges, color, 2.0)
 		var ring := PackedVector2Array()
@@ -464,6 +476,33 @@ func _draw_attack_line(layer: Node2D, m: Array, color: Color) -> void:
 		return  # 자기 자신 대상 (광역 탐지 표시 = 링만)
 	layer.draw_line(a + dir * 16.0, b - dir * end_gap, arrow_outline_color, 7.0)
 	layer.draw_line(a + dir * 16.0, b - dir * end_gap, color, 3.5)
+
+
+## 범위형 공격의 범위 칸 채움 (중심+이웃). 삼각형 배열 하나 = 그리기 호출 1개.
+func _draw_area_fill(layer: Node2D, m: Array, color: Color) -> void:
+	var kind: String = m[2] if m.size() > 2 else "tile"
+	var area: int = m[3] if m.size() > 3 else 0
+	if kind == "object" or area < 1:
+		return
+	var to: Vector2i = m[1]
+	var tiles: Array[Vector2i] = [to]
+	tiles.append_array(HexGrid.neighbors(to))
+	var corners := HexGrid.corners(hex_size * 0.86)
+	var points := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for t in tiles:
+		if not has_tile(t):
+			continue
+		var c := tile_to_local(t)
+		var base := points.size()
+		for i in corners.size():
+			points.append(c + corners[i])
+			if i >= 2:
+				indices.append_array([base, base + i - 1, base + i])
+	var colors := PackedColorArray()
+	colors.resize(points.size())
+	colors.fill(Color(color, area_fill_alpha))
+	RenderingServer.canvas_item_add_triangle_array(layer.get_canvas_item(), indices, points, colors)
 
 
 ## 칸 채움(삼각형 배열 하나) + 테두리(선분 묶음 하나). 맵 밖 칸은 건너뜀. 칸 수와 무관하게 그리기 호출 2개.
