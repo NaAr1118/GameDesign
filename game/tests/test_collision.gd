@@ -496,3 +496,42 @@ func test_removed_character_order_and_selection_cleared() -> String:
 		err = "제거된 캐릭터가 선택된 채로 남음"
 	main.queue_free()
 	return err
+
+
+## I-017 사슬 규칙 (순수 계산): 머리 H·몸통 B·꼬리 T 가 MID 에서 동쪽으로 한 줄 (왼쪽을 봄).
+func test_resolver_chain_pure() -> String:
+	var E := Vector2i(1, 0)
+	var W := Vector2i(-1, 0)
+	var chain := { "chain": { "B": "H", "T": "B" } }
+	var power := { "H": 6, "B": 6, "T": 6, "F": 20 }
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	# ③ 양보 + ② 따라오기: 머리가 서쪽으로 헤엄 (몸통·꼬리 따라옴) → 센 F 에 져서 뒤로 → 몸통 양보, 꼬리 양보
+	var start := { "H": MID, "B": MID + E, "T": MID + E * 2, "F": MID + W }
+	var targets := { "H": MID + W, "B": MID, "T": MID + E }
+	var r := CollisionResolver.resolve(start, targets, power, _tiles(), rng, chain)
+	var err := _expect(r, { "H": MID, "B": MID + E, "T": MID + E * 2, "F": MID + W })
+	if err != "":
+		return "머리 밀림: " + err
+	for e: Dictionary in r.events:
+		if e.type in ["clash", "bump"] and e.char in ["H", "B", "T"] and e.other in ["H", "B", "T"]:
+			return "같은 생명체끼리 충돌 이벤트: %s" % [e]
+		if e.type == "overlap" and (e.chars as Array).filter(func(k: String) -> bool: return k in ["H", "B", "T"]).size() > 1:
+			return "같은 생명체끼리 겹침 이벤트: %s" % [e]
+	# ① 휘어지는 밀림: 꼬리를 북동쪽으로 밀침 → 몸통 이웃을 유지하는 칸 (MID + (2,-1))
+	var pos := { "H": MID, "B": MID + E, "T": MID + E * 2 }
+	r = CollisionResolver.resolve_pushes(pos, {}, [["T", 1]], power, _tiles(), rng, chain)
+	err = _expect(r, { "H": MID, "B": MID + E, "T": MID + Vector2i(2, -1) })
+	if err != "":
+		return "꼬리 밀침: " + err
+	# 몸통을 북동쪽으로 밀침 → 머리 이웃 (MID + (1,-1)), 꼬리는 몸통이 떠난 칸으로 따라옴
+	r = CollisionResolver.resolve_pushes(pos, {}, [["B", 1]], power, _tiles(), rng, chain)
+	err = _expect(r, { "H": MID, "B": MID + Vector2i(1, -1), "T": MID + E })
+	if err != "":
+		return "몸통 밀침: " + err
+	# 머리를 북쪽(NW)으로 밀침 → 몸통이 머리가 떠난 칸으로, 꼬리가 몸통이 떠난 칸으로
+	r = CollisionResolver.resolve_pushes(pos, {}, [["H", 2]], power, _tiles(), rng, chain)
+	err = _expect(r, { "H": MID + Vector2i(0, -1), "B": MID, "T": MID + E })
+	if err != "":
+		return "머리 밀침: " + err
+	return ""

@@ -77,6 +77,6 @@ func test_main_scene_places_start_units() -> String:
 	add_child(main)
 	var map: HexMap = main.get_node("HexMap")
 	var n := map.get_characters().size()
-	var expected: int = main.START_UNITS.size()
+	var expected: int = main.START_UNITS.size() + 3  # + 심해 장어 3부위 (I-017)
 	main.queue_free()
 	return "" if n == expected else "시작 캐릭터 %d != %d" % [n, expected]

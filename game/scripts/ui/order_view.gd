@@ -79,6 +79,8 @@ static func danger_tiles(map: HexMap, o: Order) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if not o.action is AttackAction:
 		return result
+	if o.actor is GiantPart:  # 거대 생명체 (I-017): 물기 위험 범위 = 머리 앞쪽 3칸
+		return (o.actor as GiantPart).front_tiles(map)
 	var a := o.action as AttackAction
 	var seen := {}
 	for t in map.get_tiles():
@@ -126,7 +128,7 @@ static func remaining_of(o: Order) -> int:
 
 ## 머리 위 예정 행동 표지 (보안 단계별). 계획이 없으면(무력화) "".
 static func intent_text(turns: TurnManager, ch: Character) -> String:
-	if not turns.has_enemy_plan(ch):
+	if ch.giant_head() != ch or not turns.has_enemy_plan(ch):  # 거대 생명체: 표지는 머리만 (I-017)
 		return ""
 	var o := turns.get_enemy_plan(ch)
 	match turns.security_level(ch):
@@ -181,6 +183,11 @@ static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 	var ch := map.get_character_at(hex)
 	if ch is Structure:  # 구조물 (I-013): `암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2`
 		text += " · %s" % structure_info(ch as Structure)
+	elif ch is GiantPart:  # 거대 생명체 (I-017): `심해 장어 — 몸통 (적) · 몸통 5/5 · 충돌력 6`, 예정은 머리 칸만
+		var g := ch as GiantPart
+		text += " · %s — %s (%s) · %s · 충돌력 %d" % [g.creature_name, g.part_name, g.team_name(), g.hp_text(), g.collision_power]
+		if g.is_head() and turns.has_enemy_plan(g):
+			text += " · 예정: " + visible_plan_text(turns, g)
 	elif ch:
 		text += " · %s (%s) · %s · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.role_name(), ch.hp_text(),
 				ch.collision_power]

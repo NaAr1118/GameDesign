@@ -25,6 +25,7 @@ const COLLISION_POWER := {
 	"정비공": 2,
 	"관측수": 2,
 	"유적 수복기": 2,
+	"심해 장어": 6,  # 거대 생명체 (I-017) — 부위마다 같은 값
 }
 const DEFAULT_COLLISION_POWER := 3
 
@@ -66,6 +67,7 @@ const SECURITY := {
 	"유적 파수기": 2,
 	"바위 갑각수": 1,
 	"유적 수복기": 2,
+	"심해 장어": 1,  # 거대 생명체 (I-017) — 머리 기준
 }
 const MAX_SECURITY := 3
 const DEFAULT_EQUIPMENT := ["boots"]
@@ -215,6 +217,16 @@ func set_total_hp(value: int) -> void:
 ## 구조물(I-013)인지. 구조물은 명령을 받지 않고, 승패에 세지 않으며, 모든 부위가 손상되면 즉시 제거된다.
 func is_structure() -> bool:
 	return false
+
+
+## 거대 생명체(I-017)의 부위인지. 부위면 생명체 단위의 일은 giant_head() 가 맡는다.
+func is_giant() -> bool:
+	return false
+
+
+## 거대 생명체의 핵심 부위 (머리). 보통 캐릭터·구조물은 자신.
+func giant_head() -> Character:
+	return self
 
 
 ## 지속 효과 '고정' (I-013): 살아 있는 부위 중 하나라도 고정이면 밀리지 않는다.

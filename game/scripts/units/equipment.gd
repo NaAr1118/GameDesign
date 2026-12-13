@@ -32,6 +32,10 @@ const CATALOG := {
 	"rock_shell": { "name": "바위 껍질", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1", "role": "common" },
 	"leap_legs": { "name": "도약 다리", "hp": 2, "action": "leap", "role": "disruptor" },
 	"mend_arm": { "name": "수복 팔", "hp": 2, "action": "mend", "role": "mender" },
+	# 거대 생명체 부위 (I-017, 심해 장어) — 부위마다 노드가 따로라 장비 = 그 부위 1개
+	"eel_head": { "name": "머리", "hp": 6, "action": ["bite", "물기", 1, 1, 5, false, "object", 0, 2], "role": "sweeper" },
+	"eel_body": { "name": "몸통", "hp": 5, "desc": "", "role": "common" },
+	"eel_tail": { "name": "꼬리", "hp": 4, "desc": "", "role": "common" },
 	# 구조물 부위 (I-013) — fixed: 밀리지 않음, crash_damage: 충돌 1회마다 상대에게 피해, weathering: 페이즈 종료마다 체력 −N
 	"reef_body": { "name": "몸체", "hp": 5, "fixed": true, "crash_damage": 2, "weathering": 1, "desc": "고정 · 충돌 피해 2 · 풍화", "role": "common" },
 	# intercept: [거리, 피해] — 페이즈 종료 시 거리 1~N 의 적 1명에게 자동 피해 (I-015)

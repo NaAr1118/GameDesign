@@ -61,15 +61,24 @@ func show_character(ch: Character, security := "") -> void:
 		_info.text = "위치: (%d, %d)\n부위: %s" % [off.x, off.y, ch.hp_text()]
 		var fx := (ch as Structure).effects_text()
 		_info.text += "\n" + (fx if fx != "" else "충돌력 %d" % ch.collision_power)
+	var parts: Array[Equipment] = ch.equipment
+	if ch is GiantPart:  # 거대 생명체 (I-017): 생명체 이름, 부위 목록 (부위마다 노드 → 부위 장비를 모아 보임)
+		var g := (ch as GiantPart).core
+		_name.text = g.creature_name
+		_info.text = "위치: (%d, %d) (머리)\n부위: %s\n충돌력 %d (이동 시 +%d)" % [off.x, off.y, g.parts_text(),
+				g.collision_power, CollisionResolver.ARRIVAL_BONUS]
+		parts = []
+		for m in g.parts():
+			parts.append_array(m.equipment)
 	if security != "":
 		_info.text += "\n" + security
-	($Margin/VBox/GearTitle as Label).text = "부위" if ch.is_structure() else "장비"
+	($Margin/VBox/GearTitle as Label).text = "부위" if ch.is_structure() or ch is GiantPart else "장비"
 	_state.visible = ch.is_incapacitated()
 	if _state.visible:
 		_state.text = INCAP_TEXT % ch.incap_left
 	for i in Character.MAX_SLOTS:
 		var l: Label = _slots.get_child(i)
-		var e: Equipment = ch.equipment[i] if i < ch.equipment.size() else null
+		var e: Equipment = parts[i] if i < parts.size() else null
 		var color := ACTION_COLOR
 		if e == null:
 			l.text = "%d. %s" % [i + 1, EMPTY_SLOT]
