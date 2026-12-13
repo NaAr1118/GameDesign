@@ -24,12 +24,12 @@ git diff --stat 6e2f3be..HEAD -- game/scripts/turn/turn_manager.gd game/scripts/
 
 ## 완료 기준
 
-- [ ] 매 턴 시작에 턴 배너 뒤 `N턴 - 암초 융기 발생 예정!` 배너, 위험 구역(반경 2) 표시 (테스트·화면)
-- [ ] 실제 칸은 위험 구역 안, 잠복 3~7, 페이즈 4~8 중 0 이 되는 페이즈 수행에 융기. `?seed` 가 같으면 같은 결과 (테스트)
-- [ ] 융기 칸의 캐릭터는 밀려나고 피해 2 (테스트)
-- [ ] 잠복 3 이하일 때 스캔 범위에 실제 칸이 있으면 다음 명령 단계부터 시기·칸 공개, 4 이상이면 감지 안 됨 (테스트)
-- [ ] 암초는 5페이즈 뒤 사라진다 (테스트)
-- [ ] verify_web 시나리오로 배너 → 구역 → 탐지 → 융기 → 소멸 확인, 콘솔 에러 없음
+- [x] 매 턴 시작에 턴 배너 뒤 `N턴 - 암초 융기 발생 예정!` 배너, 위험 구역(반경 2) 표시 (테스트·화면)
+- [x] 실제 칸은 위험 구역 안, 잠복 3~7, 페이즈 4~8 중 0 이 되는 페이즈 수행에 융기. `?seed` 가 같으면 같은 결과 (테스트)
+- [x] 융기 칸의 캐릭터는 밀려나고 피해 2 (테스트)
+- [x] 잠복 3 이하일 때 스캔 범위에 실제 칸이 있으면 다음 명령 단계부터 시기·칸 공개, 4 이상이면 감지 안 됨 (테스트)
+- [x] 암초는 5페이즈 뒤 사라진다 (테스트)
+- [x] verify_web 시나리오로 배너 → 구역 → 탐지 → 융기 → 소멸 확인, 콘솔 에러 없음
 
 ## 설계 결정 (구현 방식)
 
@@ -220,4 +220,8 @@ git diff --stat 6e2f3be..HEAD -- game/scripts/turn/turn_manager.gd game/scripts/
 
 ## 계획 대비 변경 (구현 세션이 done 으로 옮길 때 채움)
 
-- 없음
+- 위험 구역 레이어는 새 `_hazard_layer` 대신 R-030 때 만든 UprisingFills(채움, 캐릭터 뒤)·Uprisings(테두리·글자·눈, 캐릭터 앞) 레이어와 `HexMap.set_uprisings(items, fade)` 를 그대로 씀. 항목은 `OrderView.hazard_items()` 가 만듦. `get_hazard()` 대신 `get_uprisings()` / 디버그 상태 `hazard`.
+- `HexMap.spawn_object` 대신 R-030 의 `add_stacked` (겹침 허용 배치), `_emerge_reef` 대신 `_raise_reefs`, 연출은 `TurnManager._rise` (크기 0 → 1.15 → 1 + 기울기).
+- 끄기: 테스트는 `TurnManager.environment_default` (static) 를 GameTest 가 add_child 전에 정함 → `_ready` 의 사건 뽑기부터 꺼짐. `?uprising=0` 도 `?env=off` 와 같이 받음.
+- `Main.play_intro` 는 export 가 아닌 일반 변수. 환경 배너 글자 미리 그리기는 `TurnBanner.prewarm` 에 추가.
+- perf_web: 고정 사건 로드에서 '위험 구역 대기'·'암초 융기' 두 구간.

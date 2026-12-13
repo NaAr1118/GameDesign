@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind { ACTION, PASSIVE }
 
 ## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위, 충전 페이즈 수(I-010)]
-## (이동은 "move", 도약은 "leap", 수리는 "repair", 적 수복은 "mend", 탐지는 "detect_wide" / "detect_focus")
+## (이동은 "move", 도약은 "leap", 수리는 "repair", 적 수복은 "mend", 탐지는 "detect_wide" / "detect_focus", 요격기 설치는 "install_turret")
 ## role (I-012): 장비를 쓸 수 있는 역할군 — "common" 공용(이동·방어구), 그 밖은 역할 전용 (Character.ROLE_NAMES 의 키)
 const CATALOG := {
 	"boots": { "name": "증기 부츠", "hp": 2, "action": "move", "role": "common" },
@@ -22,6 +22,8 @@ const CATALOG := {
 	"scope": { "name": "망원 조준경", "hp": 2, "action": "detect_focus", "role": "watcher" },
 	# 와해꾼 이동기 (I-012): 거리 1~2 칸으로 곧장 도약
 	"leap_boots": { "name": "도약 부츠", "hp": 3, "action": "leap", "role": "disruptor" },
+	# 주시자 설치물 (I-015): 인접 빈 칸에 요격기 설치 (충전 2)
+	"turret_kit": { "name": "요격기 키트", "hp": 2, "action": "install_turret", "role": "watcher" },
 	# 적 전용 — 몸 부위·기계 부품 (I-009). 효과는 대응하는 아군 장비와 같고 이름만 다름
 	"walker_legs": { "name": "보행 다리", "hp": 2, "action": "move", "role": "common" },
 	"cutter_arm": { "name": "절단 팔", "hp": 3, "action": ["cut", "절단", 1, 1, 2, false, "object", 0, 1], "role": "disruptor" },
@@ -30,6 +32,10 @@ const CATALOG := {
 	"rock_shell": { "name": "바위 껍질", "hp": 4, "collision_bonus": 1, "desc": "충돌력 +1", "role": "common" },
 	"leap_legs": { "name": "도약 다리", "hp": 2, "action": "leap", "role": "disruptor" },
 	"mend_arm": { "name": "수복 팔", "hp": 2, "action": "mend", "role": "mender" },
+	# 구조물 부위 (I-013) — fixed: 밀리지 않음, crash_damage: 충돌 1회마다 상대에게 피해, weathering: 페이즈 종료마다 체력 −N
+	"reef_body": { "name": "몸체", "hp": 5, "fixed": true, "crash_damage": 2, "weathering": 1, "desc": "고정 · 충돌 피해 2 · 풍화", "role": "common" },
+	# intercept: [거리, 피해] — 페이즈 종료 시 거리 1~N 의 적 1명에게 자동 피해 (I-015)
+	"intercept_system": { "name": "자동 요격 시스템", "hp": 2, "intercept": [2, 2], "desc": "페이즈 종료 시 거리 1~2 적 1명에게 피해 2", "role": "common" },
 }
 
 var id: String
@@ -41,6 +47,13 @@ var description: String
 var action: CharacterAction
 var damage_reduction := 0
 var collision_bonus := 0
+## 구조물 부위의 지속 효과 (I-013): 고정(밀리지 않음), 충돌 피해(충돌 1회마다 상대에게)
+var fixed := false
+var crash_damage := 0
+var weathering := 0  # 지속 부위: 페이즈 종료마다 이 부위 체력 −N (I-013 풍화)
+## 자동 요격 (I-015): 페이즈 종료 시 거리 1~intercept_range 의 적 1명에게 intercept_damage (0 이면 없음)
+var intercept_range := 0
+var intercept_damage := 0
 ## 장비 체력 (I-007). 0 이 되면 파괴 — 행동·지속 효과를 잃음
 var max_durability := 1
 var durability := 1
@@ -75,6 +88,8 @@ static func make(p_id: String) -> Equipment:
 			e.action = DetectAction.new(DetectAction.Mode.WIDE)
 		elif d.action is String and d.action == "detect_focus":
 			e.action = DetectAction.new(DetectAction.Mode.FOCUS)
+		elif d.action is String and d.action == "install_turret":
+			e.action = InstallAction.new()
 		else:
 			var a: Array = d.action
 			var kind := AttackAction.TargetKind.OBJECT if a[6] == "object" else AttackAction.TargetKind.TILE
@@ -84,5 +99,11 @@ static func make(p_id: String) -> Equipment:
 		e.kind = Kind.PASSIVE
 		e.damage_reduction = d.get("damage_reduction", 0)
 		e.collision_bonus = d.get("collision_bonus", 0)
+		e.fixed = d.get("fixed", false)
+		e.crash_damage = d.get("crash_damage", 0)
+		e.weathering = d.get("weathering", 0)
+		if d.has("intercept"):
+			e.intercept_range = d.intercept[0]
+			e.intercept_damage = d.intercept[1]
 		e.description = d.get("desc", "")
 	return e

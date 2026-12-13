@@ -47,6 +47,15 @@ static func distance(a: Vector2i, b: Vector2i) -> int:
 	return (absi(d.x) + absi(d.y) + absi(d.x + d.y)) / 2
 
 
+## center 에서 거리 radius 이하인 칸 전부 (맵 밖 포함 — 쓰는 쪽에서 거름).
+static func range_tiles(center: Vector2i, radius: int) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for dq in range(-radius, radius + 1):
+		for dr in range(maxi(-radius, -dq - radius), mini(radius, -dq + radius) + 1):
+			result.append(center + Vector2i(dq, dr))
+	return result
+
+
 static func neighbors(hex: Vector2i) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for d in DIRECTIONS:

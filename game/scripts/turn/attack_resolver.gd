@@ -80,7 +80,7 @@ static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng
 			hits.append({ "attacker": a.attacker, "tile": t, "target": target, "amount": amount, "broken": ids })
 			if tiles.size() == 1:
 				victims[i] = target
-		if not any:
+		if not any and not a.get("crash", false):  # 충돌 피해(I-013)가 무력화된 대상에 닿으면 조용히 끝
 			hits.append({ "attacker": a.attacker, "tile": tiles[0], "target": null, "amount": 0, "broken": [] })
 	# 수리: 피해 뒤 동시에 (장비별 합산 → 최대까지)
 	var heal := {}  # [key, slot] → 합산 회복량

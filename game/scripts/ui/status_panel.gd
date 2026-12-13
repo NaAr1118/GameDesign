@@ -14,6 +14,9 @@ const PASSIVE_COLOR := Color(0.75, 0.9, 1.0)
 const ACTION_COLOR := Color(0.92, 0.92, 0.92)
 const INCAP_COLOR := Color(1.0, 0.6, 0.45)
 const INCAP_TEXT := "상태: 무력화 (%d페이즈 뒤 제거)"
+## 구조물 (I-013): 역할 자리에 `구조물`, 장비 자리는 `부위`
+const STRUCTURE_TEXT := "구조물"
+const STRUCTURE_COLOR := Color(0.7, 0.68, 0.62)
 
 var character: Character
 
@@ -45,14 +48,22 @@ func show_character(ch: Character, security := "") -> void:
 	_team.text = ch.team_name()
 	# 역할군 (I-012): 색 띠 + 글자
 	var role_color: Color = Character.ROLE_COLORS.get(ch.role, Color.WHITE)
-	_role_band.color = role_color
 	_role.text = ch.role_name()
+	if ch.is_structure():
+		role_color = STRUCTURE_COLOR
+		_role.text = STRUCTURE_TEXT
+	_role_band.color = role_color
 	_role.add_theme_color_override("font_color", role_color)
 	var off := HexGrid.axial_to_offset(ch.tile)
 	_info.text = "위치: (%d, %d)\n%s\n충돌력 %d (이동 시 +%d)" % [off.x, off.y, ch.hp_text(),
 			ch.collision_power, CollisionResolver.ARRIVAL_BONUS]
+	if ch is Structure:
+		_info.text = "위치: (%d, %d)\n부위: %s" % [off.x, off.y, ch.hp_text()]
+		var fx := (ch as Structure).effects_text()
+		_info.text += "\n" + (fx if fx != "" else "충돌력 %d" % ch.collision_power)
 	if security != "":
 		_info.text += "\n" + security
+	($Margin/VBox/GearTitle as Label).text = "부위" if ch.is_structure() else "장비"
 	_state.visible = ch.is_incapacitated()
 	if _state.visible:
 		_state.text = INCAP_TEXT % ch.incap_left

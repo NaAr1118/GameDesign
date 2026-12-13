@@ -41,8 +41,11 @@ func _run() -> void:
 	var passed := 0
 	var outside: Array[String] = []  # 테스트 사이(지연 호출 등)에 난 오류
 	var last_end := 0
+	var only := OS.get_environment("TEST_ONLY")  # 개발 중 일부 파일만: TEST_ONLY=objects tools/run_tests.sh
 	for file in DirAccess.get_files_at("res://tests"):
 		if not (file.begins_with("test_") and file.ends_with(".gd")):
+			continue
+		if only != "" and not file.contains(only):
 			continue
 		var script: GDScript = load("res://tests/" + file)
 		if script == null or not script.can_instantiate():

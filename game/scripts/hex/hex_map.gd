@@ -60,12 +60,25 @@ const ENEMY_FADE_SEC := 0.2
 ## 충돌 예상 `!` 마커
 @export var warning_color := Color(1.0, 0.55, 0.1)
 @export var warning_radius := 10.0
+## 탐지 스캔 미리보기 채움 (I-016)
+const SCAN_FILL := Color(0.45, 1.0, 0.6, 0.18)
+## 자동 요격 선 (I-015, 노랑)
+@export var intercept_color := Color(1.0, 0.92, 0.3)
+## 요격기 설치 명령 (I-015): 대상 칸 초록 점선 육각
+## 암초 융기 (I-014, 청록): 위험 구역 채움 + 실선 테두리 / 감지된 칸 진한 테두리 / 칸 안 글자
+@export var uprising_color := Color(0.3, 0.85, 0.85)
+const HAZARD_FILL := Color(0.3, 0.85, 0.85, 0.16)
+const HAZARD_EDGE := Color(0.3, 0.85, 0.85, 0.55)
+const HAZARD_FOUND := Color(0.1, 0.7, 0.7, 0.95)
+const UPRISING_FONT_SIZE := 13
+const UPRISING_DASH := 7.0
 
 var _tiles: Dictionary[Vector2i, bool] = {}
 var _occupants: Dictionary[Vector2i, Array] = {}  # 타일 → 그 위의 캐릭터들
 var _arrows: Array = []
 var _attacks: Array = []  # [[from, to], ...] 공격 명령 선
 var _repairs: Array = []  # [[from, to], ...] 수리 명령 (초록 선 + 링)
+var _installs: Array = []  # [칸, ...] 요격기 설치 명령 (초록 점선 육각, I-015)
 var _enemy_moves: Array = []
 var _enemy_attacks: Array = []
 var _enemy_danger: Array = []  # 보안 1단계 적의 위험 범위 칸 (I-011, 옅은 보라 채움)
@@ -87,8 +100,16 @@ var _hover_layer: Polygon2D
 var _arrow_layer: Node2D
 var _arrow_fill_layer: Node2D  # 아군 범위 채움 (캐릭터 뒤, R-027)
 var _enemy_fill_layer: Node2D  # 적 범위·위험 채움 (캐릭터 뒤, R-027)
+var _uprising_fill_layer: Node2D  # 융기 위험 범위 채움 (캐릭터 뒤, I-014)
+var _uprising_layer: Node2D  # 융기 점선 테두리·글자 (캐릭터 앞, I-014)
+var _uprisings: Array = []  # set_uprisings 입력
+var _uprising_tween: Tween
 var _area_layer: MeshInstance2D
 var _area_center: Variant = null
+var _scan_layer: MeshInstance2D  # 탐지 스캔 범위 미리보기 (I-016, 캐릭터 뒤)
+var _scan_meshes: Dictionary[int, ArrayMesh] = {}  # 반경 → 메시 (처음 쓸 때 한 번 만듦)
+var _scan_preview: Variant = null  # [중심, 반경] 또는 null
+var _scans: Array = []  # [[중심, 반경], ...] 탐지·설치 명령의 스캔 범위 (초록 테두리)
 var _pulse_tween: Tween
 
 @onready var characters_root: Node2D = $Characters
@@ -111,17 +132,27 @@ func _ready() -> void:
 	_enemy_fill_layer = Node2D.new()
 	_enemy_fill_layer.name = "EnemyFills"
 	_enemy_fill_layer.draw.connect(_draw_enemy_fills)
+	_uprising_fill_layer = Node2D.new()
+	_uprising_fill_layer.name = "UprisingFills"
+	_uprising_fill_layer.draw.connect(_draw_uprising_fills)
+	_uprising_layer = Node2D.new()
+	_uprising_layer.name = "Uprisings"
+	_uprising_layer.draw.connect(_draw_uprisings)
 	_tile_layer.name = "Tiles"
 	_highlight_layer.name = "Highlights"
 	_hover_layer.name = "Hover"
 	_area_layer = MeshInstance2D.new()
 	_area_layer.name = "AreaPreview"
 	_area_layer.visible = false
-	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
+	_scan_layer = MeshInstance2D.new()
+	_scan_layer.name = "ScanPreview"
+	_scan_layer.visible = false
+	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _uprising_fill_layer, _scan_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
 		move_child(layer, 0)
 	# 명령 표시는 캐릭터 앞, 반투명 범위 채움만 캐릭터 뒤 (R-027). 최종 순서:
-	# Tiles, Highlights, Hover, AreaPreview, EnemyFills, OrderFills, Characters, EnemyOrders, OrderArrows, Effects
+	# Tiles, Highlights, Hover, AreaPreview, ScanPreview, UprisingFills, EnemyFills, OrderFills, Characters, Uprisings, EnemyOrders, OrderArrows, Effects
+	add_child(_uprising_layer)
 	add_child(_enemy_layer)
 	add_child(_arrow_layer)
 	effects_root = Node2D.new()
@@ -164,6 +195,33 @@ func show_area_preview(center: Vector2i) -> void:
 func hide_area_preview() -> void:
 	_area_center = null
 	_area_layer.visible = false
+
+
+## 탐지 스캔 범위 미리보기 (I-016): 중심 칸 반경 radius 를 옅은 초록으로. 위치·메시만 바꿈.
+## 맵 밖 칸까지 그려지는 것은 허용 (중심 기준 모양).
+func show_scan_preview(center: Vector2i, radius: int) -> void:
+	if not _scan_meshes.has(radius):
+		var b := HexMesh.new()
+		for dq in range(-radius, radius + 1):
+			for dr in range(maxi(-radius, -dq - radius), mini(radius, -dq + radius) + 1):
+				var c := tile_to_local(Vector2i(dq, dr)) - tile_to_local(Vector2i.ZERO)
+				b.add_fill(c, hex_size * 0.92, SCAN_FILL)
+				b.add_ring(c, hex_size * 0.92, hex_size * 0.92 - 1.5, Color(repair_line_color, 0.7))
+		_scan_meshes[radius] = b.build()
+	_scan_layer.mesh = _scan_meshes[radius]
+	_scan_layer.position = tile_to_local(center)
+	_scan_layer.visible = true
+	_scan_preview = [center, radius]
+
+
+func hide_scan_preview() -> void:
+	_scan_layer.visible = false
+	_scan_preview = null
+
+
+## [중심, 반경] 또는 null (테스트용).
+func get_scan_preview() -> Variant:
+	return _scan_preview
 
 
 ## 미리보기 중심 칸 (안 보이면 null).
@@ -247,6 +305,17 @@ func place_character(ch: Character, hex: Vector2i) -> bool:
 	return true
 
 
+## 다른 오브젝트가 있어도 그 칸에 겹쳐 놓는다 (암초 융기·설치 등 생성, I-014). 겹침은 충돌 해소로 풀린다.
+func add_stacked(ch: Character, hex: Vector2i) -> void:
+	if ch.get_parent() != characters_root:
+		if ch.get_parent():
+			ch.get_parent().remove_child(ch)
+		characters_root.add_child(ch)
+	_vacate(ch)
+	_occupy(ch, hex)
+	ch.position = tile_to_local(hex)
+
+
 func remove_character(ch: Character) -> void:
 	_vacate(ch)
 	if ch.get_parent() == characters_root:
@@ -308,11 +377,15 @@ func _vacate(ch: Character) -> void:
 ## attacks: [[from, to, "object"/"tile", 범위], ...] 공격 명령 (빨간 선 + 오브젝트는 조준 링, 칸은 테두리,
 ## 범위형은 범위 칸 채움). 앞의 두 값만 있으면 칸 지정·범위 0.
 ## repairs: [[from, to], ...] 수리 명령 (초록 선 + 대상 둘레 링).
-func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = [], repairs: Array = []) -> void:
+## scans: [[중심, 반경], ...] 탐지 명령의 스캔 범위 (초록 테두리, I-016).
+func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = [], repairs: Array = [],
+		installs: Array = [], scans: Array = []) -> void:
 	_arrows = moves.duplicate()
 	_warnings = warnings.duplicate()
 	_attacks = attacks.duplicate()
 	_repairs = repairs.duplicate()
+	_installs = installs.duplicate()
+	_scans = scans.duplicate()
 	_arrow_layer.queue_redraw()
 	_arrow_fill_layer.queue_redraw()
 
@@ -369,6 +442,72 @@ func set_enemy_orders(moves: Array, attacks: Array, fade := false, danger: Array
 		_enemy_tween.tween_property(_enemy_fill_layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
 
 
+## 암초 융기 표시 (I-014). items: [{ "exact": 칸 또는 null, "area": [칸], "label_at": 칸, "text": 글자, "eye": bool }].
+## area 면 옅은 청록 채움 + 실선 테두리 (위험 구역), exact 면 진한 청록 테두리 (감지된 칸). 글자는 label_at 칸 안 ("" 이면 없음). fade 면 0.2초에 걸쳐 나타남. 바뀔 때만 다시 그림.
+func set_uprisings(items: Array, fade := false) -> void:
+	_uprisings = items.duplicate(true)
+	_uprising_fill_layer.queue_redraw()
+	_uprising_layer.queue_redraw()
+	for child in _uprising_layer.get_children():
+		_uprising_layer.remove_child(child)
+		child.queue_free()
+	for it: Dictionary in _uprisings:
+		if it.text == "":
+			continue
+		var label := Label.new()
+		label.text = it.text
+		label.add_theme_font_size_override("font_size", UPRISING_FONT_SIZE)
+		label.add_theme_color_override("font_color", uprising_color.lightened(0.5))
+		label.add_theme_color_override("font_outline_color", Color(0.02, 0.1, 0.1))
+		label.add_theme_constant_override("outline_size", 4)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.size = Vector2(64, 18)
+		label.position = tile_to_local(it.label_at) + Vector2(-32, hex_size * 0.28)
+		_uprising_layer.add_child(label)
+		if it.get("eye", false):
+			var eye := Character.EyeIcon.new()
+			eye.position = label.position + Vector2(label.size.x - 2.0, 9.0)
+			_uprising_layer.add_child(eye)
+	if _uprising_tween:
+		_uprising_tween.kill()
+	for layer in [_uprising_layer, _uprising_fill_layer]:
+		layer.modulate.a = 1.0
+	if fade and not _uprisings.is_empty():
+		_uprising_tween = create_tween().set_parallel()
+		for layer in [_uprising_layer, _uprising_fill_layer]:
+			layer.modulate.a = 0.0
+			_uprising_tween.tween_property(layer, "modulate:a", 1.0, ENEMY_FADE_SEC)
+
+
+func get_uprisings() -> Array:
+	return _uprisings.duplicate(true)
+
+
+func _draw_uprising_fills() -> void:
+	var tiles := {}
+	for it: Dictionary in _uprisings:
+		for t: Vector2i in it.get("area", []):
+			tiles[t] = true
+	if not tiles.is_empty():
+		_fill_tiles(_uprising_fill_layer, tiles.keys(), HAZARD_FILL, HAZARD_EDGE)
+
+
+## 감지된 칸: 진한 청록 육각 테두리 (선분 묶음 하나).
+func _draw_uprisings() -> void:
+	var edges := PackedVector2Array()
+	var corners := HexGrid.corners(hex_size * 0.86)
+	for it: Dictionary in _uprisings:
+		if it.get("exact") == null:
+			continue
+		var c := tile_to_local(it.exact)
+		for i in corners.size():
+			edges.append(c + corners[i])
+			edges.append(c + corners[(i + 1) % corners.size()])
+	if not edges.is_empty():
+		_uprising_layer.draw_multiline(edges, HAZARD_FOUND, 3.5)
+
+
 func get_enemy_order_lines() -> Dictionary:
 	return { "moves": _enemy_moves.duplicate(), "attacks": _enemy_attacks.duplicate(), "danger": _enemy_danger.duplicate() }
 
@@ -384,6 +523,18 @@ func _draw_enemy_fills() -> void:
 func _draw_arrow_fills() -> void:
 	for m in _attacks:
 		_draw_area_fill(_arrow_fill_layer, m, attack_line_color)
+	if not _scans.is_empty():  # 탐지 스캔 범위 (I-016): 거의 투명한 채움 + 초록 테두리, 한 번에
+		var tiles: Array = []
+		for s: Array in _scans:
+			for t in HexGrid.range_tiles(s[0], int(s[1])):
+				if has_tile(t) and not t in tiles:
+					tiles.append(t)
+		_fill_tiles(_arrow_fill_layer, tiles, Color(repair_line_color, 0.06), Color(repair_line_color, 0.8))
+
+
+## 명령의 스캔 범위 [[중심, 반경], ...] (테스트용).
+func get_scan_lines() -> Array:
+	return _scans.duplicate()
 
 
 func _draw_enemy_orders() -> void:
@@ -400,8 +551,30 @@ func _draw_arrows() -> void:
 		_draw_attack_line(_arrow_layer, m, attack_line_color)
 	for m in _repairs:
 		_draw_attack_line(_arrow_layer, [m[0], m[1], "object", 0], repair_line_color)
+	if not _installs.is_empty():
+		_arrow_layer.draw_multiline(_dashed_hexes(_installs), repair_line_color, 3.0)
 	for hex: Vector2i in _warnings:
 		_draw_warning(tile_to_local(hex) + Vector2(hex_size * 0.42, -hex_size * 0.5))
+
+
+func get_install_marks() -> Array:
+	return _installs.duplicate()
+
+
+## 칸들의 점선 육각 테두리 (선분 묶음 하나로 그릴 점 목록).
+func _dashed_hexes(tiles: Array) -> PackedVector2Array:
+	var dashes := PackedVector2Array()
+	var corners := HexGrid.corners(hex_size * 0.86)
+	for t: Vector2i in tiles:
+		var c := tile_to_local(t)
+		for i in corners.size():
+			var a: Vector2 = c + corners[i]
+			var b: Vector2 = c + corners[(i + 1) % corners.size()]
+			var n := maxi(1, int(a.distance_to(b) / (UPRISING_DASH * 2.0)))
+			for k in n:
+				dashes.append(a.lerp(b, (k + 0.15) / n))
+				dashes.append(a.lerp(b, (k + 0.65) / n))
+	return dashes
 
 
 ## 이동 화살표 + 도착 칸 테두리. leap 이면 화살표 머리 뒤에 작은 호 (도약, I-012).
@@ -546,14 +719,14 @@ func flash_tiles(tiles: Array, color: Color, sec := -1.0) -> Node2D:
 
 
 ## 두 칸 사이 선을 잠깐 그렸다가 흐리게 지움 (정밀 탐지 연출, I-011).
-func flash_line(from: Vector2i, to: Vector2i, color: Color) -> Node2D:
+func flash_line(from: Vector2i, to: Vector2i, color: Color, sec := -1.0) -> Node2D:
 	var node := _Flash.new()
 	node.map = self
 	node.line = [tile_to_local(from), tile_to_local(to)]
 	node.color = color
 	effects_root.add_child(node)
 	var tw := node.create_tween()
-	tw.tween_property(node, "modulate:a", 0.0, detect_flash_sec).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(node, "modulate:a", 0.0, detect_flash_sec if sec < 0.0 else sec).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(node.queue_free)
 	return node
 

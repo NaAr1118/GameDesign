@@ -1,14 +1,19 @@
 class_name OrderView
 extends RefCounted
 ## 명령·적 계획을 화면에 보일 글자와 선 데이터로 바꾸는 순수 함수 모음 (main.gd 에서 분리, 화면 변화 없음).
-## 적 정보는 보안 단계(I-011)에 따라 보이는 만큼만: 0 = 전부, 1 = 대상 숨김(위험 범위), 2 = `? N`, 3 = 없음.
+## 적 정보는 보안 단계(I-011)에 따라 보이는 만큼만: 0 = 전부, 1 = 대상 숨김(위험 범위), 2 = `?` (시기 숨김, I-016), 3 = 없음.
 ## 기획: design/systems/selection.md, design/systems/security.md
 
 ## 보안 단계별 예정 행동 글자 (I-011)
 const HIDDEN_TARGET := " — 대상 숨김"
-const UNKNOWN_SIGN := "? (%d페이즈 후)"
+const UNKNOWN_SIGN := "? (시기 모름)"  # 2단계: 시기도 숨김 (I-016)
 const UNKNOWN_PLAN := "알 수 없음"
 const DANGER_TEXT := "%s %s (대상 미상)"
+## 암초 융기 (I-014)
+const HAZARD_ZONE := "암초 융기 위험 구역 (시기·위치 모름)"
+const HAZARD_ZONE_FOUND := "암초 융기 위험 구역 (위치 확인됨)"
+const HAZARD_EXACT := "암초 융기 예정 (%d페이즈 후)"
+const HAZARD_NOW := "암초 융기 예정 (이번 페이즈)"
 
 
 # --- 맵에 그릴 선 -----------------------------------------------------------
@@ -31,6 +36,8 @@ static func player_lines(orders: Array[Order]) -> Dictionary:
 	var moves := []
 	var attacks := []
 	var repairs := []
+	var installs := []
+	var scans := []
 	for order in orders:
 		if order.action.preview == "arrow":
 			moves.append(move_line(order))
@@ -38,9 +45,12 @@ static func player_lines(orders: Array[Order]) -> Dictionary:
 			attacks.append(attack_line(order))
 		elif order.action.preview == "repair":
 			repairs.append([order.actor.tile, order.target_tile()])
-		elif order.action.preview == "detect":  # 탐지 (I-011): 초록 선 + 링, 광역은 자기 둘레 링만
-			repairs.append([order.actor.tile, order.target_tile() if order.is_object() else order.actor.tile])
-	return { "moves": moves, "attacks": attacks, "repairs": repairs }
+		elif order.action.preview == "detect":  # 탐지 (I-016): 관측수 → 중심 칸 초록 선 + 스캔 범위 초록 테두리
+			repairs.append([order.actor.tile, order.target])
+			scans.append([order.target, (order.action as DetectAction).radius])
+		elif order.action.preview == "install":  # 요격기 설치 (I-015): 대상 칸 초록 점선 육각
+			installs.append(order.target)
+	return { "moves": moves, "attacks": attacks, "repairs": repairs, "installs": installs, "scans": scans }
 
 
 ## 적 계획의 맵 표시 (보안 단계별): { moves, attacks, danger } (HexMap.set_enemy_orders 입력).
@@ -83,6 +93,20 @@ static func danger_tiles(map: HexMap, o: Order) -> Array[Vector2i]:
 	return result
 
 
+## 암초 융기 사건의 맵 표시 (I-014, HexMap.set_uprisings 입력). 위험 구역은 항상 (중심에 `암초?`),
+## 감지되면 실제 칸 진한 테두리 + `암초 N` + 눈 아이콘.
+static func hazard_items(turns: TurnManager) -> Array:
+	var ev := turns.reef_event
+	if ev == null:
+		return []
+	var items: Array = []
+	var center_label := "" if ev.detected and ev.center == ev.tile else "암초?"
+	items.append({ "exact": null, "area": ev.zone.duplicate(), "label_at": ev.center, "text": center_label, "eye": false })
+	if ev.detected:
+		items.append({ "exact": ev.tile, "area": [], "label_at": ev.tile, "text": "암초 %d" % ev.remaining(), "eye": true })
+	return items
+
+
 # --- 글자 -------------------------------------------------------------------
 
 ## 정보 패널의 보안 줄 (I-011): 적만 `보안 2`, 탐지 중이면 `보안 2 → 0 (탐지)`.
@@ -109,7 +133,7 @@ static func intent_text(turns: TurnManager, ch: Character) -> String:
 		0, 1:
 			return o.action.display_name if o else "대기"
 		2:
-			return "? %d" % remaining_of(o)
+			return "?"  # 시기 숨김 (I-016), 대기도 `?`
 	return ""
 
 
@@ -139,8 +163,15 @@ static func visible_plan_text(turns: TurnManager, ch: Character) -> String:
 				text += " (충전 %d/%d)" % [o.charge_step, o.charge_total]
 			return text + HIDDEN_TARGET
 		2:
-			return UNKNOWN_SIGN % remaining_of(o)
+			return UNKNOWN_SIGN
 	return UNKNOWN_PLAN
+
+
+## 구조물 호버 글자 (I-013): `암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2`.
+static func structure_info(s: Structure) -> String:
+	var text := "%s (%s) · %s" % [s.display_name, s.kind_text(), s.hp_text()]
+	var fx := s.effects_text()
+	return text + (" · " + fx if fx != "" else " · 충돌력 %d" % s.collision_power)
 
 
 ## 화면 아래 타일 정보 줄 (마우스 아래 칸): 좌표 · 캐릭터 · 명령·충전·예정 · 수리 예정 · 충돌 예상 · 적 공격 예정 · 위험.
@@ -148,7 +179,9 @@ static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 	var off := HexGrid.axial_to_offset(hex)
 	var text := "타일 (%d, %d)" % [off.x, off.y]
 	var ch := map.get_character_at(hex)
-	if ch:
+	if ch is Structure:  # 구조물 (I-013): `암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2`
+		text += " · %s" % structure_info(ch as Structure)
+	elif ch:
 		text += " · %s (%s) · %s · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.role_name(), ch.hp_text(),
 				ch.collision_power]
 		var order := turns.get_order(ch)
@@ -189,4 +222,12 @@ static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 		text += " · 적 공격 예정: " + ", ".join(threats)
 	if not dangers.is_empty():
 		text += " · 위험: " + ", ".join(dangers)
+	var ev := turns.reef_event  # 암초 융기 (I-014)
+	if ev and hex in ev.zone:
+		if not ev.detected:
+			text += " · " + HAZARD_ZONE
+		elif hex == ev.tile:
+			text += " · " + (HAZARD_NOW if ev.remaining() <= 1 else HAZARD_EXACT % ev.remaining())
+		else:
+			text += " · " + HAZARD_ZONE_FOUND
 	return text

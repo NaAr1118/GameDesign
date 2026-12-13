@@ -36,6 +36,8 @@ const EXECUTE_STAGE := "수행 단계"
 ## 태엽 다이얼 위치: 화면 위 가운데에서 오른쪽으로 (px)
 const DIAL_OFFSET := Vector2(190, 14)
 
+## 암초 융기 징후 글자 (I-014)
+
 ## 선택 시 화면 확대 배율
 const SELECT_ZOOM := 1.5
 const CAMERA_DURATION := 0.35
@@ -63,6 +65,9 @@ var gear_picker: GearPicker
 var repair_target: Character
 ## 태엽 다이얼 (UI 레이어에 코드로 추가, I-010)
 var phase_dial: PhaseDial
+## 암초 융기 징후 글자 (I-014, 보안 2단계 예고)
+## 시작 시 환경 배너 (I-014). 테스트(GameTest)는 add_child 전에 false
+var play_intro := true
 var _hint_base := ""
 
 @onready var map: HexMap = $HexMap
@@ -81,16 +86,25 @@ var _hint_base := ""
 
 func _ready() -> void:
 	build_label.text = BuildInfo.read()
+	var reefs: Array[Vector2i] = []
+	var reefrise: Array[int] = []
 	if OS.has_feature("web"):  # 주소 뒤 ?seed=N → 난수 고정 (재현·검증용)
 		var search: Variant = JavaScriptBridge.eval("window.location.search", true)
-		var fixed := parse_seed(search if search is String else "")
+		var query := search as String if search is String else ""
+		var fixed := parse_seed(query)
 		if fixed >= 0:
 			turns.set_seed(fixed)
-		turns.security_bonus = parse_security(search if search is String else "")  # ?security=N (I-011)
+		turns.security_bonus = parse_security(query)  # ?security=N (I-011)
+		reefs = parse_reefs(query)  # ?reef=열,행;열,행 (I-013)
+		if query.contains("env=off") or query.contains("uprising=0"):  # 환경 특성 끔 (I-014)
+			turns.environment_enabled = false
+		reefrise = parse_reefrise(query)  # ?reefrise=열,행,잠복 (I-014 검증용)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
 		map.place_character(ch, HexGrid.offset_to_axial(u.col, u.row))
+	for hex in reefs:
+		place_structure("reef", hex)
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
 	map.tile_clicked.connect(_on_tile_clicked)
 	map.map_dragged.connect(pan_camera)
@@ -106,6 +120,7 @@ func _ready() -> void:
 	phase_dial.offset_top = DIAL_OFFSET.y
 	phase_dial.offset_right = DIAL_OFFSET.x + phase_dial.size.x
 	phase_dial.offset_bottom = DIAL_OFFSET.y + phase_dial.size.y
+	# 암초 융기 징후 글자 (I-014): 화면 위 턴 표시 아래
 	turn_label.text = phase_text(false)
 	panel.action_pressed.connect(begin_action)
 	panel.close_pressed.connect(deselect)
@@ -124,7 +139,26 @@ func _ready() -> void:
 	AttackPlayer.prewarm(map)
 	gear_picker.prewarm(map.get_characters()[0])
 	_prewarm_execute_button()
+	turns.environment_changed.connect(_on_environment_changed)
+	# 1턴 환경 특성 (I-014): 고정 사건(?reefrise) 또는 무작위
+	if reefrise.size() == 3 and turns.environment_enabled:
+		turns.force_reef_event(map, HexGrid.offset_to_axial(reefrise[0], reefrise[1]), reefrise[2])
+	else:
+		turns.start_turn_environment(map)
 	_start_enemy_phase()
+	if play_intro and turns.reef_event:
+		_play_intro()
+
+
+## 게임 시작 직후 환경 배너만 (1턴은 턴 배너 없음, I-014). 배너 중 입력 막힘.
+func _play_intro() -> void:
+	state = State.BUSY
+	_refresh_execute_button()
+	map.set_uprisings([])
+	await turn_banner.play_environment(ReefUprising.BANNER_TEXT % turns.turn)
+	_refresh_hazard(true)
+	state = State.IDLE
+	_refresh_execute_button()
 
 
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
@@ -139,6 +173,16 @@ func select_character(ch: Character) -> void:
 	map.clear_highlights()
 	hint_label.visible = false
 	state = State.SELECTED
+	if ch.is_structure():
+		# 구조물 (I-013): 정보 패널(왼쪽)만 — 행동 버튼·확대 없음
+		status_panel.show_character(ch)
+		panel.slide_out()
+		status_panel.slide_in()
+		for label: Label in [title_label, info_label, build_label]:
+			label.visible = false
+		_update_scan_preview(ch.tile)  # 요격기 (I-015): 선택 중에도 요격 범위 미리보기
+		_move_camera(_overview_camera_position(), 1.0)
+		return
 	_refresh_panel()
 	_set_side_panels(true)
 	_move_camera(focus_camera_position(ch.global_position, get_viewport_rect().size,
@@ -153,6 +197,7 @@ func deselect() -> void:
 	target_tiles.clear()
 	map.clear_highlights()
 	map.hide_area_preview()
+	map.hide_scan_preview()
 	gear_picker.close()
 	repair_target = null
 	hint_label.visible = false
@@ -174,23 +219,18 @@ func begin_action(action: CharacterAction) -> void:
 	# 명령은 '행동 버튼을 누른 시점'에 취소된다 (대상 지정을 취소해도 되살아나지 않음)
 	var had_order := turns.get_order(selected) != null
 	turns.cancel_order(selected)
-	if action is DetectAction and (action as DetectAction).is_wide():
-		# 광역 탐지 (I-011): 대상 지정 없이 바로 접수 + 범위를 잠깐 초록으로
-		var wide := action as DetectAction
-		map.flash_tiles(wide.area_tiles(selected.tile), map.repair_line_color)
-		turns.set_order(Order.new(selected, action, selected.tile))
-		deselect()
-		return
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
-	map.set_highlights(tiles, action is AttackAction, action is RepairAction or action is DetectAction)
+	map.set_highlights(tiles, action is AttackAction, action is RepairAction or action is DetectAction or action is InstallAction)
 	_set_side_panels(false)
 	_hint_base = "%s: 대상 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if action is RepairAction:
 		_hint_base = "%s: 수리할 아군을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	elif action is DetectAction:
-		_hint_base = "%s: 탐지할 적을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+		_hint_base = "%s: 탐지할 중심 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	elif action is InstallAction:
+		_hint_base = "%s: 설치할 빈 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
 		_hint_base += "\n기존 명령은 취소되었습니다"
 	hint_label.text = _hint_base
@@ -215,8 +255,6 @@ func choose_target(hex: Vector2i) -> void:
 		return
 	var target_char: Character = null
 	if pending_action is AttackAction and (pending_action as AttackAction).is_object():
-		target_char = map.get_character_at(hex)
-	elif pending_action is DetectAction:
 		target_char = map.get_character_at(hex)
 	turns.set_order(Order.new(selected, pending_action, hex, target_char))
 	deselect()
@@ -271,6 +309,8 @@ func execute_orders() -> void:
 		turn_label.text = phase_text(false)
 		phase_dial.wind_up()  # 배너와 함께 감김
 		await turn_banner.play(turns.turn)
+		if turns.reef_event:  # 환경 배너 (I-014)
+			await turn_banner.play_environment(ReefUprising.BANNER_TEXT % turns.turn)
 	else:
 		turn_label.text = phase_text(false)
 		await phase_dial.unwind_to(turns.remaining_phases())
@@ -290,6 +330,18 @@ func _start_enemy_phase() -> void:
 	turns.plan_enemy_phase(map)
 	_show_enemy_plans(true)
 	_refresh_charges()
+	_refresh_hazard(turns.phase == 1)
+
+
+## 암초 융기 표시 (I-014): 위험 구역 + 감지되면 실제 칸·`암초 N`·눈. 명령 단계 시작에만 갱신 (감지는 다음 명령 단계부터 보임).
+func _refresh_hazard(fade := false) -> void:
+	map.set_uprisings(OrderView.hazard_items(turns), fade)
+
+
+## 융기(사건 끝) → 위험 구역 표시를 바로 지움. 새 사건은 명령 단계 시작에 표시.
+func _on_environment_changed() -> void:
+	if turns.reef_event == null and not map.get_uprisings().is_empty():
+		map.set_uprisings([])
 
 
 ## 머리 위 충전 표지 `충전 n/N` (아군 명령·적 계획 모두).
@@ -316,6 +368,39 @@ func _show_enemy_plans(fade := false) -> void:
 		ch.set_detected(turns.is_detected(ch) and state != State.BUSY)  # 탐지 결과는 다음 페이즈 명령 단계부터
 
 
+## 구조물(I-013)을 칸에 놓는다. 맵 밖·오브젝트가 있는 칸이면 놓지 않고 null.
+func place_structure(kind: String, hex: Vector2i, team: Character.Team = Character.Team.NEUTRAL) -> Structure:
+	if not map.is_free(hex):
+		return null
+	var s := Structure.make(kind, team)
+	map.place_character(s, hex)
+	return s
+
+
+## 주소 검색 문자열에서 `reef=5,4;6,2` (offset 열,행 목록, I-013) → axial 칸 목록. 없으면 빈 목록.
+static func parse_reefs(search: String) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var re := RegEx.create_from_string("[?&]reef=([0-9,;]+)")
+	var m := re.search(search)
+	if m == null:
+		return result
+	for pair in m.get_string(1).split(";", false):
+		var xy := pair.split(",", false)
+		if xy.size() == 2:
+			result.append(HexGrid.offset_to_axial(int(xy[0]), int(xy[1])))
+	return result
+
+
+## 주소 검색 문자열에서 `reefrise=열,행,잠복` (I-014 검증용 고정 사건). 없거나 형식이 틀리면 [].
+static func parse_reefrise(search: String) -> Array[int]:
+	var result: Array[int] = []
+	var m := RegEx.create_from_string("[?&]reefrise=(\\d+),(\\d+),(\\d+)").search(search)
+	if m:
+		for i in range(1, 4):
+			result.append(int(m.get_string(i)))
+	return result
+
+
 ## 주소 검색 문자열에서 `security=N` (음수 가능, I-011 전투 보정). 없으면 0.
 static func parse_security(search: String) -> int:
 	var re := RegEx.create_from_string("[?&]security=(-?\\d+)")
@@ -337,6 +422,7 @@ func _end_game() -> void:
 	_refresh_execute_button()
 	map.set_input_enabled(false)
 	info_label.text = ""
+	map.set_uprisings([])  # 남은 융기 사건은 무시 (I-014)
 	await turn_banner.show_result(OUTCOME_TITLES[turns.outcome], RESULT_SUBTITLE % turns.turn)
 
 
@@ -409,6 +495,9 @@ func _can_command(ch: Character) -> bool:
 
 
 func _refresh_panel() -> void:
+	if selected.is_structure():
+		status_panel.show_character(selected)
+		return
 	var usable := {}
 	var reasons := {}
 	var note := ""
@@ -433,7 +522,7 @@ func _refresh_panel() -> void:
 
 func _on_orders_changed() -> void:
 	var lines := OrderView.player_lines(turns.get_orders())
-	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs)
+	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs, lines.installs, lines.scans)
 	_show_enemy_plans()
 	_refresh_charges()
 	map.refresh_hover()
@@ -456,7 +545,8 @@ func _prewarm_execute_button() -> void:
 	# I-010: 화면 위 표시의 `수행 단계`·숫자, 머리 위 `충전 n/N` 글자 — 거의 투명한 임시 글자로 (표시는 그대로)
 	var probes: Array[Label] = []
 	for pair: Array in [[turn_label.get_theme_font_size("font_size"), EXECUTE_STAGE + COMMAND_STAGE + " 턴페이즈·/0123456789"],
-			[Character.INTENT_FONT_SIZE, "충전 0123456789/?"]]:
+			[Character.INTENT_FONT_SIZE, "충전설치 0123456789/?"],
+			[HexMap.UPRISING_FONT_SIZE, "암초? 0123456789"]]:
 		var probe := Label.new()
 		probe.add_theme_font_size_override("font_size", pair[0])
 		probe.text = pair[1]
@@ -537,9 +627,35 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 	_update_friendly_fire_hint(hex)
 
 
+## 탐지 대상 지정 중 사거리 안 칸에 마우스 → 그 칸 중심 스캔 범위 미리보기 (I-016). 그 밖에는 숨김.
+## 요격기 (I-015): 마우스 아래(대상 지정 중이 아닐 때) 또는 선택한 요격기의 요격 범위(거리 2)를 같은 초록으로.
+func _update_scan_preview(hex: Vector2i) -> void:
+	if state == State.TARGETING:
+		if pending_action is DetectAction and hex in target_tiles:
+			map.show_scan_preview(hex, (pending_action as DetectAction).radius)
+		else:
+			map.hide_scan_preview()
+		return
+	var turret := _turret_at(hex)
+	if turret == null and state == State.SELECTED and is_instance_valid(selected) and selected is Structure:
+		turret = selected
+	if turret and turret.intercept_range() > 0:
+		map.show_scan_preview(turret.tile, turret.intercept_range())
+	else:
+		map.hide_scan_preview()
+
+
+func _turret_at(hex: Vector2i) -> Structure:
+	for ch in map.get_characters_at(hex):
+		if ch is Structure and (ch as Structure).intercept_range() > 0:
+			return ch
+	return null
+
+
 ## 공격 대상 지정 중 사거리 안 아군 칸에 마우스 → 안내 문구에 경고 한 줄.
 ## 범위형이면 마우스 아래 칸 중심으로 범위 미리보기(주황) + 범위 안 아군 검사.
 func _update_friendly_fire_hint(hex: Vector2i) -> void:
+	_update_scan_preview(hex)
 	if state != State.TARGETING:
 		map.hide_area_preview()
 		return

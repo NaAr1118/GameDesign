@@ -24,15 +24,15 @@ git diff --stat 6e2f3be..HEAD -- game/scripts/units game/scripts/actions game/sc
 
 ## 완료 기준
 
-- [ ] 관측수의 장비가 증기 부츠·증기 레이더·망원 조준경·요격기 키트 (HP 8)
-- [ ] 요격기 설치(2페이즈): 인접 빈 칸에만 접수, 두 번째 페이즈 수행에 요격기 생성 (테스트)
-- [ ] 관측수가 밀려 설치 칸과 거리 1 이 아니게 되면 취소 (테스트)
-- [ ] 페이즈 종료에 거리 2 안 가장 가까운 적에게 피해 2, 생성 페이즈부터 (테스트)
-- [ ] 두 번째 설치 시 예전 요격기가 사라진다 (테스트)
-- [ ] 적이 사거리 안에 아군 캐릭터가 없고 요격기만 있으면 요격기를 공격 (테스트)
-- [ ] 정비공이 요격기를 수리할 수 있다 (테스트)
-- [ ] 요격기 충돌력 1: 캐릭터와 겹치면 요격기가 밀린다 (테스트)
-- [ ] verify_web 시나리오로 설치 → 요격 → 파괴 확인, 콘솔 에러 없음
+- [x] 관측수의 장비가 증기 부츠·증기 레이더·망원 조준경·요격기 키트 (HP 8)
+- [x] 요격기 설치(2페이즈): 인접 빈 칸에만 접수, 두 번째 페이즈 수행에 요격기 생성 (테스트)
+- [x] 관측수가 밀려 설치 칸과 거리 1 이 아니게 되면 취소 (테스트)
+- [x] 페이즈 종료에 거리 2 안 가장 가까운 적에게 피해 2, 생성 페이즈부터 (테스트)
+- [x] 두 번째 설치 시 예전 요격기가 사라진다 (테스트)
+- [x] 적이 사거리 안에 아군 캐릭터가 없고 요격기만 있으면 요격기를 공격 (테스트)
+- [x] 정비공이 요격기를 수리할 수 있다 (테스트)
+- [x] 요격기 충돌력 1: 캐릭터와 겹치면 요격기가 밀린다 (테스트)
+- [x] verify_web 시나리오로 설치 → 요격 → 파괴 확인, 콘솔 에러 없음
 
 ## 설계 결정 (구현 방식)
 
@@ -213,4 +213,9 @@ git diff --stat 6e2f3be..HEAD -- game/scripts/units game/scripts/actions game/sc
 
 ## 계획 대비 변경 (구현 세션이 done 으로 옮길 때 채움)
 
-- 없음
+- **주 문서**: objects.md 대신 [roles.md](../../../design/systems/roles.md) 의 '주시자 설치물: 요격기' 절 (R-031 에서 계획서 이전에 구현하며 이미 그곳에 씀). objects.md 에는 구조물 표의 요격기 행·수리·적 AI 줄만.
+- **이름**: `interceptor_kit` / `install_interceptor` / `auto_intercept` 대신 `turret_kit` / `install_turret` / `intercept_system`, 구조물 종류 `Structure.KINDS["turret"]`. 생성은 `HexMap.add_stacked` + `TurnManager._install_turrets`, 예전 요격기 제거는 `_retire` (`spawn_object`·`detach_object` 없음). 요격 수치는 `intercept: [거리, 피해]` (최소 거리 1 고정).
+- **도착 처리**: `compute_collisions(map, orders, rng, spawns)` — 요격기 → 설치자 칸. 설치자 칸은 페이즈 시작 칸 (충전 중이라 설치자는 이동하지 않음 → 도착 칸 검사도 사실상 지금 칸).
+- **자동 요격**: 요격기마다 resolve → play 를 반복하지 않고, `compute_intercepts` 가 (행, 열) 순으로 앞 피해를 반영해 모두 고른 뒤 노란 선을 함께 번쩍이고 피해를 한 번에 연출. 무력화되면 판정·승부 처리는 같음.
+- **명령 표시**: 초록 선 + 설치 칸 테두리·`충전 1/2` 대신 R-031 의 설치 칸 초록 점선 육각 + 관측수 머리 위 `설치 1/2` (idea 원안) 유지.
+- **테스트**: `test_interceptor.gd` 대신 `test_turret.gd` — 계획의 항목을 9개 테스트로 묶음 (도착 판정 `test_turret_spawn_counts_as_arrival` 추가). 요격기 두 대가 순서대로 쏘는 경우는 `compute_intercepts` 에 들어 있고 별도 테스트는 없음.

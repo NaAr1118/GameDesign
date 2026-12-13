@@ -30,8 +30,7 @@ func _init(p_actor: Character, p_action: CharacterAction, p_target: Vector2i,
 
 ## 대상 캐릭터를 따라가는 명령인지 (오브젝트 지정형 공격 · 수리).
 func is_object() -> bool:
-	return (action is AttackAction and (action as AttackAction).is_object()) or action is RepairAction \
-			or (action is DetectAction and not (action as DetectAction).is_wide())
+	return (action is AttackAction and (action as AttackAction).is_object()) or action is RepairAction
 
 
 ## 이번 페이즈 수행 단계에서 효과가 나는지 (충전 마지막 페이즈 또는 1페이즈 행동).
@@ -51,7 +50,10 @@ func is_charge() -> bool:
 
 ## 머리 위 표지 `충전 1/2` (충전 행동이 아니면 "").
 func charge_text() -> String:
-	return "충전 %d/%d" % [charge_step, charge_total] if is_charge() else ""
+	if not is_charge():
+		return ""
+	var word := "설치" if action is InstallAction else "충전"  # 요격기 설치 (I-015): `설치 1/2`
+	return "%s %d/%d" % [word, charge_step, charge_total]
 
 
 ## 다음 페이즈로 넘김: 충전 단계 +1, 처리 순서 기준 칸을 지금 칸으로.
@@ -77,8 +79,9 @@ func target_tile() -> Vector2i:
 
 
 func describe() -> String:
-	if action is DetectAction and (action as DetectAction).is_wide():
-		return "%s (반경 %d)" % [action.display_name, (action as DetectAction).radius]
+	if action is DetectAction:
+		var off0 := HexGrid.axial_to_offset(target)
+		return "%s → (%d, %d) 반경 %d" % [action.display_name, off0.x, off0.y, (action as DetectAction).radius]
 	if is_object() and is_instance_valid(target_character):
 		var e := slot_equipment()
 		if e:

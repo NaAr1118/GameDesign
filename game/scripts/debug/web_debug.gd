@@ -6,7 +6,7 @@ extends Node
 ##     "tile"   [열, 행]   → [x, y]  타일 중심의 화면(브라우저) 좌표
 ##     "unit"   "이름"     → [x, y]  캐릭터의 화면 좌표
 ##     "button" "글자"     → [x, y]  화면 안에 보이는 버튼 중 글자가 같거나(우선) 포함하는 버튼 중심
-##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP } }
+##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP }, structures: [[열, 행, 체력]], hazard: { zone, detected, remaining } 또는 null }
 ##     "arrange" {이름: [열, 행] 또는 null} → 배치 변경 (null = 맵에서 뺌) + 적 명령 다시 결정. 검증 시나리오 준비용, 대기 상태에서만
 ##                                         → 바뀐 state (실패 시 null)
 ##   찾지 못하면 null.
@@ -59,10 +59,17 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 		"state":
 			var units := {}
 			var hp := {}
+			var structures: Array = []  # [[열, 행, 체력]] (행, 열) 순 (I-013)
 			for ch in map.get_characters():
 				var off := HexGrid.axial_to_offset(ch.tile)
-				units[ch.display_name] = [off.x, off.y]
-				hp[ch.display_name] = ch.hp
+				var key := ch.display_name
+				if ch.is_structure():  # 구조물은 같은 이름이 여럿 → `암초(5,4)` (I-013)
+					key = "%s(%d,%d)" % [ch.display_name, off.x, off.y]
+				units[key] = [off.x, off.y]
+				hp[key] = ch.hp
+				if ch.is_structure():
+					structures.append([off.x, off.y, ch.hp])
+			structures.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1] or (a[1] == b[1] and a[0] < b[0]))
 			return {
 				"state": main.State.keys()[main.state],
 				"turn": main.turns.turn,
@@ -71,6 +78,8 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 				"orders": main.turns.order_count(),
 				"units": units,
 				"hp": hp,
+				"structures": structures,
+				"hazard": _hazard(main.turns),
 			}
 		"arrange":
 			if not arg is Dictionary or main.state != main.State.IDLE:
@@ -113,3 +122,11 @@ func _find_button(root: Node, text: String) -> Button:
 func _point(viewport_pos: Vector2) -> Array:
 	var p := get_viewport().get_final_transform() * viewport_pos
 	return [roundi(p.x), roundi(p.y)]
+
+
+## 암초 융기 사건 (I-014): { zone: 칸 수, detected, remaining } 또는 null.
+static func _hazard(turns: TurnManager) -> Variant:
+	var ev := turns.reef_event
+	if ev == null:
+		return null
+	return { "zone": ev.zone.size(), "detected": ev.detected, "remaining": ev.remaining() }

@@ -1,6 +1,6 @@
 class_name DetectPlayer
 extends RefCounted
-## 탐지 연출 (I-011): 광역은 관측수 중심 범위를 초록으로 번쩍, 정밀은 관측수 → 대상 초록 선 번쩍.
+## 탐지 연출 (I-016 지점 스캔): 스캔 범위를 초록으로 번쩍 + 관측수 → 중심 칸 초록 선 번쩍 (광역/정밀 차이는 범위 크기뿐).
 ## 걸린 적 머리 위에 `탐지` 글자. 기다리지 않음 (공격 글자와 함께 뜸).
 ## 기획: design/systems/security.md
 
@@ -16,17 +16,12 @@ static func play(map: HexMap, results: Array) -> void:
 		var actor: Character = r.actor
 		if not is_instance_valid(actor):
 			continue
-		var action: DetectAction = null
-		for a in actor.actions:
-			if a is DetectAction and (a as DetectAction).is_wide() == bool(r.wide):
-				action = a
-		if r.wide and action:
-			map.flash_tiles(action.area_tiles(actor.tile), map.repair_line_color)
+		map.flash_tiles(r.tiles, map.repair_line_color)
+		if r.center != actor.tile:
+			map.flash_line(actor.tile, r.center, map.repair_line_color)
 		for e: Character in r.hits:
 			if not is_instance_valid(e):
 				continue
-			if not r.wide:
-				map.flash_line(actor.tile, e.tile, map.repair_line_color)
 			AttackPlayer.float_text(map, TEXT, FONT_SIZE, COLOR, map.tile_to_local(e.tile) + TEXT_OFFSET)
 
 

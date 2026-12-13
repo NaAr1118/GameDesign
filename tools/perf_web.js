@@ -1,5 +1,6 @@
 // 웹 빌드 프레임 시간 측정. 브라우저의 requestAnimationFrame 간격을 구간별로 기록한다.
 // 실행: node tools/perf_web.js [?perf 같은 주소 뒤 문자열] [--save]
+//   기존 구간은 ?env=off 로, 마지막 두 구간(위험 구역 대기·암초 융기)은 ?seed=1&reefrise=3,3,3 로 다시 로드해 측정 (I-014).
 //   tools/perf_baseline.json(기준값)이 있으면 구간별로 기준 대비 평균·최대·그리기 호출을 함께 보여 준다.
 //   --save: 이번 결과를 새 기준값으로 저장 (성능에 영향 있는 작업을 커밋할 때 함께 저장 → 다음 세션은 1번만 측정).
 // 주의: 헤드리스 Chromium 은 소프트웨어 렌더링(SwiftShader)이라 절대값은 실제 PC 보다 느리다.
@@ -94,11 +95,15 @@ const PHASES = [
     const tick = t => { window.__frames.push(t - last); last = t; requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   });
-  await page.goto('http://localhost:8766/' + query);
-  await page.waitForFunction(() => window.godotReady === true, null, { timeout: 30000 }).catch(() => {});
-  await page.waitForTimeout(1500);  // 시작 직후 안정화
+  // 기존 구간은 환경 특성(무작위 암초 융기)을 끄고 측정 — 기준값과 비교 가능하게 (I-014)
+  const load = async q => {
+    await page.goto('http://localhost:8766/' + q);
+    await page.waitForFunction(() => window.godotReady === true, null, { timeout: 30000 }).catch(() => {});
+    await page.waitForTimeout(1500);  // 시작 직후 안정화
+  };
+  await load(query ? query + '&env=off' : '?env=off');
   const rows = [];
-  for (const [name, act] of PHASES) {
+  const measure = async (name, act) => {
     await page.evaluate(() => { window.__frames = []; });
     await act(page);
     const f = await page.evaluate(() => window.__frames.slice(1));
@@ -108,7 +113,13 @@ const PHASES = [
     rows.push({ 구간: name, 프레임수: f.length, 평균ms: avg.toFixed(1), p95ms: f[Math.floor(f.length * 0.95)].toFixed(1),
       최대ms: f[f.length - 1].toFixed(1), '50ms초과': f.filter(x => x > 50).length,
       '스크립트ms': (g.proc ?? 0).toFixed(2), '그리기호출': g.draws, '도형': g.prims });
-  }
+  };
+  for (const [name, act] of PHASES) await measure(name, act);
+  // I-014: 고정 사건(3,3 잠복 3)으로 다시 로드 → 시작 환경 배너 → 3페이즈 진행 → 4번째 페이즈의 융기 연출
+  await load('?seed=1&reefrise=3,3,3' + (query ? '&' + query.replace(/^\?/, '') : ''));
+  await measure('위험 구역 대기', async p => p.waitForTimeout(2000));
+  for (let i = 0; i < 3; i++) { await click(page, { button: '명령 실행' }); await page.waitForTimeout(1800); }
+  await measure('암초 융기', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); });
   if (baseline) {
     console.log(`기준값: ${baseline.build} (${baseline.date}) — 괄호 안이 기준`);
     const base = Object.fromEntries(baseline.rows.map(r => [r.구간, r]));
