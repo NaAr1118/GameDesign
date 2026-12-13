@@ -4,6 +4,8 @@ extends MoveAction
 ## 같은 순간에 이동 (충돌 계산에서 모두 '도착' — TurnManager.move_targets). 기획: design/systems/giant.md
 
 const SWIM_SEC := 0.3
+## 방향이 바뀌는 헤엄: 머리가 먼저 새 방향으로 돌아본 뒤 이만큼 멈췄다가 이동 (R-037)
+const TURN_SEC := 0.15
 ## 몸통·꼬리가 진행 방향 옆으로 흔들리는 폭 (px)
 const WIGGLE_PX := 6.0
 
@@ -26,6 +28,12 @@ func execute(map: HexMap, actor: Character, target: Vector2i) -> void:
 	if head == null:
 		return
 	var parts := head.parts()
+	# 머리가 먼저 갈 방향으로 고개를 돌린다 (방향이 바뀔 때만 잠깐 멈춤)
+	var dir := CollisionResolver.direction_index(head.tile, target)
+	if dir >= 0 and dir != head.facing:
+		head.facing = dir
+		head.queue_redraw()
+		await head.get_tree().create_timer(TURN_SEC).timeout
 	var goals: Array[Vector2i] = [target]
 	for i in range(1, parts.size()):
 		goals.append(parts[i - 1].tile)
