@@ -60,17 +60,6 @@ func intercept_damage() -> int:
 	return d
 
 
-## 요격 범위 칸 (거리 1~intercept_range, 맵 밖 포함 — 쓰는 쪽에서 거름).
-func intercept_tiles() -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
-	var r := intercept_range()
-	for dq in range(-r, r + 1):
-		for dr in range(maxi(-r, -dq - r), mini(r, -dq + r) + 1):
-			if dq != 0 or dr != 0:
-				result.append(tile + Vector2i(dq, dr))
-	return result
-
-
 ## 호버·패널의 이름 뒤 괄호: `구조물` / `구조물, 관측수` (설치자).
 func kind_text() -> String:
 	if is_instance_valid(installer):

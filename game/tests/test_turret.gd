@@ -159,14 +159,43 @@ func test_turret_power_one_gets_pushed_and_hover() -> String:
 	if not main.info_label.text.contains("요격기 (구조물, 관측수) · 자동 요격 시스템 2/2 · 충돌력 1 · 요격 거리 2 · 피해 2"):
 		err = "호버: %s" % main.info_label.text
 	if err == "":
+		if main.map.get_scan_preview() != [O, 2]:
+			err = "호버 요격 범위 미리보기: %s" % [main.map.get_scan_preview()]
+	if err == "":
+		main._on_hovered_tile_changed(O + W * 3, true)
+		if main.map.get_scan_preview() != null:
+			err = "요격기 밖 호버인데 미리보기 남음"
+	if err == "":
 		main.select_character(t)
-		if main.map.get_highlights().size() != 18:
-			err = "요격 범위 표시 %d칸 (기대 18)" % main.map.get_highlights().size()
+		main._on_hovered_tile_changed(O + W * 3, true)
+		if main.map.get_scan_preview() != [O, 2]:
+			err = "선택 중 요격 범위 미리보기: %s" % [main.map.get_scan_preview()]
 		main.deselect()
+		if main.map.get_scan_preview() != null:
+			err = "선택 해제 뒤 미리보기 남음"
 	if err == "":
 		main.turns.set_order(Order.new(u["관측수"], u["관측수"].get_action("move"), O))
 		await _execute(main)
 		if u["관측수"].tile != O or t.tile == O:
 			err = "요격기가 밀리지 않음: 관측수 %s 요격기 %s" % [u["관측수"].tile, t.tile]
+	main.queue_free()
+	return err
+
+
+## 요격기는 설치자 칸 → 설치 칸으로 '도착'한 것으로 충돌 해소 (도착 +2 → 1+2=3): 서 있던 사수(2)를 밀어낸다.
+func test_turret_spawn_counts_as_arrival() -> String:
+	var main := _make_main()
+	var u := _setup(main, [["관측수", P, O], ["사수", P, O + W * 3], ["유적 파수기", X, O + SE * 3]])
+	main.turns.set_order(Order.new(u["관측수"], u["관측수"].get_action("install_turret"), O + E))
+	await _execute_phases(main, 1)
+	main.map.place_character(u["사수"], O + E)  # 설치 칸에 밀려 들어온 것으로
+	main._on_orders_changed()
+	await _execute_phases(main, 1)
+	var ts := _turrets(main)
+	var err := ""
+	if ts.size() != 1 or ts[0].tile != O + E:
+		err = "요격기 위치: %s" % [ts.map(func(c: Character) -> Vector2i: return c.tile)]
+	elif u["사수"].tile == O + E or HexGrid.distance(u["사수"].tile, O + E) != 1:
+		err = "사수가 밀리지 않음: %s" % [u["사수"].tile]
 	main.queue_free()
 	return err

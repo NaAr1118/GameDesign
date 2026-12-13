@@ -154,11 +154,13 @@ func _raise_reefs(map: HexMap) -> Array[Structure]:
 
 ## 요격기 설치 (I-015): 설치자가 맵에 있고 무력화되지 않았고 대상 칸과 거리 1 이면 그 칸에 요격기를 겹쳐 놓는다 (크기 0).
 ## 같은 설치자의 예전 요격기는 이 순간 사라진다 (흐려지며). 반환: 새 요격기.
-func _install_turrets(map: HexMap, installs: Array[Order]) -> Array[Structure]:
+func _install_turrets(map: HexMap, installs: Array[Order], moves: Dictionary) -> Array[Structure]:
 	var result: Array[Structure] = []
 	var on_map := map.get_characters()
 	for o in installs:
-		if not o.actor in on_map or o.actor.is_incapacitated() or HexGrid.distance(o.actor.tile, o.target) != 1:
+		# 생성은 이동과 동시 → 설치자의 이번 도착 칸(이동하지 않으면 지금 칸)과 설치 칸 거리가 1 이어야 함
+		var arrive: Vector2i = moves.get(o.actor, o.actor.tile)
+		if not o.actor in on_map or o.actor.is_incapacitated() or HexGrid.distance(arrive, o.target) != 1:
 			CollisionPlayer.cancel_text(map, o.actor)
 			continue
 		for ch in on_map:
@@ -166,6 +168,7 @@ func _install_turrets(map: HexMap, installs: Array[Order]) -> Array[Structure]:
 				_retire(map, ch)
 		var turret := Structure.make((o.action as InstallAction).structure_kind, o.actor.team)
 		turret.installer = o.actor
+		turret.set_meta("spawn_from", o.actor.tile)  # 충돌 계산: 설치자 칸 → 설치 칸으로 '도착' (도착 보너스)
 		map.add_stacked(turret, o.target)
 		turret.scale = Vector2.ZERO
 		result.append(turret)
@@ -396,9 +399,12 @@ func execute_phase(map: HexMap) -> void:
 			install_now.append(o)
 		else:
 			install_carry.append(o)
-	last_installed = _install_turrets(map, install_now)
+	last_installed = _install_turrets(map, install_now, move_targets(orders))
 	orders_changed.emit()
-	last_result = compute_collisions(map, orders, rng)
+	var spawns := {}
+	for t in last_installed:
+		spawns[t] = t.get_meta("spawn_from")
+	last_result = compute_collisions(map, orders, rng, spawns)
 	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
 	var attack_list := orders_of(orders, AttackAction)
 	var repair_list := orders_of(orders, RepairAction)
@@ -648,13 +654,19 @@ static func judge(characters: Array[Character]) -> Outcome:
 
 
 ## 현재 맵 상태와 명령으로 충돌 결과를 계산 (순수 계산, 화면 변화 없음).
-static func compute_collisions(map: HexMap, orders: Array[Order], rng: RandomNumberGenerator = null) -> Dictionary:
+## spawns: 이번 페이즈에 생긴 요격기 → 설치자 칸 (I-015). 설치자 칸에서 설치 칸으로 '도착'한 것으로 계산 (도착 +2).
+static func compute_collisions(map: HexMap, orders: Array[Order], rng: RandomNumberGenerator = null,
+		spawns: Dictionary = {}) -> Dictionary:
 	var start := {}
 	var power := {}
+	var targets := move_targets(orders)
 	for ch in map.get_characters():
 		start[ch] = ch.tile
 		power[ch] = ch.collision_power
-	return CollisionResolver.resolve(start, move_targets(orders), power, map.get_tile_set(), rng, object_effects(map))
+		if spawns.has(ch):
+			start[ch] = spawns[ch]
+			targets[ch] = ch.tile
+	return CollisionResolver.resolve(start, targets, power, map.get_tile_set(), rng, object_effects(map))
 
 
 ## 오브젝트 지속 효과 (I-013) → CollisionResolver effects 입력: { fixed: {오브젝트: true}, crash: {오브젝트: 피해} }.

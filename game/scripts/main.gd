@@ -180,12 +180,7 @@ func select_character(ch: Character) -> void:
 		status_panel.slide_in()
 		for label: Label in [title_label, info_label, build_label]:
 			label.visible = false
-		if ch is Structure and (ch as Structure).intercept_range() > 0:  # 요격기 (I-015): 요격 범위 옅은 초록
-			var area: Array[Vector2i] = []
-			for t in (ch as Structure).intercept_tiles():
-				if map.has_tile(t):
-					area.append(t)
-			map.set_highlights(area, false, true)
+		_update_scan_preview(ch.tile)  # 요격기 (I-015): 선택 중에도 요격 범위 미리보기
 		_move_camera(_overview_camera_position(), 1.0)
 		return
 	_refresh_panel()
@@ -633,11 +628,28 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 
 
 ## 탐지 대상 지정 중 사거리 안 칸에 마우스 → 그 칸 중심 스캔 범위 미리보기 (I-016). 그 밖에는 숨김.
+## 요격기 (I-015): 마우스 아래(대상 지정 중이 아닐 때) 또는 선택한 요격기의 요격 범위(거리 2)를 같은 초록으로.
 func _update_scan_preview(hex: Vector2i) -> void:
-	if state == State.TARGETING and pending_action is DetectAction and hex in target_tiles:
-		map.show_scan_preview(hex, (pending_action as DetectAction).radius)
+	if state == State.TARGETING:
+		if pending_action is DetectAction and hex in target_tiles:
+			map.show_scan_preview(hex, (pending_action as DetectAction).radius)
+		else:
+			map.hide_scan_preview()
+		return
+	var turret := _turret_at(hex)
+	if turret == null and state == State.SELECTED and is_instance_valid(selected) and selected is Structure:
+		turret = selected
+	if turret and turret.intercept_range() > 0:
+		map.show_scan_preview(turret.tile, turret.intercept_range())
 	else:
 		map.hide_scan_preview()
+
+
+func _turret_at(hex: Vector2i) -> Structure:
+	for ch in map.get_characters_at(hex):
+		if ch is Structure and (ch as Structure).intercept_range() > 0:
+			return ch
+	return null
 
 
 ## 공격 대상 지정 중 사거리 안 아군 칸에 마우스 → 안내 문구에 경고 한 줄.
