@@ -60,6 +60,8 @@ const ENEMY_FADE_SEC := 0.2
 ## 충돌 예상 `!` 마커
 @export var warning_color := Color(1.0, 0.55, 0.1)
 @export var warning_radius := 10.0
+## 탐지 스캔 미리보기 채움 (I-016)
+const SCAN_FILL := Color(0.45, 1.0, 0.6, 0.18)
 ## 자동 요격 선 (I-015, 노랑)
 @export var intercept_color := Color(1.0, 0.92, 0.3)
 ## 요격기 설치 명령 (I-015): 대상 칸 초록 점선 육각
@@ -102,6 +104,10 @@ var _uprisings: Array = []  # set_uprisings 입력
 var _uprising_tween: Tween
 var _area_layer: MeshInstance2D
 var _area_center: Variant = null
+var _scan_layer: MeshInstance2D  # 탐지 스캔 범위 미리보기 (I-016, 캐릭터 뒤)
+var _scan_meshes: Dictionary[int, ArrayMesh] = {}  # 반경 → 메시 (처음 쓸 때 한 번 만듦)
+var _scan_preview: Variant = null  # [중심, 반경] 또는 null
+var _scans: Array = []  # [[중심, 반경], ...] 탐지·설치 명령의 스캔 범위 (초록 테두리)
 var _pulse_tween: Tween
 
 @onready var characters_root: Node2D = $Characters
@@ -136,11 +142,14 @@ func _ready() -> void:
 	_area_layer = MeshInstance2D.new()
 	_area_layer.name = "AreaPreview"
 	_area_layer.visible = false
-	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _uprising_fill_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
+	_scan_layer = MeshInstance2D.new()
+	_scan_layer.name = "ScanPreview"
+	_scan_layer.visible = false
+	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _uprising_fill_layer, _scan_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
 		move_child(layer, 0)
 	# 명령 표시는 캐릭터 앞, 반투명 범위 채움만 캐릭터 뒤 (R-027). 최종 순서:
-	# Tiles, Highlights, Hover, AreaPreview, UprisingFills, EnemyFills, OrderFills, Characters, Uprisings, EnemyOrders, OrderArrows, Effects
+	# Tiles, Highlights, Hover, AreaPreview, ScanPreview, UprisingFills, EnemyFills, OrderFills, Characters, Uprisings, EnemyOrders, OrderArrows, Effects
 	add_child(_uprising_layer)
 	add_child(_enemy_layer)
 	add_child(_arrow_layer)
@@ -184,6 +193,33 @@ func show_area_preview(center: Vector2i) -> void:
 func hide_area_preview() -> void:
 	_area_center = null
 	_area_layer.visible = false
+
+
+## 탐지 스캔 범위 미리보기 (I-016): 중심 칸 반경 radius 를 옅은 초록으로. 위치·메시만 바꿈.
+## 맵 밖 칸까지 그려지는 것은 허용 (중심 기준 모양).
+func show_scan_preview(center: Vector2i, radius: int) -> void:
+	if not _scan_meshes.has(radius):
+		var b := HexMesh.new()
+		for dq in range(-radius, radius + 1):
+			for dr in range(maxi(-radius, -dq - radius), mini(radius, -dq + radius) + 1):
+				var c := tile_to_local(Vector2i(dq, dr)) - tile_to_local(Vector2i.ZERO)
+				b.add_fill(c, hex_size * 0.92, SCAN_FILL)
+				b.add_ring(c, hex_size * 0.92, hex_size * 0.92 - 1.5, Color(repair_line_color, 0.7))
+		_scan_meshes[radius] = b.build()
+	_scan_layer.mesh = _scan_meshes[radius]
+	_scan_layer.position = tile_to_local(center)
+	_scan_layer.visible = true
+	_scan_preview = [center, radius]
+
+
+func hide_scan_preview() -> void:
+	_scan_layer.visible = false
+	_scan_preview = null
+
+
+## [중심, 반경] 또는 null (테스트용).
+func get_scan_preview() -> Variant:
+	return _scan_preview
 
 
 ## 미리보기 중심 칸 (안 보이면 null).
@@ -339,13 +375,15 @@ func _vacate(ch: Character) -> void:
 ## attacks: [[from, to, "object"/"tile", 범위], ...] 공격 명령 (빨간 선 + 오브젝트는 조준 링, 칸은 테두리,
 ## 범위형은 범위 칸 채움). 앞의 두 값만 있으면 칸 지정·범위 0.
 ## repairs: [[from, to], ...] 수리 명령 (초록 선 + 대상 둘레 링).
+## scans: [[중심, 반경], ...] 탐지 명령의 스캔 범위 (초록 테두리, I-016).
 func set_order_arrows(moves: Array, warnings: Dictionary = {}, attacks: Array = [], repairs: Array = [],
-		installs: Array = []) -> void:
+		installs: Array = [], scans: Array = []) -> void:
 	_arrows = moves.duplicate()
 	_warnings = warnings.duplicate()
 	_attacks = attacks.duplicate()
 	_repairs = repairs.duplicate()
 	_installs = installs.duplicate()
+	_scans = scans.duplicate()
 	_arrow_layer.queue_redraw()
 	_arrow_fill_layer.queue_redraw()
 
@@ -477,6 +515,18 @@ func _draw_enemy_fills() -> void:
 func _draw_arrow_fills() -> void:
 	for m in _attacks:
 		_draw_area_fill(_arrow_fill_layer, m, attack_line_color)
+	if not _scans.is_empty():  # 탐지 스캔 범위 (I-016): 거의 투명한 채움 + 초록 테두리, 한 번에
+		var tiles: Array = []
+		for s: Array in _scans:
+			for t in HexGrid.range_tiles(s[0], int(s[1])):
+				if has_tile(t) and not t in tiles:
+					tiles.append(t)
+		_fill_tiles(_arrow_fill_layer, tiles, Color(repair_line_color, 0.06), Color(repair_line_color, 0.8))
+
+
+## 명령의 스캔 범위 [[중심, 반경], ...] (테스트용).
+func get_scan_lines() -> Array:
+	return _scans.duplicate()
 
 
 func _draw_enemy_orders() -> void:

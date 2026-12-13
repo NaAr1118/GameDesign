@@ -1,12 +1,12 @@
 class_name OrderView
 extends RefCounted
 ## 명령·적 계획을 화면에 보일 글자와 선 데이터로 바꾸는 순수 함수 모음 (main.gd 에서 분리, 화면 변화 없음).
-## 적 정보는 보안 단계(I-011)에 따라 보이는 만큼만: 0 = 전부, 1 = 대상 숨김(위험 범위), 2 = `? N`, 3 = 없음.
+## 적 정보는 보안 단계(I-011)에 따라 보이는 만큼만: 0 = 전부, 1 = 대상 숨김(위험 범위), 2 = `?` (시기 숨김, I-016), 3 = 없음.
 ## 기획: design/systems/selection.md, design/systems/security.md
 
 ## 보안 단계별 예정 행동 글자 (I-011)
 const HIDDEN_TARGET := " — 대상 숨김"
-const UNKNOWN_SIGN := "? (%d페이즈 후)"
+const UNKNOWN_SIGN := "? (시기 모름)"  # 2단계: 시기도 숨김 (I-016)
 const UNKNOWN_PLAN := "알 수 없음"
 const DANGER_TEXT := "%s %s (대상 미상)"
 ## 암초 융기 예고 (I-014)
@@ -36,6 +36,7 @@ static func player_lines(orders: Array[Order]) -> Dictionary:
 	var attacks := []
 	var repairs := []
 	var installs := []
+	var scans := []
 	for order in orders:
 		if order.action.preview == "arrow":
 			moves.append(move_line(order))
@@ -43,11 +44,12 @@ static func player_lines(orders: Array[Order]) -> Dictionary:
 			attacks.append(attack_line(order))
 		elif order.action.preview == "repair":
 			repairs.append([order.actor.tile, order.target_tile()])
-		elif order.action.preview == "detect":  # 탐지 (I-011): 초록 선 + 링, 광역은 자기 둘레 링만
-			repairs.append([order.actor.tile, order.target_tile() if order.is_object() else order.actor.tile])
+		elif order.action.preview == "detect":  # 탐지 (I-016): 관측수 → 중심 칸 초록 선 + 스캔 범위 초록 테두리
+			repairs.append([order.actor.tile, order.target])
+			scans.append([order.target, (order.action as DetectAction).radius])
 		elif order.action.preview == "install":  # 요격기 설치 (I-015): 대상 칸 초록 점선 육각
 			installs.append(order.target)
-	return { "moves": moves, "attacks": attacks, "repairs": repairs, "installs": installs }
+	return { "moves": moves, "attacks": attacks, "repairs": repairs, "installs": installs, "scans": scans }
 
 
 ## 적 계획의 맵 표시 (보안 단계별): { moves, attacks, danger } (HexMap.set_enemy_orders 입력).
@@ -140,7 +142,7 @@ static func intent_text(turns: TurnManager, ch: Character) -> String:
 		0, 1:
 			return o.action.display_name if o else "대기"
 		2:
-			return "? %d" % remaining_of(o)
+			return "?"  # 시기 숨김 (I-016), 대기도 `?`
 	return ""
 
 
@@ -170,7 +172,7 @@ static func visible_plan_text(turns: TurnManager, ch: Character) -> String:
 				text += " (충전 %d/%d)" % [o.charge_step, o.charge_total]
 			return text + HIDDEN_TARGET
 		2:
-			return UNKNOWN_SIGN % remaining_of(o)
+			return UNKNOWN_SIGN
 	return UNKNOWN_PLAN
 
 

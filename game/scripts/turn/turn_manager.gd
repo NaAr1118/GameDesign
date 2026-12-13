@@ -369,6 +369,12 @@ func plan_enemy_phase(map: HexMap) -> void:
 	orders_changed.emit()
 
 
+## 적 계획을 직접 정함 (테스트·디버그용). o = null 이면 대기.
+func set_enemy_plan(ch: Character, o: Order) -> void:
+	_enemy_plans[ch] = o
+	orders_changed.emit()
+
+
 func clear_enemy_plans() -> void:
 	_enemy_plans.clear()
 	orders_changed.emit()
@@ -726,21 +732,17 @@ static func orders_of(orders: Array[Order], action_type: Script) -> Array[Order]
 	return result
 
 
-## 탐지 명령의 AttackTracker 입력. 정밀은 오브젝트 지정형, 광역은 자기 중심이라 사거리 0~0 의 '자기 칸' (취소는 행동자 제거뿐).
+## 탐지 명령의 AttackTracker 입력 (I-016): 두 모드 모두 타일 지정형 — 관측수 ↔ 중심 칸 거리 min~max.
 static func detect_orders(orders: Array[Order]) -> Array:
 	var result: Array = []
 	for order in orders:
 		var a := order.action as DetectAction
-		if a.is_wide():
-			result.append({ "attacker": order.actor, "kind": "self", "tile": order.target, "min": 0, "max": 0 })
-		else:
-			result.append({ "attacker": order.actor, "kind": "object", "target": order.target_character,
-					"tile": order.target, "min": a.min_range, "max": a.max_range })
+		result.append({ "attacker": order.actor, "kind": "tile", "tile": order.target, "min": a.min_range, "max": a.max_range })
 	return result
 
 
-## 탐지 적용 (I-011): 광역 = 반경 안 적 전부 기본 단계 −1 (누적 안 함), 정밀 = 대상 0.
-## 행동자가 맵에 없거나 무력화되었으면 무효. 반환: [{ actor, wide, hits: [적] }]
+## 탐지 적용 (I-011 / I-016 지점 스캔): 중심 칸 반경 안 적 전부 — 광역 = 기본 단계 −1 (누적 안 함), 정밀 = 0.
+## 행동자가 맵에 없거나 무력화되었으면 무효. 반환: [{ actor, wide, center, tiles: [맵 안 스캔 칸], hits: [적] }]
 func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
 	var result: Array = []
 	var on_map := map.get_characters()
@@ -748,20 +750,20 @@ func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
 		if not is_instance_valid(o.actor) or not o.actor in on_map or o.actor.is_incapacitated():
 			continue
 		var a := o.action as DetectAction
+		var tiles: Array[Vector2i] = []
+		for t in a.area_tiles(o.target):
+			if map.has_tile(t):
+				tiles.append(t)
 		var hits: Array[Character] = []
-		if a.is_wide():
-			for ch in on_map:
-				if ch.team != o.actor.team and not ch.is_structure() and HexGrid.distance(o.actor.tile, ch.tile) <= a.radius:
-					hits.append(ch)
-					mark_detected(ch, maxi(0, base_security(ch) - 1))
-			for u in uprisings:  # 융기 예고 (I-014): 실제 칸이 반경 안이면 −1 (누적 안 함)
-				if HexGrid.distance(o.actor.tile, u.tile) <= a.radius:
-					var lv := maxi(0, uprising_base_security() - 1)
-					u.mark = lv if int(u.mark) < 0 else mini(int(u.mark), lv)
-		elif is_instance_valid(o.target_character) and o.target_character in on_map:
-			hits.append(o.target_character)
-			mark_detected(o.target_character, 0)
-		result.append({ "actor": o.actor, "wide": a.is_wide(), "hits": hits })
+		for ch in on_map:
+			if ch.team != o.actor.team and not ch.is_structure() and ch.tile in tiles:
+				hits.append(ch)
+				mark_detected(ch, maxi(0, base_security(ch) - 1) if a.is_wide() else 0)
+		for u in uprisings:  # 융기 예고 (I-014): 실제 칸이 스캔 범위 안이면 −1 (누적 안 함)
+			if u.tile in tiles:
+				var lv := maxi(0, uprising_base_security() - 1)
+				u.mark = lv if int(u.mark) < 0 else mini(int(u.mark), lv)
+		result.append({ "actor": o.actor, "wide": a.is_wide(), "center": o.target, "tiles": tiles, "hits": hits })
 	return result
 
 
@@ -829,11 +831,21 @@ static func move_targets(orders: Array[Order]) -> Dictionary:
 
 
 ## 명령 접수 상태의 충돌 예상 칸 (`!` 마커): 칸 → 예상 인원.
+## 적 이동은 보안 0단계 적의 것만 (I-016 — 보이지 않는 정보로 계산하지 않음). 숨겨진 적은 제자리로 계산.
 func predict_collisions(map: HexMap) -> Dictionary:
 	var start := {}
 	for ch in map.get_characters():
 		start[ch] = ch.tile
-	return CollisionResolver.predict_overlaps(start, move_targets(get_all_orders()))
+	return CollisionResolver.predict_overlaps(start, move_targets(visible_orders()))
+
+
+## 플레이어에게 보이는 명령: 아군 명령 + 보안 0단계 적의 계획 (I-016).
+func visible_orders() -> Array[Order]:
+	var result := get_orders()
+	for o in get_enemy_orders():
+		if security_level(o.actor) == 0:
+			result.append(o)
+	return result
 
 
 func _on_character_removed(ch: Character) -> void:

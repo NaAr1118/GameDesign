@@ -196,6 +196,7 @@ func deselect() -> void:
 	target_tiles.clear()
 	map.clear_highlights()
 	map.hide_area_preview()
+	map.hide_scan_preview()
 	gear_picker.close()
 	repair_target = null
 	hint_label.visible = false
@@ -217,13 +218,6 @@ func begin_action(action: CharacterAction) -> void:
 	# 명령은 '행동 버튼을 누른 시점'에 취소된다 (대상 지정을 취소해도 되살아나지 않음)
 	var had_order := turns.get_order(selected) != null
 	turns.cancel_order(selected)
-	if action is DetectAction and (action as DetectAction).is_wide():
-		# 광역 탐지 (I-011): 대상 지정 없이 바로 접수 + 범위를 잠깐 초록으로
-		var wide := action as DetectAction
-		map.flash_tiles(wide.area_tiles(selected.tile), map.repair_line_color)
-		turns.set_order(Order.new(selected, action, selected.tile))
-		deselect()
-		return
 	pending_action = action
 	target_tiles = tiles
 	state = State.TARGETING
@@ -233,7 +227,7 @@ func begin_action(action: CharacterAction) -> void:
 	if action is RepairAction:
 		_hint_base = "%s: 수리할 아군을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	elif action is DetectAction:
-		_hint_base = "%s: 탐지할 적을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+		_hint_base = "%s: 탐지할 중심 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	elif action is InstallAction:
 		_hint_base = "%s: 설치할 빈 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
@@ -260,8 +254,6 @@ func choose_target(hex: Vector2i) -> void:
 		return
 	var target_char: Character = null
 	if pending_action is AttackAction and (pending_action as AttackAction).is_object():
-		target_char = map.get_character_at(hex)
-	elif pending_action is DetectAction:
 		target_char = map.get_character_at(hex)
 	turns.set_order(Order.new(selected, pending_action, hex, target_char))
 	deselect()
@@ -514,7 +506,7 @@ func _refresh_panel() -> void:
 
 func _on_orders_changed() -> void:
 	var lines := OrderView.player_lines(turns.get_orders())
-	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs, lines.installs)
+	map.set_order_arrows(lines.moves, turns.predict_collisions(map), lines.attacks, lines.repairs, lines.installs, lines.scans)
 	_show_enemy_plans()
 	_refresh_charges()
 	var ups := OrderView.uprising_items(map, turns)
@@ -622,9 +614,18 @@ func _on_hovered_tile_changed(hex: Vector2i, has_tile: bool) -> void:
 	_update_friendly_fire_hint(hex)
 
 
+## 탐지 대상 지정 중 사거리 안 칸에 마우스 → 그 칸 중심 스캔 범위 미리보기 (I-016). 그 밖에는 숨김.
+func _update_scan_preview(hex: Vector2i) -> void:
+	if state == State.TARGETING and pending_action is DetectAction and hex in target_tiles:
+		map.show_scan_preview(hex, (pending_action as DetectAction).radius)
+	else:
+		map.hide_scan_preview()
+
+
 ## 공격 대상 지정 중 사거리 안 아군 칸에 마우스 → 안내 문구에 경고 한 줄.
 ## 범위형이면 마우스 아래 칸 중심으로 범위 미리보기(주황) + 범위 안 아군 검사.
 func _update_friendly_fire_hint(hex: Vector2i) -> void:
+	_update_scan_preview(hex)
 	if state != State.TARGETING:
 		map.hide_area_preview()
 		return

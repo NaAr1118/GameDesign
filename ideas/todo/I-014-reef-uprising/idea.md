@@ -3,7 +3,7 @@
 - 상태: 📝 todo
 - 작성: 2026-12-13 (아이디어 세션)
 - 관련 시스템: [보안 단계 · 탐지](../../../design/systems/security.md), [턴 / 명령 접수](../../../design/systems/turn.md), [충돌](../../../design/systems/collision.md), [헥사 맵](../../../design/systems/hex_map.md)
-- 관련 아이디어: [I-013](../../done/I-013-objects-structures-reef/idea.md) (**선행** — 암초 구조물), [I-016](../I-016-security-detection-revision/idea.md) (**선행** — 지점 스캔 탐지)
+- 관련 아이디어: [I-013](../../done/I-013-objects-structures-reef/idea.md) (**선행** — 암초 구조물), [I-016](../../done/I-016-security-detection-revision/idea.md) (**선행** — 지점 스캔 탐지)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도
@@ -46,7 +46,7 @@
 | 시기 (남은 페이즈) | 숨김 | 공개 |
 | 정확한 칸 | 숨김 | 공개 |
 
-- **탐지 조건** ([I-016](../I-016-security-detection-revision/idea.md)): 광역·정밀 탐지의 스캔 범위에 **실제 칸**이 들어 있고, 그 순간 잠복이 **3 이하**(솟기 3페이즈 전부터)면 감지된다. 다음 명령 단계부터 시기와 정확한 칸이 보이고 융기할 때까지 유지된다.
+- **탐지 조건** ([I-016](../../done/I-016-security-detection-revision/idea.md)): 광역·정밀 탐지의 스캔 범위에 **실제 칸**이 들어 있고, 그 순간 잠복이 **3 이하**(솟기 3페이즈 전부터)면 감지된다. 다음 명령 단계부터 시기와 정확한 칸이 보이고 융기할 때까지 유지된다.
 - 잠복이 4 이상일 때 스캔에 걸려도 감지되지 않는다 (아직 징후가 없음). 다음 페이즈에 다시 스캔해야 한다.
 - 스캔했는데 감지되지 않으면 아무 표시도 없다.
 - 보안 단계(`?security`)와 전투 보정은 환경 위협에 쓰지 않는다 (기본값).
