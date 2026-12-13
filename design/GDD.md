@@ -29,8 +29,8 @@
 | 컨셉 · 세계관 (알바트로스) | [concept.md](concept.md) | ✅ 반영 (명칭) | R-020 |
 | 헥사 타일맵 | [systems/hex_map.md](systems/hex_map.md) | ✅ 구현 | R-002, R-003 |
 | 캐릭터 | [systems/character.md](systems/character.md) | ✅ 구현 | R-002, R-003, R-010 |
-| 오브젝트 · 구조물 (암초) | [systems/objects.md](systems/objects.md) | ✅ 구현 | R-028 |
-| 환경 이벤트 (암초 융기) | [systems/environment.md](systems/environment.md) | ✅ 구현 | R-029 |
+| 오브젝트 · 구조물 (암초) | [systems/objects.md](systems/objects.md) | ✅ 구현 | R-029 |
+| 환경 이벤트 (암초 융기) | [systems/environment.md](systems/environment.md) | ✅ 구현 | R-030 |
 | 캐릭터 선택 / 정보 패널 | [systems/selection.md](systems/selection.md) | ✅ 구현 | R-003, R-008, R-009, R-021 |
 | 행동 (이동) | [systems/actions.md](systems/actions.md) | ✅ 구현 | R-003, R-005, R-010 |
 | 턴 · 페이즈 / 명령 접수 | [systems/turn.md](systems/turn.md) | ✅ 구현 | R-005, R-007, R-010, R-023 |
@@ -38,7 +38,7 @@
 | 장비 / 공격·피격 (HP) | [systems/combat.md](systems/combat.md) | ✅ 구현 | R-015, R-017, R-018, R-019, R-020 |
 | 적 행동 (예고형) | [systems/enemy_ai.md](systems/enemy_ai.md) | ✅ 구현 | R-016 |
 | 적 정보 보안 단계 · 탐지 | [systems/security.md](systems/security.md) | ✅ 구현 | R-024 |
-| 캐릭터 역할군 | [systems/roles.md](systems/roles.md) | ✅ 구현 | R-025, R-030 |
+| 캐릭터 역할군 | [systems/roles.md](systems/roles.md) | ✅ 구현 | R-025, R-031 |
 | 승리 / 패배 | [systems/game_end.md](systems/game_end.md) | ✅ 구현 | R-014 |
 | 디버그 / 성능 도구 | [systems/debug_tools.md](systems/debug_tools.md) | ✅ 구현 | R-004 |
 | 빌드 정보 표시 (좌하단) | [systems/prototype.md](systems/prototype.md) | ✅ 구현 | R-001 |

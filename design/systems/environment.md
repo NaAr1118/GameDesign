@@ -1,7 +1,7 @@
 # 환경 이벤트 (암초 융기)
 
 - 상태: ✅ 구현
-- 관련 요청: R-029 (아이디어 [I-014](../../ideas/done/I-014-reef-uprising.md))
+- 관련 요청: R-030 (아이디어 [I-014](../../ideas/done/I-014-reef-uprising.md))
 - 코드: `game/scripts/turn/turn_manager.gd` (`plan_uprising`, `uprising_level`, `_raise_reefs`, 탐지), `game/scripts/ui/order_view.gd` (`uprising_items`, 징후·호버 글자),
   `game/scripts/hex/hex_map.gd` (`set_uprisings`, UprisingFills·Uprisings 레이어, `add_stacked`), `game/scripts/main.gd` (`_show_uprisings`, 징후 글자, `?uprising=0`)
 - 테스트: `game/tests/test_uprising.gd`
@@ -66,4 +66,4 @@
 
 | 날짜 | 요청 | 내용 |
 |---|---|---|
-| 2026-12-13 | R-029 | 최초 구현: 페이즈 1 예고 → 페이즈 3 융기, 최대 4개, 보안 1단계 기본 표시(7칸 위험 범위)·0단계 점선·2단계 징후 글자, 광역 탐지 −1, `?uprising=0` |
+| 2026-12-13 | R-030 | 최초 구현: 페이즈 1 예고 → 페이즈 3 융기, 최대 4개, 보안 1단계 기본 표시(7칸 위험 범위)·0단계 점선·2단계 징후 글자, 광역 탐지 −1, `?uprising=0` |

@@ -1,16 +1,28 @@
 # 아이디어 목록
 
-앞으로 구현할 아이디어 문서. `/brainstorm`(아이디어 세션)에서 작성하고, `/programming`(구현 세션)에서 구현한다.
+앞으로 구현할 아이디어. 흐름은 **기획 → 구현 계획 → 구현**.
+`/brainstorm`(아이디어 세션)이 기획과 구현 계획을 쓰고, `/programming`(구현 세션)이 구현 계획만 보고 구현한다.
 
-- `todo/` — 구현 대기. 아이디어 세션에서 확정된 문서.
+아이디어 하나 = 폴더 하나:
+
+| 파일 | 내용 | 누가 읽나 |
+|---|---|---|
+| `I-NNN-이름/idea.md` | 기획 — 의도, 규칙, 결정 사항, 충돌 검증, 완료 기준 | 사람 |
+| `I-NNN-이름/plan.md` | 구현 계획 — 바꿀 코드, 기획서에 반영할 문안, 테스트, 웹 검증 시나리오 | 구현 세션 |
+
+- `todo/` — 구현 대기. 아이디어 세션에서 확정된 것.
 - `done/` — 구현 완료. 구현 중 결정·변경된 내용을 반영한 최종본.
+- I-012 까지의 done 은 예전 형식(단일 파일, 계획서 없음). I-013~I-016 은 계획서가 있다. 권장 구현 순서: I-013 → I-016 → I-014 → I-015.
 - 현재 게임의 실제 동작은 [`design/`](../design/GDD.md) 기획서를 본다. (아이디어 = 계획, 기획서 = 구현 결과)
 
 ## 구현 대기 (todo)
 
-| ID | 제목 | 관련 시스템 | 작성일 |
-|---|---|---|---|
-| (없음) | | | |
+| ID | 제목 | 관련 시스템 | 작성일 | 계획서 |
+|---|---|---|---|---|
+| [I-013](todo/I-013-objects-structures-reef/idea.md) | 오브젝트 · 구조물 · 암초 | 캐릭터, 공격, 충돌, 선택 | 2026-12-13 | [plan](todo/I-013-objects-structures-reef/plan.md) |
+| [I-014](todo/I-014-reef-uprising/idea.md) | 환경 특성: 암초 융기 — I-013·I-016 선행 | 보안·탐지, 턴, 충돌 | 2026-12-13 | [plan](todo/I-014-reef-uprising/plan.md) |
+| [I-015](todo/I-015-interceptor-turret/idea.md) | 주시자 설치물: 요격기 — I-013·I-016 선행 | 역할군, 공격, 적 행동, 충돌 | 2026-12-13 | [plan](todo/I-015-interceptor-turret/plan.md) |
+| [I-016](todo/I-016-security-detection-revision/idea.md) | 보안 단계 · 탐지 보완 (`!` 누출 수정, 2단계 시기 숨김, 지점 스캔 탐지) | 보안·탐지, 충돌 | 2026-12-13 | [plan](todo/I-016-security-detection-revision/plan.md) |
 
 ## 구현 완료 (done)
 
@@ -28,6 +40,3 @@
 | [I-010](done/I-010-steps-and-charge-actions.md) | 턴 · 페이즈 구조 (한 턴 9페이즈) · 충전 행동 | R-023 | #72 | 2026-12-12 |
 | [I-011](done/I-011-enemy-info-security-detection.md) | 적 정보 보안 단계 · 탐지 (관측수) | R-024 | #77 | 2026-12-12 |
 | [I-012](done/I-012-character-roles.md) | 캐릭터 역할군 (청소부 · 와해꾼 · 수선인 · 주시자) | R-025 | #78 | 2026-12-12 |
-| [I-013](done/I-013-objects-structures-reef.md) | 오브젝트 · 구조물 · 암초 | R-028 | #86 | 2026-12-13 |
-| [I-014](done/I-014-reef-uprising.md) | 환경 이벤트: 암초 융기 | R-029 | #87 | 2026-12-13 |
-| [I-015](done/I-015-interceptor-turret.md) | 주시자 설치물: 요격기 | R-030 | #88 | 2026-12-13 |

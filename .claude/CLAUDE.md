@@ -10,11 +10,12 @@ Godot 4.8 헥사 타일 턴제 웹 게임. 사용자가 아이디어를 내고 C
 ## 세션 종류 (스킬)
 
 세션 첫머리에 사용자가 세션의 성격을 정한다. 한 세션은 한 가지 역할만 한다.
+작업 흐름은 **기획 → 구현 계획 → 구현**. 기획과 구현 계획은 아이디어 세션, 구현은 구현 세션이 맡는다.
 
 | 명령 | 세션 | 하는 일 | 지침 |
 |---|---|---|---|
-| `/brainstorm` | 아이디어 세션 | 아이디어를 구체화하고 기존 시스템과의 충돌을 검증해 `ideas/todo/` 에 저장. **게임 코드는 건드리지 않음** | `.claude/skills/brainstorm/SKILL.md` |
-| `/programming` | 구현 세션 | 채팅 요청 또는 `ideas/todo/` 의 아이디어를 구현 → 검수 → 아이디어 문서를 `ideas/done/` 으로 이동 | `.claude/skills/programming/SKILL.md` |
+| `/brainstorm` | 아이디어 세션 | 아이디어를 구체화하고 기존 시스템과의 충돌을 검증한 뒤, **구현 계획서**까지 써서 `ideas/todo/I-NNN-이름/` 에 저장 (`idea.md` + `plan.md`). **게임 코드는 건드리지 않음** | `.claude/skills/brainstorm/SKILL.md` |
+| `/programming` | 구현 세션 | 채팅 요청 또는 todo 아이디어의 **`plan.md` 만 보고** 구현 → 검수 → 아이디어 폴더를 `ideas/done/` 으로 이동 | `.claude/skills/programming/SKILL.md` |
 
 - 스킬 없이 기능 구현 요청이 오면 `/programming` 규칙을 따른다.
 - 스킬 없이 "이런 거 어때?" 같은 아이디어 논의가 오면 `/brainstorm` 을 쓸지 사용자에게 제안한다.
@@ -24,18 +25,20 @@ Godot 4.8 헥사 타일 턴제 웹 게임. 사용자가 아이디어를 내고 C
 
 **작업 방식 파일** (게임과 무관, 이 폴더에만 둔다)
 - `.claude/CLAUDE.md` — 이 문서 (모든 세션이 자동으로 읽음)
-- `.claude/skills/brainstorm/` — 아이디어 세션 지침 + 아이디어 문서 양식(`idea_template.md`)
+- `.claude/skills/brainstorm/` — 아이디어 세션 지침 + 양식(`idea_template.md` 기획, `plan_template.md` 구현 계획)
 - `.claude/skills/programming/` — 구현 세션 지침
 
 **프로젝트 파일**
 - `game/` — Godot 프로젝트 (project.godot, scenes/, scripts/, assets/, tests/)
 - `build/web/` — 커밋되는 웹 빌드 결과물 (직접 수정 금지, `tools/build_web.sh` 로만 생성)
 - `design/` — 기획서 = **현재 구현된 상태**. `GDD.md`(개요·시스템 목록), `REQUESTS.md`(요청 이력), `systems/*.md`(시스템별 상세)
-- `ideas/` — 아이디어 = **앞으로 구현할 것**. `todo/`(구현 대기), `done/`(구현 완료, 결정 사항 반영본), `README.md`(목록)
+- `ideas/` — 아이디어 = **앞으로 구현할 것**. 아이디어 하나 = 폴더 하나 (`I-NNN-이름/idea.md` 기획, `plan.md` 구현 계획).
+  `todo/`(구현 대기), `done/`(구현 완료, 결정 사항 반영본), `README.md`(목록). I-012 까지의 done 은 예전 단일 파일 형식.
 - `tools/` — install_godot.sh, run_tests.sh, build_web.sh, verify_web.js(입력 시나리오·상태 검사·연출 프레임), perf_web.js(구간별 프레임 측정, `perf_baseline.json` 기준값과 비교)
 - `.github/workflows/deploy-pages.yml` — build/web 변경 시 gh-pages 브랜치로 배포
 
 `design/` 과 `ideas/` 의 차이: 아이디어 문서는 '계획', 기획서는 '실제 구현 결과'. 구현이 끝나면 기획서가 정답이다.
+`plan.md` 는 구현 세션을 위한 문서: 바꿀 코드 지점, **기획서에 반영할 문안**, 테스트, 웹 검증 시나리오를 담아 구현 세션이 기획서를 두루 읽지 않게 한다.
 
 ## 세션 시작 시 (공통)
 
@@ -50,9 +53,9 @@ Godot 4.8 헥사 타일 턴제 웹 게임. 사용자가 아이디어를 내고 C
 
 ## 기능 구현 절차 (구현 세션에서 매번)
 
-1. **요청 기록**: `design/REQUESTS.md` 에 새 ID(R-NNN)로 행 추가(상태 🚧). 아이디어 문서 기반이면 내용에 아이디어 ID(I-NNN)를 적는다.
+1. **요청 기록**: `design/REQUESTS.md` 에 새 ID(R-NNN)로 행 추가(상태 🚧). 아이디어 기반이면 내용에 아이디어 ID(I-NNN)를 적는다.
    테스트 피드백으로 인한 수정도 새 ID 로 기록하고 원 요청 ID 를 내용에 적는다.
-2. **기획 반영** (기록은 한 곳에 몰아서):
+2. **기획 반영** (기록은 한 곳에 몰아서). 아이디어 기반이면 `plan.md` 의 "기획서 변경" 문안을 그대로 반영하고 구현 중 달라진 것만 고친다:
    - **주 문서** 하나(가장 많이 바뀌는 시스템 문서 `design/systems/<name>.md`, 새 시스템이면 `_TEMPLATE.md` 복사)에
      *구현될 실제 동작·수치*를 쓰고 변경 이력에 행을 추가한다.
    - 다른 관련 시스템 문서는 **그 문서에 적힌 규칙·수치가 실제로 틀리게 된 줄만** 고친다. 변경 이력 행은 넣지 않는다

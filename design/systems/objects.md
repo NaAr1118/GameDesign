@@ -1,7 +1,7 @@
 # 오브젝트 · 구조물
 
 - 상태: ✅ 구현
-- 관련 요청: R-028 (아이디어 [I-013](../../ideas/done/I-013-objects-structures-reef.md))
+- 관련 요청: R-029 (아이디어 [I-013](../../ideas/done/I-013-objects-structures-reef.md))
 - 코드: `game/scripts/units/structure.gd` (구조물, `Character` 상속), `game/scripts/units/character.gd` (오브젝트 공통: 칸 점유·부위·`is_fixed`·`crash_damage`),
   `game/scripts/units/equipment.gd` (부위 `reef_body`), `game/scripts/turn/collision_resolver.gd` (고정·충돌 피해), `game/scripts/turn/turn_manager.gd` (충돌 피해 적용·구조물 제거),
   `game/scripts/main.gd` (`place_structure`, `?reef=`, 구조물 선택), `game/scripts/ui/order_view.gd` (호버 글자), `game/scripts/ui/status_panel.gd` (패널)
@@ -89,4 +89,4 @@
 
 | 날짜 | 요청 | 내용 |
 |---|---|---|
-| 2026-12-13 | R-028 | 최초 구현: 오브젝트 공통(Character)·구조물(Structure), 중립 소속, 고정·충돌 피해, 암초(몸체 6), `?reef=`, 구조물 호버·패널 |
+| 2026-12-13 | R-029 | 최초 구현: 오브젝트 공통(Character)·구조물(Structure), 중립 소속, 고정·충돌 피해, 암초(몸체 6), `?reef=`, 구조물 호버·패널 |

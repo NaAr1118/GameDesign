@@ -1,7 +1,7 @@
 # 캐릭터 역할군
 
 - 상태: ✅ 구현
-- 관련 요청: R-025 (아이디어 [I-012](../../ideas/done/I-012-character-roles.md)), R-030 (아이디어 [I-015](../../ideas/done/I-015-interceptor-turret.md) — 주시자 설치물 요격기)
+- 관련 요청: R-025 (아이디어 [I-012](../../ideas/done/I-012-character-roles.md)), R-031 (아이디어 [I-015](../../ideas/done/I-015-interceptor-turret.md) — 주시자 설치물 요격기)
 - 코드: `game/scripts/units/character.gd` (`ROLE`·`ROLE_NAMES`·`ROLE_COLORS`, 역할 색 점), `game/scripts/units/equipment.gd` (`role`, 새 장비), `game/scripts/actions/leap_action.gd` (도약), `game/scripts/turn/enemy_ai.gd` (역할별 AI), `game/scripts/turn/collision_resolver.gd` (`approx_direction`), `game/scripts/ui/status_panel.gd` (역할 줄), `game/scripts/actions/install_action.gd` (요격기 설치), `game/scripts/units/structure.gd` (요격기), `game/scripts/turn/turn_manager.gd` (`_install_turrets`, `compute_intercepts`)
 - 테스트: `game/tests/test_roles.gd`, `game/tests/test_turret.gd` (요격기) (기존 테스트는 `game/tests/game_test.gd` 의 `GameTest`(`classic = true`) 로 역할군 이전 배치를 씀)
 
@@ -123,4 +123,4 @@
 | 날짜 | 요청 | 내용 |
 |---|---|---|
 | 2026-12-12 | R-025 | 최초 구현 (I-012): 4역할군·색, 역할 전용/공용 장비, 도약 부츠·도약 다리(도약 1~2)·절단(1페이즈 2)·수복 팔, 돌격수 와해꾼(톱날검 뺌)·파수기 개조·새 적 유적 수복기(10, 4), 와해꾼·수선인 AI, 패널 역할 줄·호버·색 점·도약 화살표 호 |
-| 2026-12-13 | R-030 | 주시자 설치물 요격기 (I-015): 관측수 가죽 비행복 → 요격기 키트(HP 8), 요격기 설치(충전 2·인접 빈 칸·설치자마다 1대), 요격기(자동 요격 시스템 2, 충돌력 1, 페이즈 종료 거리 2 적 1명 피해 2), 적 AI 요격기 공격·도약, 정비공 수리 |
+| 2026-12-13 | R-031 | 주시자 설치물 요격기 (I-015): 관측수 가죽 비행복 → 요격기 키트(HP 8), 요격기 설치(충전 2·인접 빈 칸·설치자마다 1대), 요격기(자동 요격 시스템 2, 충돌력 1, 페이즈 종료 거리 2 적 1명 피해 2), 적 AI 요격기 공격·도약, 정비공 수리 |

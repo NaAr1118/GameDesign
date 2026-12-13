@@ -2,8 +2,9 @@
 
 - 상태: 📝 todo
 - 작성: YYYY-MM-DD (아이디어 세션)
-- 관련 시스템: [시스템 이름](../../design/systems/xxx.md)
-- 관련 아이디어: 없음
+- 관련 시스템: [시스템 이름](../../../design/systems/xxx.md)
+- 구현 계획: [plan.md](plan.md)
+- 관련 아이디어: 없음 (있으면 `[I-NNN](../I-NNN-이름/idea.md)`)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도
