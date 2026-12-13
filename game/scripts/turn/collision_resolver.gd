@@ -18,8 +18,6 @@ const REMOVE_HITS := 5
 const SIDE_TURNS: Array[int] = [-1, 1]
 ## 3차 이상 빈 칸 탐색: 원래 방향에 가까운 순. 같은 묶음 안의 두 칸은 랜덤 순서
 const NEAR_GROUPS: Array = [[0], [-1, 1], [-2, 2], [3]]
-## 고정(I-013) 오브젝트의 충돌력 — 누구와 부딪혀도 이긴다 (밀리지 않음)
-const FIXED_POWER := 1 << 20
 
 var _tiles: Dictionary
 var _rng: RandomNumberGenerator
@@ -33,12 +31,17 @@ var _removed: Array = []
 var _events: Array = []
 var _hit_log: Array = []  # 연쇄별 마지막 충돌 횟수
 var _chain := 0
-var _fixed: Dictionary = {}  # key → true: 고정 (밀리지 않음, 충돌 횟수로 제거되지 않음, I-013)
+var _fixed: Dictionary = {}  # key → true: 고정 — 충돌력은 보통 비교, 져서 밀려나야 하면 제거 (I-013, I-017 새 고정 규칙)
+var _fixed_hp: Dictionary = {}  # 고정 key → 남은 체력 (제거시킨 승자가 받는 피해)
 var _crash: Dictionary = {}  # key → 충돌 1회마다 상대에게 주는 피해 (I-013)
 var _crash_log: Array = []   # [{ target, source, amount, chain }]
 var _front: Dictionary = {}  # 사슬 (I-017 거대 생명체): 뒤 부위 key → 앞 부위 key
 var _rear: Dictionary = {}   # 앞 부위 key → 뒤 부위 key
 var _depth := 0              # 사슬 처리 재귀 깊이 (무한 반복 방지)
+var _rigid: Dictionary = {}  # 강체 (I-017 2부): 칸 key → 생명체 id (모양 전체가 함께 밀림)
+var _entry: Dictionary = {}  # 강체 칸 key → 이번 이동의 진입 방향 (게걸음)
+var _rigid_pushed: Dictionary = {}  # 이번 연쇄에서 이미 밀린 강체 생명체 id → true (두 번째부터 버팀)
+var _bash_wins: Array = []   # 새 밀치기에서 이긴 [공격자, 대상]
 ## 사슬 처리 재귀 한도 (넘으면 그 자리에서 멈춤)
 const CHAIN_DEPTH_LIMIT := 40
 
@@ -55,13 +58,19 @@ const CHAIN_DEPTH_LIMIT := 40
 ##   bump    {char, other, from, to, wall} 막힘 (I-002 부터 벽 충돌은 없음 → wall 은 항상 false)
 ##   slide   {char, from, to}       1칸 밀려 이동
 ##   remove  {char}                 충돌 5회 → 제거
+##   crumble {char, by}             고정 오브젝트가 져서 밀려나야 함 → 제거 (I-017 새 고정 규칙, by = 승자 또는 null)
+##   bash    {char, other, from, to, win} 새 밀치기 (resolve_pushes): 공격자가 대상 칸에 들어가 충돌 후 제자리로
 ## rng: 밀림 방향의 랜덤 선택용. 없으면 매번 새로 섞은 난수 (테스트는 시드를 고정해 넘긴다).
-## effects (I-013 오브젝트 지속 효과): { "fixed": {key: true}, "crash": {key: 피해} }
-##   고정 — 충돌하면 상대가 충돌력과 무관하게 진다. 밀리지 않고 충돌 횟수로 제거되지 않는다
+## effects (I-013 오브젝트 지속 효과): { "fixed": {key: true}, "crash": {key: 피해}, "fixed_hp": {key: 남은 체력} }
+##   고정 — 충돌력은 보통 비교 (I-017 새 고정 규칙). 이기면 그 자리, 져서 밀려나야 하면 밀리지 않고 **제거**되고
+##          이긴 쪽이 남은 체력만큼 피해 (crash 기록에 crumble: true, 그 충돌의 보통 충돌 피해는 없음). 충돌 횟수로 제거되지 않음
 ##   충돌 피해 — 충돌 1회마다 상대에게 피해. 결과의 "crash": [{ target, source, amount, chain }] (적용은 공격 판정 때)
 ## effects.chain (I-017 거대 생명체, 사슬형): { 뒤 부위 key: 앞 부위 key }. 같은 생명체 부위끼리는 충돌하지 않고
 ##   ① 휘어지는 밀림 (앞 부위 이웃 칸 중 밀림 방향에 가까운 칸) ② 따라오기 (앞 부위가 떠난 칸으로) ③ 양보 (앞 부위가 들어오면 비켜남).
 ##   사슬 부위는 충돌 횟수로 제거되지 않는다. 기획: design/systems/giant.md
+## effects.rigid (I-017 2부, 강체형): { 칸 key: 생명체 id }, effects.entry_dir: { 칸 key: 진입 방향 }.
+##   지면 모양 전체가 같은 방향으로 1칸 (맵 밖이면 양옆 앞, 안 되면 버팀). 한 연쇄에 한 번만 밀리고 그다음은 버팀
+##   (그 칸의 상대가 대신 반대 방향으로 밀림). 새 칸의 상대와는 충돌 1회 후 상대가 밀림
 static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary,
 		rng: RandomNumberGenerator = null, effects: Dictionary = {}) -> Dictionary:
 	var r := CollisionResolver.new()
@@ -73,10 +82,12 @@ static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, t
 	return r._resolve(start, targets, power, tiles)
 
 
-## 밀침 처리 (공격의 밀쳐내기): 겹침 없는 배치에서 pushes 를 순서대로, 하나당 연쇄 하나로 밀림 절차 적용.
+## 새 밀치기 (I-017): 겹침 없는 배치에서 pushes 를 순서대로, 하나당 연쇄 하나.
+## 공격자가 대상 칸에 들어가 **충돌 1회** (양쪽 충돌 횟수 1, 충돌 피해) → 공격자는 언제나 제자리.
+## 비교: 공격자 기본 충돌력 + ARRIVAL_BONUS vs 대상 충돌력 (동점이면 대상 승).
+## 이기면 대상이 방향대로 밀림 (사슬·강체 규칙, 고정이면 제거 + 공격자가 남은 체력 피해) → 결과 "bash_wins": [[공격자, 대상]].
 ## positions: key → 칸, arrived: key → 이동 명령으로 도착한 칸 (그 칸에 있으면 충돌력 보너스),
-## pushes: [[key, 방향 인덱스]]. 이미 제거된 key 는 건너뜀. 반환 형식은 resolve 와 같음 (overlap 이벤트 없음).
-## 고정 오브젝트는 밀치기로 밀리지 않는다 (I-013, 밀침 건너뜀).
+## pushes: [[대상 key, 방향 인덱스, 공격자 key]]. 대상·공격자가 없으면 건너뜀. 반환 형식은 resolve 와 같음 (+ bash_wins).
 static func resolve_pushes(positions: Dictionary, arrived: Dictionary, pushes: Array, power: Dictionary,
 		tiles: Dictionary, rng: RandomNumberGenerator = null, effects: Dictionary = {}) -> Dictionary:
 	var r := CollisionResolver.new()
@@ -95,12 +106,13 @@ static func resolve_pushes(positions: Dictionary, arrived: Dictionary, pushes: A
 			r._arrived[key] = arrived[key]
 	for p: Array in pushes:
 		var key: Variant = p[0]
-		if not r._pos.has(key) or r._fixed.has(key):
+		var attacker: Variant = p[2] if p.size() > 2 else null
+		if not r._pos.has(key) or attacker == null or not r._pos.has(attacker):
 			continue
 		r._chain += 1
 		r._hits.clear()
-		r._arrived.erase(key)
-		r._push(key, int(p[1]))
+		r._rigid_pushed.clear()
+		r._bash(attacker, key, int(p[1]))
 		r._hit_log.append(r._hits.duplicate())
 	return r._result()
 
@@ -152,6 +164,9 @@ static func approx_direction(from: Vector2i, to: Vector2i) -> int:
 func _set_effects(effects: Dictionary) -> void:
 	_fixed = effects.get("fixed", {})
 	_crash = effects.get("crash", {})
+	_fixed_hp = effects.get("fixed_hp", {})
+	_rigid = effects.get("rigid", {})
+	_entry = effects.get("entry_dir", {})
 	_front = effects.get("chain", {})
 	_rear = {}
 	for r in _front:
@@ -189,12 +204,14 @@ func _result() -> Dictionary:
 		if _is_arrival(key):
 			arrived[key] = _arrived[key]
 	return { "positions": _pos.duplicate(), "removed": _removed.duplicate(), "events": _events.duplicate(),
-			"hits": _hit_log.duplicate(), "arrived": arrived, "crash": _crash_log.duplicate() }
+			"hits": _hit_log.duplicate(), "arrived": arrived, "crash": _crash_log.duplicate(),
+			"bash_wins": _bash_wins.duplicate() }
 
 
 func _resolve_tile(tile: Vector2i) -> void:
 	_chain += 1
 	_hits.clear()
+	_rigid_pushed.clear()
 	var group: Array = _occ[tile].duplicate()
 	# 사슬 (I-017): 앞 부위가 같은 칸에 있는 뒤 부위는 충돌에서 빠지고, 해소 뒤 양보한다
 	var yielders: Array = group.filter(func(k: Variant) -> bool:
@@ -214,10 +231,6 @@ func _resolve_group(tile: Vector2i, group: Array) -> void:
 	_emit({ "type": "overlap", "tile": tile, "chars": group.duplicate() })
 	for key in group:
 		_hit(key)  # 첫 충돌이므로 제거될 수 없음
-	for a in group:  # 충돌 피해 (I-013): 겹친 전원이 서로 한 번씩 부딪힘
-		for b in group:
-			if a != b:
-				_crash_hit(a, b)
 	# ② 칸 주인: 충돌력 최고 1명. 동점이면 원래 캐릭터, 도착끼리 동점이면 주인 없음
 	var ranked := group.duplicate()
 	ranked.sort_custom(_stronger)
@@ -225,19 +238,29 @@ func _resolve_group(tile: Vector2i, group: Array) -> void:
 	var top = ranked[0]
 	if _power(top) > _power(ranked[1]) or not _is_arrival(top):
 		owner = top
+	for a in group:  # 충돌 피해 (I-013): 겹친 전원이 서로 한 번씩 부딪힘 (부서지는 고정 → 주인은 남은 체력 피해로 대신)
+		for b in group:
+			if a != b and not (a == owner and _fixed.has(b)):
+				_crash_hit(a, b)
 	# ③ 진 캐릭터의 밀림 방향
 	var owner_dir := -1
 	if owner != null and _is_arrival(owner):
-		owner_dir = approx_direction(_start[owner], tile)
+		owner_dir = _entry_dir(owner, tile)
 	# ④ 처리 순서: 기본 충돌력 높은 순 → 출발 칸 (행, 열) 순
 	var losers := group.filter(func(k: Variant) -> bool: return k != owner)
 	losers.sort_custom(_loser_before)
 	for key in losers:
 		if not _pos.has(key) or _pos[key] != tile:
 			continue  # 앞선 연쇄로 이미 제거·이동됨
+		if _fixed.has(key):
+			_crumble(key, owner)  # 새 고정 규칙: 져서 밀려나야 하는 고정 → 제거
+			continue
 		var dir := owner_dir
 		if dir < 0:
-			dir = approx_direction(tile, _start[key])  # 자기 진입 방향의 반대 (출발 칸 쪽)
+			# 자기 진입 방향의 반대 (출발 칸 쪽). 강체 칸은 게걸음 진입 방향의 반대
+			dir = posmod(int(_entry[key]) + 3, 6) if _entry.has(key) else approx_direction(tile, _start[key])
+		if dir < 0 and _rigid.has(key) and _pos.has(_rigid[key]) and _pos[_rigid[key]] != tile:
+			dir = approx_direction(tile, _pos[_rigid[key]])  # 제자리 겹침의 강체: 몸 중심 쪽으로 (그 칸을 비우도록)
 		if dir < 0:
 			dir = _rng.randi_range(0, 5)  # 제자리에서 겹침 (그 칸에 암초가 솟음 등, I-014): 무작위 방향
 		_arrived.erase(key)
@@ -250,7 +273,11 @@ func _resolve_group(tile: Vector2i, group: Array) -> void:
 ## 3차 이상: 인접 6칸 중 빈 칸을 원래 방향에 가까운 순(같은 거리 두 칸은 랜덤)으로 → 없으면
 ##           인접 캐릭터 중 **랜덤** 하나와 충돌. 이기면 들어가고 그 캐릭터가 연쇄로 밀림, 지면 다시 고름 (5회째 제거)
 func _push(key: Variant, dir: int) -> void:
-	if _front.has(key) and _pos.has(_front[key]):
+	if _fixed.has(key):
+		_crumble(key, null)  # 고정은 밀리지 않고 제거 (승자를 아는 곳은 미리 _crumble 을 부름)
+	elif _rigid.has(key):
+		_rigid_push(_rigid[key], dir, _pos[key])
+	elif _front.has(key) and _pos.has(_front[key]):
 		_chain_push(key, dir)
 	else:
 		_free_push(key, dir)
@@ -337,9 +364,11 @@ func _nearest_empty(key: Variant, from: Vector2i, dir: int) -> int:
 func _collide(key: Variant, y: Variant, from: Vector2i, to: Vector2i, di: int) -> bool:
 	var x_dead := _hit(key)
 	var y_dead := _hit(y)
-	_crash_hit(key, y)
+	var win := int(_base[key]) > _power(y)
+	if not (win and _fixed.has(y)):  # 부서지는 고정의 충돌 피해 대신 남은 체력 피해 (_crumble)
+		_crash_hit(key, y)
 	_crash_hit(y, key)
-	if not _fixed.has(y) and (_fixed.has(key) or int(_base[key]) > _power(y)):
+	if win:
 		_emit({ "type": "clash", "char": key, "other": y, "from": from, "to": to })
 		if y_dead:
 			_remove(y)
@@ -353,7 +382,10 @@ func _collide(key: Variant, y: Variant, from: Vector2i, to: Vector2i, di: int) -
 		for r in rest:
 			if _pos.has(r) and _pos[r] == to:
 				_arrived.erase(r)
-				_push(r, di)
+				if _fixed.has(r):
+					_crumble(r, key)
+				else:
+					_push(r, di)
 		if _pos.has(key) and _pos[key] == to:
 			_after_move(key, from)
 		return true
@@ -374,8 +406,6 @@ func _others_at(hex: Vector2i, key: Variant) -> Array:
 
 
 func _power(key: Variant) -> int:
-	if _fixed.has(key):
-		return FIXED_POWER
 	var p: int = _base[key]
 	if _is_arrival(key):
 		p += ARRIVAL_BONUS
@@ -389,7 +419,7 @@ func _is_arrival(key: Variant) -> bool:
 ## 충돌 1회. 제거 횟수에 도달하면 true (고정 오브젝트는 제거되지 않음).
 func _hit(key: Variant) -> bool:
 	_hits[key] = _hits.get(key, 0) + 1
-	return _hits[key] >= REMOVE_HITS and not _fixed.has(key) and not _in_chain(key)
+	return _hits[key] >= REMOVE_HITS and not _fixed.has(key) and not _in_chain(key) and not _rigid.has(key)
 
 
 ## 충돌 피해 (I-013): victim 이 source 와 한 번 부딪힘 → source 의 충돌 피해만큼 기록.
@@ -437,6 +467,8 @@ func _stronger(a: Variant, b: Variant) -> bool:
 		return _power(a) > _power(b)
 	if _is_arrival(a) != _is_arrival(b):
 		return not _is_arrival(a)
+	if _fixed.has(a) != _fixed.has(b):
+		return _fixed.has(a)  # 같은 칸에서 시작한 동점(융기 암초와 그 칸의 오브젝트) → 고정이 원래 있던 쪽
 	return _hex_before(_start[a], _start[b])
 
 
@@ -464,6 +496,8 @@ func _creature(key: Variant) -> Variant:
 
 
 func _same(a: Variant, b: Variant) -> bool:
+	if _rigid.has(a) and _rigid.has(b):
+		return _rigid[a] == _rigid[b]
 	return _in_chain(a) and _in_chain(b) and _creature(a) == _creature(b)
 
 
@@ -546,6 +580,131 @@ func _chain_push(key: Variant, dir: int) -> void:
 	if not done and _pos.has(key) and _pos[key] == from and _occ.get(from, []).size() >= 2:
 		_free_push(key, dir)  # 비켜야 하는데 후보 없음 → 사슬 끊김
 	_depth -= 1
+
+
+# --- 새 고정 규칙 · 새 밀치기 · 강체 (I-017 2부) -------------------------
+
+## 진입 방향: 강체 칸은 effects.entry_dir (게걸음), 그 밖은 출발 칸 → 지금 칸의 근사 방향. 없으면 -1.
+func _entry_dir(key: Variant, tile: Vector2i) -> int:
+	if _entry.has(key):
+		return int(_entry[key])
+	return approx_direction(_start[key], tile)
+
+
+## 고정 오브젝트 제거 (져서 밀려나야 함). 이긴 쪽(winner)이 남은 체력만큼 피해 — 승자가 없으면 피해 없음.
+func _crumble(fixed: Variant, winner: Variant) -> void:
+	if not _pos.has(fixed):
+		return
+	var hp := int(_fixed_hp.get(fixed, 0))
+	if winner != null and hp > 0:
+		_crash_log.append({ "target": winner, "source": fixed, "amount": hp, "chain": _chain, "crumble": true })
+	_drop(fixed, _pos[fixed])
+	_pos.erase(fixed)
+	_arrived.erase(fixed)
+	_removed.append(fixed)
+	_emit({ "type": "crumble", "char": fixed, "by": winner })
+
+
+## 새 밀치기 한 건: 충돌 1회 (양쪽 횟수 1). 이기면 대상이 dir 로 밀림 (고정이면 제거).
+func _bash(attacker: Variant, target: Variant, dir: int) -> void:
+	var from: Vector2i = _pos[attacker]
+	var to: Vector2i = _pos[target]
+	_hit(attacker)
+	_hit(target)
+	var win := int(_base[attacker]) + ARRIVAL_BONUS > _power(target)
+	if not (win and _fixed.has(target)):
+		_crash_hit(attacker, target)
+	_crash_hit(target, attacker)
+	_emit({ "type": "bash", "char": attacker, "other": target, "from": from, "to": to, "win": win })
+	if not win:
+		return
+	_bash_wins.append([attacker, target])
+	_arrived.erase(target)
+	if _fixed.has(target):
+		_crumble(target, attacker)
+	else:
+		_push(target, dir)
+
+
+## 강체 생명체 group 의 모든 칸 key (맵에 있는 것).
+func _rigid_cells(group: Variant) -> Array:
+	var result: Array = []
+	for k in _rigid:
+		if _rigid[k] == group and _pos.has(k):
+			result.append(k)
+	return result
+
+
+## 강체 밀림: 모양 전체가 dir 로 1칸 (맵 밖이면 양옆 앞 무작위 순). 이번 연쇄에서 이미 밀렸거나 갈 곳이 없으면
+## 버팀 — vacate 칸(밀려야 했던 칸)의 다른 오브젝트들을 반대 방향으로 민다.
+func _rigid_push(group: Variant, dir: int, vacate: Vector2i) -> void:
+	var cells := _rigid_cells(group)
+	var pick := -1
+	if not _rigid_pushed.has(group):
+		var tries: Array[int] = [dir]
+		var sides: Array[int] = [posmod(dir - 1, 6), posmod(dir + 1, 6)]
+		if _rng.randi_range(0, 1) == 1:
+			sides.reverse()
+		tries.append_array(sides)
+		for d in tries:
+			if cells.all(func(k: Variant) -> bool: return _tiles.has(_pos[k] + HexGrid.DIRECTIONS[d])):
+				pick = d
+				break
+	if pick < 0:
+		_brace(group, vacate, posmod(dir + 3, 6))
+		return
+	_rigid_pushed[group] = true
+	var froms := {}
+	for k in cells:
+		froms[k] = _pos[k]
+		_drop(k, _pos[k])
+		_arrived.erase(k)
+	for k in cells:
+		_pos[k] = froms[k] + HexGrid.DIRECTIONS[pick]
+		_add(k, _pos[k])
+		_emit({ "type": "slide", "char": k, "from": froms[k], "to": _pos[k], "batch": group })  # 모양 전체가 동시에
+	# 새 칸의 상대: 충돌 1회 후 상대가 같은 방향으로 밀림 (강체는 이 연쇄에서 다시 밀리지 않음)
+	for k in cells:
+		if not _pos.has(k):
+			continue
+		for o in _others_at(_pos[k], k):
+			if not _pos.has(o) or _pos[o] != _pos[k]:
+				continue
+			_hit(k)
+			var o_dead := _hit(o)
+			_emit({ "type": "clash", "char": k, "other": o, "from": froms[k], "to": _pos[k] })
+			if _fixed.has(o):
+				_crash_hit(o, k)
+				_crumble(o, k)
+				continue
+			_crash_hit(k, o)
+			_crash_hit(o, k)
+			_arrived.erase(o)
+			if o_dead:
+				_remove(o)
+			else:
+				_push(o, pick)
+
+
+## 버팀: 강체는 제자리, vacate 칸의 다른 오브젝트들이 dir 로 대신 밀린다 (상대가 대신 진 것 — 고정이면 제거되고
+## 그 칸의 강체 칸이 남은 체력 피해).
+func _brace(group: Variant, vacate: Vector2i, dir: int) -> void:
+	var mine: Variant = null
+	for o in _occ.get(vacate, []):
+		if _rigid.get(o) == group:
+			mine = o
+	for o in _occ.get(vacate, []).duplicate():
+		if _rigid.get(o) == group or not _pos.has(o) or _pos[o] != vacate:
+			continue
+		if _fixed.has(o):
+			_crumble(o, mine)
+			continue
+		_arrived.erase(o)
+		if _depth > CHAIN_DEPTH_LIMIT:
+			return
+		_depth += 1
+		_push(o, dir)
+		_depth -= 1
 
 
 static func _hex_before(a: Vector2i, b: Vector2i) -> bool:

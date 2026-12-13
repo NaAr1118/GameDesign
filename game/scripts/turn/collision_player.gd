@@ -20,6 +20,9 @@ const BUMP_DEPTH := 0.3      ## 막힘: 다음 칸 쪽으로 밀리는 비율
 const OVERLAP_HOLD := 0.3    ## 겹친 칸의 첫 충돌 후 대기
 const CLASH_HOLD := 0.08     ## 이긴 충돌 후 밀림 시작까지 대기
 const REMOVE_SEC := 0.3
+## 새 밀치기 (I-017): 공격자가 대상 칸 쪽으로 들어가는 비율 · 들어갔다 돌아오는 전체 시간
+const BASH_LUNGE := 0.45
+const BASH_SEC := 0.3
 ## 같은 연쇄에서 같은 캐릭터가 이 횟수보다 많이 막히면 반복 구간으로 보고 빠르게 재생
 const FAST_AFTER_BUMPS := 3
 const FAST_SCALE := 0.5
@@ -38,8 +41,16 @@ func _init(map: HexMap) -> void:
 ## 이벤트를 순서대로 재생. 모두 끝나면 반환.
 func play(events: Array) -> void:
 	var bumps := {}  # "연쇄|캐릭터" → 막힌 횟수
+	var batch: Array = []  # 강체 모양 전체 이동 묶음 (I-017)
 	for i in events.size():
 		var e: Dictionary = events[i]
+		if e.type == "slide" and e.has("batch"):
+			batch.append(e)
+			var nxt: Variant = events[i + 1] if i + 1 < events.size() else null
+			if not (nxt is Dictionary and nxt.type == "slide" and nxt.get("batch") == e.batch):
+				await _slide_all(batch)
+				batch = []
+			continue
 		match e.type:
 			"overlap":
 				_flash(_center(e.tile))
@@ -56,6 +67,13 @@ func play(events: Array) -> void:
 				await _slide(e.char, e.to)
 			"cancel":
 				_cancel_text(e.char)  # 사거리 이탈 → 공격 취소 (기다리지 않음)
+			"bash":
+				await _bash(e.char, e.from, e.to)
+			"crumble":  # 고정 오브젝트가 부서짐 (I-017 새 고정 규칙)
+				_flash((e.char as Character).position)
+				await _fade_out(e.char)
+				if stop_check.is_valid() and stop_check.call():
+					return
 			"remove":
 				await _fade_out(e.char)
 				# 한 충돌에서 함께 제거되는 캐릭터(연속된 remove)를 모두 지운 뒤 판정 → 동시 전멸 = 무승부
@@ -79,6 +97,36 @@ func _slide(ch: Character, to: Vector2i) -> void:
 	var tw := ch.create_tween()
 	tw.tween_property(ch, "position", _center(to), SLIDE_SEC) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await tw.finished
+
+
+## 강체 모양 전체 미끄러짐 (한 번에).
+func _slide_all(list: Array) -> void:
+	var last: Tween = null
+	for e: Dictionary in list:
+		var ch: Character = e.char
+		_map.set_character_tile(ch, e.to)
+		last = ch.create_tween()
+		last.tween_property(ch, "position", _center(e.to), SLIDE_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if last:
+		await last.finished
+	var first: Character = (list[0] as Dictionary).char
+	if first is GiantPart:
+		(first as GiantPart).refresh_bands()
+
+
+## 새 밀치기 (I-017): 대상 칸 쪽으로 반쯤 들어감 → 번쩍임 → 원래 칸으로 (점유는 그대로).
+func _bash(ch: Character, from: Vector2i, to: Vector2i) -> void:
+	ch.move_to_front()
+	var a := _center(from)
+	var b := _center(to)
+	var tw := ch.create_tween()
+	tw.tween_property(ch, "position", a.lerp(b, BASH_LUNGE), BASH_SEC * 0.5) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await tw.finished
+	_flash(a.lerp(b, 0.5))
+	tw = ch.create_tween()
+	tw.tween_property(ch, "position", a, BASH_SEC * 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tw.finished
 
 

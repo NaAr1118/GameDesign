@@ -538,8 +538,15 @@ func get_scan_lines() -> Array:
 
 
 func _draw_enemy_orders() -> void:
+	var rigid_dashes := PackedVector2Array()
 	for m in _enemy_moves:
+		if m.size() > 2 and m[2] is Array:  # 게걸음 (I-017 2부): [from, to, 목표 모양 칸, 앞 칸]
+			rigid_dashes.append_array(_dashed_hexes(m[2]))
+			_draw_rigid_step(_enemy_layer, m, enemy_color)
+			continue
 		_draw_move_arrow(_enemy_layer, m[0], m[1], enemy_color, m.size() > 2 and m[2] == "leap")
+	if not rigid_dashes.is_empty():
+		_enemy_layer.draw_multiline(rigid_dashes, enemy_color, 2.5)
 	for m in _enemy_attacks:
 		_draw_attack_line(_enemy_layer, m, enemy_color)
 
@@ -559,6 +566,25 @@ func _draw_arrows() -> void:
 
 func get_install_marks() -> Array:
 	return _installs.duplicate()
+
+
+## 게걸음 예고 (I-017 2부): 중심 → 목표 중심 화살표 (제자리 회전이면 없음) + 목표 중심에서 앞 칸 쪽 짧은 눈금.
+func _draw_rigid_step(layer: Node2D, m: Array, color: Color) -> void:
+	var c := tile_to_local(m[1])
+	if m[0] != m[1]:
+		var a := tile_to_local(m[0])
+		var dir := (c - a).normalized()
+		var side := Vector2(-dir.y, dir.x)
+		var tip := c - dir * 10.0
+		var head_base := tip - dir * 16.0
+		var head := PackedVector2Array([tip, head_base + side * 11.0, head_base - side * 11.0])
+		layer.draw_line(a + dir * 16.0, head_base, arrow_outline_color, 10.0)
+		layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
+		layer.draw_line(a + dir * 16.0, head_base + dir, color, 5.0)
+		layer.draw_colored_polygon(head, color)
+	var f := (tile_to_local(m[3]) - c).normalized()
+	layer.draw_line(c + f * hex_size * 0.35, c + f * hex_size * 0.95, arrow_outline_color, 8.0)
+	layer.draw_line(c + f * hex_size * 0.35, c + f * hex_size * 0.95, color, 4.0)
 
 
 ## 칸들의 점선 육각 테두리 (선분 묶음 하나로 그릴 점 목록).

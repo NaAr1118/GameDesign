@@ -89,8 +89,10 @@ func _ready() -> void:
 	var reefs: Array[Vector2i] = []
 	var reefrise: Array[int] = []
 	var eel: Array[int] = []
+	var crab: Array[int] = []
 	if GiantPart.spawn_default:
 		eel = [GiantPart.EEL_START.x, GiantPart.EEL_START.y, GiantPart.EEL_FACING]
+		crab = [GiantPart.CRAB_START.x, GiantPart.CRAB_START.y, GiantPart.CRAB_FACING]
 	if OS.has_feature("web"):  # 주소 뒤 ?seed=N → 난수 고정 (재현·검증용)
 		var search: Variant = JavaScriptBridge.eval("window.location.search", true)
 		var query := search as String if search is String else ""
@@ -106,12 +108,18 @@ func _ready() -> void:
 			eel = []
 		elif not parse_eel(query).is_empty():  # ?eel=열,행,방향 (I-017 검증용)
 			eel = parse_eel(query)
+		if query.contains("crab=off"):  # 거대 게 끔 (I-017 2부)
+			crab = []
+		elif not parse_crab(query).is_empty():  # ?crab=열,행,방향 (중심 칸, I-017 2부 검증용)
+			crab = parse_crab(query)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
 		map.place_character(ch, HexGrid.offset_to_axial(u.col, u.row))
 	if not eel.is_empty():  # 거대 생명체 (I-017): 심해 장어
 		GiantPart.create_eel(Character.Team.ENEMY).place_on(map, HexGrid.offset_to_axial(eel[0], eel[1]), eel[2])
+	if not crab.is_empty():  # 거대 생명체 강체형 (I-017 2부): 거대 게
+		GiantPart.create_crab(Character.Team.ENEMY).place_rigid(map, HexGrid.offset_to_axial(crab[0], crab[1]), crab[2])
 	for hex in reefs:
 		place_structure("reef", hex)
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
@@ -408,6 +416,15 @@ static func parse_reefrise(search: String) -> Array[int]:
 	if m:
 		for i in range(1, 4):
 			result.append(int(m.get_string(i)))
+	return result
+
+
+## 주소 검색 문자열에서 `crab=열,행,방향` (I-017 2부 검증용 거대 게 중심 칸·향한 방향). 없으면 [].
+static func parse_crab(search: String) -> Array[int]:
+	var result: Array[int] = []
+	var m := RegEx.create_from_string("[?&]crab=(\\d+),(\\d+),([0-5])").search(search)
+	if m:
+		result = [int(m.get_string(1)), int(m.get_string(2)), int(m.get_string(3))]
 	return result
 
 

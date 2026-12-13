@@ -519,18 +519,19 @@ func test_resolver_chain_pure() -> String:
 		if e.type == "overlap" and (e.chars as Array).filter(func(k: String) -> bool: return k in ["H", "B", "T"]).size() > 1:
 			return "같은 생명체끼리 겹침 이벤트: %s" % [e]
 	# ① 휘어지는 밀림: 꼬리를 북동쪽으로 밀침 → 몸통 이웃을 유지하는 칸 (MID + (2,-1))
-	var pos := { "H": MID, "B": MID + E, "T": MID + E * 2 }
-	r = CollisionResolver.resolve_pushes(pos, {}, [["T", 1]], power, _tiles(), rng, chain)
+	# (새 밀치기 — 밀치는 쪽은 충돌력 20 인 F, 멀리 둠)
+	var pos := { "H": MID, "B": MID + E, "T": MID + E * 2, "F": MID + W * 4 }
+	r = CollisionResolver.resolve_pushes(pos, {}, [["T", 1, "F"]], power, _tiles(), rng, chain)
 	err = _expect(r, { "H": MID, "B": MID + E, "T": MID + Vector2i(2, -1) })
 	if err != "":
 		return "꼬리 밀침: " + err
 	# 몸통을 북동쪽으로 밀침 → 머리 이웃 (MID + (1,-1)), 꼬리는 몸통이 떠난 칸으로 따라옴
-	r = CollisionResolver.resolve_pushes(pos, {}, [["B", 1]], power, _tiles(), rng, chain)
+	r = CollisionResolver.resolve_pushes(pos, {}, [["B", 1, "F"]], power, _tiles(), rng, chain)
 	err = _expect(r, { "H": MID, "B": MID + Vector2i(1, -1), "T": MID + E })
 	if err != "":
 		return "몸통 밀침: " + err
 	# 머리를 북쪽(NW)으로 밀침 → 몸통이 머리가 떠난 칸으로, 꼬리가 몸통이 떠난 칸으로
-	r = CollisionResolver.resolve_pushes(pos, {}, [["H", 2]], power, _tiles(), rng, chain)
+	r = CollisionResolver.resolve_pushes(pos, {}, [["H", 2, "F"]], power, _tiles(), rng, chain)
 	err = _expect(r, { "H": MID + Vector2i(0, -1), "B": MID, "T": MID + E })
 	if err != "":
 		return "머리 밀침: " + err

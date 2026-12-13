@@ -26,6 +26,7 @@ const COLLISION_POWER := {
 	"관측수": 2,
 	"유적 수복기": 2,
 	"심해 장어": 6,  # 거대 생명체 (I-017) — 부위마다 같은 값
+	"거대 게": 8,  # 거대 생명체 강체형 (I-017 2부) — 갑피가 살아 있으면 +3, 모든 칸이 같은 값
 }
 const DEFAULT_COLLISION_POWER := 3
 
@@ -68,6 +69,7 @@ const SECURITY := {
 	"바위 갑각수": 1,
 	"유적 수복기": 2,
 	"심해 장어": 1,  # 거대 생명체 (I-017) — 머리 기준
+	"거대 게": 0,  # 강체형 (I-017 2부) — 3페이즈 예고를 보고 피하는 것이 핵심이라 공개
 }
 const MAX_SECURITY := 3
 const DEFAULT_EQUIPMENT := ["boots"]

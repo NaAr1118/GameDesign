@@ -8,7 +8,8 @@ func _parts_at(g: GiantPart) -> Array:
 
 
 func _no_self_clash(events: Array, g: GiantPart) -> String:
-	var mine := g.parts()
+	var mine: Array = []
+	mine.assign(g.parts())  # 구조물이 섞인 이벤트도 검사 (형식 있는 배열이면 오류)
 	for e: Dictionary in events:
 		if e.type in ["clash", "bump"] and e.char in mine and e.other in mine:
 			return "같은 생명체끼리 충돌 이벤트 %s" % e.type
@@ -22,7 +23,8 @@ func test_eel_start_layout() -> String:
 	var main := _make_main()
 	giant = false
 	var err := ""
-	var parts: Array = main.map.get_characters().filter(func(c: Character) -> bool: return c is GiantPart)
+	var parts: Array = main.map.get_characters().filter(func(c: Character) -> bool:
+		return c is GiantPart and not (c as GiantPart).is_rigid())  # 거대 게(I-017 2부) 제외
 	if parts.size() != 3:
 		err = "장어 부위 %d개" % parts.size()
 	else:

@@ -84,6 +84,15 @@ func _eel(main: Node2D, head_hex: Vector2i, facing: int = 3) -> GiantPart:
 	return g
 
 
+## 거대 게 (I-017 2부, 강체형) 를 중심 칸·향한 방향으로 배치 → 핵심(중심 갑피). 적 계획은 그대로.
+func _crab(main: Node2D, center: Vector2i, facing: int = 3) -> GiantPart:
+	var g := GiantPart.create_crab(X)
+	if not g.place_rigid(main.map, center, facing):
+		push_error("거대 게 배치 실패 %s" % center)
+	main._on_orders_changed()
+	return g
+
+
 func _unit(main: Node2D, unit_name: String) -> Character:
 	for ch in main.map.get_characters():
 		if ch.display_name == unit_name:

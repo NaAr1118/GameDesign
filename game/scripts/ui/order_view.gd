@@ -25,6 +25,13 @@ static func move_line(o: Order) -> Array:
 	return [o.actor.tile, o.target]
 
 
+## 맵에 그릴 게걸음 (I-017 2부): [지금 중심, 목표 중심, 목표 모양 칸 목록, 목표 앞 칸].
+static func rigid_line(o: Order) -> Array:
+	var g := o.actor as GiantPart
+	var cells: Array = g.shape_cells(o.target, o.facing).values()
+	return [o.actor.tile, o.target, cells, o.target + HexGrid.DIRECTIONS[o.facing]]
+
+
 ## 맵에 그릴 공격 명령: [공격자 칸, 대상 칸(오브젝트면 대상 캐릭터의 칸), 유형, 범위].
 static func attack_line(o: Order) -> Array:
 	var a := o.action as AttackAction
@@ -64,6 +71,8 @@ static func enemy_lines(map: HexMap, turns: TurnManager) -> Dictionary:
 		if level == 0:
 			if o.action.preview == "arrow":
 				moves.append(move_line(o))
+			elif o.action.preview == "rigid":  # 게걸음 (I-017 2부): 목표 모양 점선 + 화살표 + 앞 방향 눈금
+				moves.append(rigid_line(o))
 			elif o.action.preview == "attack":
 				attacks.append(attack_line(o))
 			elif o.action.preview == "repair":  # 적 수복 (I-012): 보라 선 + 대상 링
@@ -79,12 +88,17 @@ static func danger_tiles(map: HexMap, o: Order) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if not o.action is AttackAction:
 		return result
-	if o.actor is GiantPart:  # 거대 생명체 (I-017): 물기 위험 범위 = 머리 앞쪽 3칸
-		return (o.actor as GiantPart).front_tiles(map)
 	var a := o.action as AttackAction
+	var froms: Array[Vector2i] = [o.actor.tile]
+	if o.actor is GiantPart and (o.actor as GiantPart).is_rigid():  # 강체형 (I-017 2부): 행동 부위의 칸들 기준
+		froms = []
+		for c in (o.actor as GiantPart).action_cells(a):
+			froms.append(c.tile)
+	elif o.actor is GiantPart:  # 거대 생명체 (I-017): 물기 위험 범위 = 머리 앞쪽 3칸
+		return (o.actor as GiantPart).front_tiles(map)
 	var seen := {}
 	for t in map.get_tiles():
-		if a.in_range(o.actor.tile, t):
+		if froms.any(func(f: Vector2i) -> bool: return a.in_range(f, t)):
 			var covered: Array[Vector2i] = [t]
 			if a.area > 0:
 				covered = a.area_tiles(t)
@@ -186,6 +200,8 @@ static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 	elif ch is GiantPart:  # 거대 생명체 (I-017): `심해 장어 — 몸통 (적) · 몸통 5/5 · 충돌력 6`, 예정은 머리 칸만
 		var g := ch as GiantPart
 		text += " · %s — %s (%s) · %s · 충돌력 %d" % [g.creature_name, g.part_name, g.team_name(), g.hp_text(), g.collision_power]
+		if g.damage_reduction() > 0:  # 갑피 칸 (I-017 2부): `· 피해 −2`
+			text += " · 피해 -%d" % g.damage_reduction()
 		if g.is_head() and turns.has_enemy_plan(g):
 			text += " · 예정: " + visible_plan_text(turns, g)
 	elif ch:
