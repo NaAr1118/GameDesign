@@ -1,4 +1,4 @@
-# I-017 구현 계획 — 거대 생명체 (여러 칸을 차지하는 오브젝트)
+# I-017 구현 계획 — 거대 생명체: 공통 규칙 + 사슬형
 
 > 구현 세션은 **이 문서만 보고** 구현한다. 기획 의도·결정 이유는 같은 폴더의 [idea.md](idea.md).
 > 이 문서로 판단할 수 없는 것이 생길 때만 idea.md 나 기획서를 연다.
@@ -6,6 +6,7 @@
 - 기준 커밋: `edafdf0` (계획 작성 시점의 main — I-013~I-016 구현 완료 상태)
 - 선행 조건: 없음 (I-013 오브젝트 틀은 이미 구현됨)
 - 예상 규모: 대 (코드 약 14파일, 기획서 6개)
+- 범위: idea.md 의 **공통 규칙 + 사슬형**만. 강체형은 idea.md 에 개요만 있다 — 상세 기획이 끝나면 이 문서에 절을 추가하거나 새 계획으로 구현한다. 그때 다시 쓸 수 있도록 공통 부분(핵심 부위 조회, 생명체 단위 승패·무력화·표식, 자기 몸끼리 충돌 없음)은 유형과 무관한 이름으로 만든다
 
 ## 시작 전 확인 (구현 세션이 맨 먼저)
 
@@ -37,6 +38,7 @@ git diff --stat edafdf0..HEAD -- game/scripts/units game/scripts/actions game/sc
 
 | 항목 | 결정 |
 |---|---|
+| 유형 확장 | `GiantPart.giant_kind` (`"chain"`). 생명체 단위의 일은 `core` (핵심 부위, 사슬형 = 머리)·`members` 로 다루고, 사슬 전용 연결(`front`/`rear`)·헤엄·사슬 밀림만 `chain` 에 묶는다 → 강체형은 같은 `GiantPart` 에 다른 kind 로 붙인다 |
 | 부위 = 노드 | 부위마다 `GiantPart extends Character` 노드 하나 (장비 = 그 부위 1개). 칸 점유·충돌 키·피해 분배는 지금 코드 그대로 → '맞은 칸의 부위만 피해'가 자연히 됨 |
 | 연결 | 각 부위에 `head`, `front`, `rear` 참조. 생명체 단위의 일(명령·계획·보안·표식·승패·무력화 카운트)은 **머리**가 맡는다 |
 | 헤엄 | `SwimAction extends MoveAction` — 머리의 고유 행동(장비에 묶이지 않음, 무력화면 못 씀). `TurnManager.move_targets()` 가 머리 이동 명령에 뒤 부위의 따라오기 목표(앞 부위의 지금 칸)를 덧붙인다 → 충돌 계산에서 모두 '도착' |
@@ -49,7 +51,7 @@ git diff --stat edafdf0..HEAD -- game/scripts/units game/scripts/actions game/sc
 
 | 파일 | 변경 | 내용 |
 |---|---|---|
-| `game/scripts/units/giant_part.gd` | 신규 | `class_name GiantPart extends Character`. 필드 `head`, `front`, `rear: GiantPart`, `part_name: String`, `facing: int` (머리만 의미, `HexGrid.DIRECTIONS` 인덱스). `static func create_eel(team) -> GiantPart` — 머리·몸통·꼬리 3노드 생성·연결 (이름 `심해 장어(머리)` 등, 장비 `eel_head`/`eel_body`/`eel_tail`, 기본 충돌력 6, 보안 1, 역할 청소부), 머리 반환. `place_on(map, head_hex, facing)` — 머리 칸, 몸통 = 머리에서 facing 반대 방향 1칸, 꼬리 = 그 뒤 1칸에 배치 (맵 밖이면 false). `is_giant()` → true, `giant_head()` → head, `parts() -> Array[GiantPart]` (머리부터). `is_incapacitated()` 재정의 (머리가 아니면 `head.is_incapacitated()`). `refresh_state()` 재정의 — `incap_left` 는 머리만. `update_facing()` — 몸통이 이웃이면 `direction_index(몸통, 머리)`, 아니면 그대로. `swim_tiles(map) -> Array[Vector2i]` — facing, facing±1 의 맵 안 칸. 셋 다 맵 밖이면 facing±2 중 맵 안이고 몸통 칸이 아닌 칸. `_draw()` 재정의 — 앞 부위 쪽으로 굵은 띠(반 길이, 폭 `BAND_WIDTH`) → 원 → 머리는 facing 쪽 눈·턱 → 체력바. 역할 점·충전·의도 표지는 머리만 |
+| `game/scripts/units/giant_part.gd` | 신규 | `class_name GiantPart extends Character`. 필드 `giant_kind := "chain"`, `core` (핵심 부위 = 머리, 코드 안에서 `head` 별칭), `members: Array[GiantPart]`, 사슬 전용 `front`, `rear: GiantPart`, `part_name: String`, `facing: int` (머리만 의미, `HexGrid.DIRECTIONS` 인덱스). `static func create_eel(team) -> GiantPart` — 머리·몸통·꼬리 3노드 생성·연결 (이름 `심해 장어(머리)` 등, 장비 `eel_head`/`eel_body`/`eel_tail`, 기본 충돌력 6, 보안 1, 역할 청소부), 머리 반환. `place_on(map, head_hex, facing)` — 머리 칸, 몸통 = 머리에서 facing 반대 방향 1칸, 꼬리 = 그 뒤 1칸에 배치 (맵 밖이면 false). `is_giant()` → true, `giant_head()` → head, `parts() -> Array[GiantPart]` (머리부터). `is_incapacitated()` 재정의 (머리가 아니면 `head.is_incapacitated()`). `refresh_state()` 재정의 — `incap_left` 는 머리만. `update_facing()` — 몸통이 이웃이면 `direction_index(몸통, 머리)`, 아니면 그대로. `swim_tiles(map) -> Array[Vector2i]` — facing, facing±1 의 맵 안 칸. 셋 다 맵 밖이면 facing±2 중 맵 안이고 몸통 칸이 아닌 칸. `_draw()` 재정의 — 앞 부위 쪽으로 굵은 띠(반 길이, 폭 `BAND_WIDTH`) → 원 → 머리는 facing 쪽 눈·턱 → 체력바. 역할 점·충전·의도 표지는 머리만 |
 | `game/scripts/units/character.gd` | 수정 | `is_giant() -> bool` (false), `giant_head() -> Character` (self). `COLLISION_POWER["심해 장어"] = 6`, `SECURITY["심해 장어"] = 1` (GiantPart 가 쓰는 키) |
 | `game/scripts/units/equipment.gd` | 수정 | CATALOG `"eel_head": { "name": "머리", "hp": 6, "action": ["bite", "물기", 1, 1, 5, false, "object", 0, 2], "role": "sweeper" }`, `"eel_body": { "name": "몸통", "hp": 5, "desc": "", "role": "common" }`, `"eel_tail": { "name": "꼬리", "hp": 4, "desc": "", "role": "common" }` |
 | `game/scripts/actions/swim_action.gd` | 신규 | `class_name SwimAction extends MoveAction`. id `swim`, 이름 `헤엄`. `get_target_tiles()` → `actor.swim_tiles(map)`. `execute()` — 모든 부위를 동시에 새 칸으로 (`map.move_character(…, allow_stack=true)`, `SWIM_SEC`), 몸통·꼬리는 중간에 진행 방향 옆으로 `WIGGLE_PX` 흔들림 (위치 트윈 2단: 중간점+옆 → 목표). 끝나면 `update_facing()` |
@@ -92,9 +94,9 @@ git diff --stat edafdf0..HEAD -- game/scripts/units game/scripts/actions game/sc
 
 ### 주 문서: `design/systems/giant.md` (신규, `_TEMPLATE.md` 복사)
 
-- 머리: 제목 `거대 생명체`, 관련 코드 `game/scripts/units/giant_part.gd`, `actions/swim_action.gd`, `turn/collision_resolver.gd` (사슬 규칙), `turn/enemy_ai.gd` (`_giant_order`)
+- 머리: 제목 `거대 생명체` (구현된 유형: 사슬형. 강체형은 아직 기획 중이라 기획서에 넣지 않는다), 관련 코드 `game/scripts/units/giant_part.gd`, `actions/swim_action.gd`, `turn/collision_resolver.gd` (사슬 규칙), `turn/enemy_ai.gd` (`_giant_order`)
 - **목적**: idea.md '의도' 문단 그대로.
-- **규칙**: idea.md 의 `구성`, `이동 — 헤엄`, `밀림 — 살아 있는 사슬` (예시 문단 포함), `피해 · 쓰러짐`, `첫 거대 생명체: 심해 장어` 표를 그대로 옮기고, 끝에 한 줄:
+- **규칙**: idea.md 의 `공통 규칙 (모든 유형)` 표를 먼저, 이어서 `## 사슬형` 절에 `사슬형 구성`, `이동 — 헤엄`, `밀림 — 살아 있는 사슬` (예시 문단 포함), `피해 · 쓰러짐`, `첫 거대 생명체: 심해 장어` 표를 그대로 옮기고, 끝에 한 줄:
   ```
   - 구현: 부위마다 `GiantPart` 노드 (장비 = 그 부위). 사슬은 `CollisionResolver` effects 의 `chain` (뒤 → 앞). 테스트 배치 `?eel=열,행,방향`, 끄기 `?eel=off`.
   ```
