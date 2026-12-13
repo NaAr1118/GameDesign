@@ -1,12 +1,16 @@
-# I-017 구현 계획 — 거대 생명체: 공통 규칙 + 사슬형
+# I-017 구현 계획 — 거대 생명체
+
+- **1부**: 공통 규칙 + 사슬형 (심해 장어) — 바로 아래부터
+- **2부**: 강체형 (거대 게) + 새 밀치기 — 문서 뒤쪽 `# 2부` (1부 구현·병합 뒤 별도 구현 세션)
 
 > 구현 세션은 **이 문서만 보고** 구현한다. 기획 의도·결정 이유는 같은 폴더의 [idea.md](idea.md).
 > 이 문서로 판단할 수 없는 것이 생길 때만 idea.md 나 기획서를 연다.
 
-- 기준 커밋: `edafdf0` (계획 작성 시점의 main — I-013~I-016 구현 완료 상태)
+- 기준 커밋: `f59d0de` (main — I-013~I-016 구현 완료 상태. 코드 기준은 `edafdf0` 과 같음)
+- 메모 (2026-12-13): 공통 규칙에 '한 공격은 한 부위에 최대 1회', '여러 칸 부위의 사거리 = 가장 가까운 칸' 추가. 사슬형은 부위 = 칸 하나라 **구현 변경 없음** (기획서 문안은 idea.md 공통 규칙 표를 그대로 옮기므로 자동 반영)
 - 선행 조건: 없음 (I-013 오브젝트 틀은 이미 구현됨)
 - 예상 규모: 대 (코드 약 14파일, 기획서 6개)
-- 범위: idea.md 의 **공통 규칙 + 사슬형**만. 강체형은 idea.md 에 개요만 있다 — 상세 기획이 끝나면 이 문서에 절을 추가하거나 새 계획으로 구현한다. 그때 다시 쓸 수 있도록 공통 부분(핵심 부위 조회, 생명체 단위 승패·무력화·표식, 자기 몸끼리 충돌 없음)은 유형과 무관한 이름으로 만든다
+- 범위 (1부): idea.md 의 **공통 규칙 + 사슬형**만. 강체형은 2부 (같은 문서 뒤쪽). 2부에서 다시 쓸 수 있도록 공통 부분(핵심 부위 조회, 생명체 단위 승패·무력화·표식, 자기 몸끼리 충돌 없음)은 유형과 무관한 이름으로 만든다
 
 ## 시작 전 확인 (구현 세션이 맨 먼저)
 
@@ -188,5 +192,220 @@ git diff --stat edafdf0..HEAD -- game/scripts/units game/scripts/actions game/sc
 - 없음 (수치·파괴된 부위 칸의 넘친 피해는 idea.md 의 열린 질문 — 플레이 후)
 
 ## 계획 대비 변경 (구현 세션이 done 으로 옮길 때 채움)
+
+- 없음
+
+---
+
+# 2부 — 강체형 (거대 게) + 새 밀치기
+
+> 1부(공통 규칙 + 사슬형)가 구현·병합된 뒤 진행한다. 1부의 `GiantPart`·`core`·`members`·`giant_kind`·생명체 단위 조회(보안·표식·계획·승패·무력화 카운트)·`GameTest.giant` 를 그대로 쓴다.
+> 규칙 원문은 idea.md 의 `## 강체형 (상세)` 절.
+
+- 기준 커밋: `0f2d470` (main `f59d0de` + I-017 문서 변경. 게임 코드는 `edafdf0` 과 같음)
+- 선행 조건: **I-017 1부 구현 완료** (이 2부의 코드 지점은 1부 구현 뒤 바뀌었을 수 있다 → 시작 전 확인 필수)
+- 예상 규모: 대 (코드 약 14파일, 기획서 10개)
+- 범위: idea.md 의 `강체형 공통 규칙`, `새 밀치기`, `첫 강체형: 거대 게`, `강체형 조작 / UI`, `강체형 예외 상황`. **아군 강체형 없음** → 플레이어용 게걸음 대상 지정 UI(방향 고르기)는 만들지 않는다 (적 AI 만 명령)
+
+## 2부 시작 전 확인
+
+```bash
+git diff --stat 0f2d470..HEAD -- game/scripts game/tests tools/perf_web.js design/
+```
+
+- 1부 구현분이 나오는 것은 정상. 1부 '계획 대비 변경' (done 으로 옮긴 1부 기록 또는 이 문서 1부 끝)을 읽고, 아래 2부 지점 가운데 1부에서 이름·구조가 달라진 곳(`GiantPart` 필드, `CollisionResolver` 의 `_push` 분기, `GameTest.giant`)을 맞춰 읽은 뒤 진행.
+- 그 밖에 게임 규칙이 달라지는 변경이 있으면 사용자에게 질문.
+
+## 2부 완료 기준
+
+- [ ] 거대 게가 중심 (10, 1) 에 왼쪽을 보고 6칸 모양으로 있다
+- [ ] 게걸음: 충전 3, 3번째 페이즈에 목표 중심·방향으로 모양 그대로 착지, 맵 밖 목표 불가 (테스트)
+- [ ] 제자리 회전: 거리 0 + 다른 방향 (테스트)
+- [ ] 도착 칸 상대가 약하면 밀려나고, 게가 지면 모양 전체가 1칸 뒤로 (테스트)
+- [ ] 암초와 겹치면 암초 파괴 + 그 칸 부위가 남은 몸체만큼 피해 (테스트)
+- [ ] 집게 내려찍기: 범위 7칸, 같은 부위 2칸 걸려도 1회, 자기 몸 제외 (테스트)
+- [ ] 갑피: 충돌력 +3, 갑피 피해 −2 (최소 1), 갑피 파괴 → 무력화 (테스트)
+- [ ] 새 밀치기: 이기면 밀고 피해 2, 지면 피해 1 + 그 자리, 공격자는 원래 칸 (테스트)
+- [ ] 적 AI: 범위에 아군이 들면 내려찍기, 아니면 게걸음 (테스트)
+- [ ] verify_web 로 게걸음 예고·착지·밀치기 연출 확인, 콘솔 에러 없음
+
+## 2부 설계 결정 (구현 방식)
+
+| 항목 | 결정 |
+|---|---|
+| 칸 = 노드 | 1부와 같이 **칸마다 `GiantPart` 노드 하나** (`giant_kind = "rigid"`). 여러 칸 부위는 노드 2개가 **같은 `Equipment` 인스턴스**를 공유한다. 부위의 대표 노드 = `part_owner` (부위의 첫 칸), 나머지 칸은 `part_owner` 를 가리킴 |
+| 모양 | 각 노드에 `shape_rel: int` — 중심이면 −1, 아니면 향한 방향 기준 상대 방향 (0 앞, +1 반시계 60°, −1 시계 60°, ±2, 3 뒤). 칸 = `center + DIRECTIONS[posmod(facing + rel, 6)]`. 거대 게: 중심(−1) 갑피, 3 갑피, ±1 집게, ±2 다리. `GiantPart.shape_cells(center, facing) -> Dictionary` (노드 → 칸) |
+| 명령 주체 | 생명체의 명령·계획은 **core(가운데 갑피 노드)** 가 받는다. 행동은 집게·다리 장비에 있으므로 core 의 `actions`/`can_use_action`/`usable_actions` 를 **생명체 전체 부위 장비** 기준으로 재정의 (부위 파괴 → 그 행동 불가 → 충전 취소는 지금 규칙 그대로) |
+| 충돌력 | 생명체 단위: 모든 칸 노드의 `collision_power` = 기본 5 + (갑피 살아 있으면 3). `GiantPart.refresh_state()` 에서 생명체 부위의 `collision_bonus` 합으로 계산해 모든 칸에 같은 값. `AttackResolver.power_after` 대신 TurnManager 가 강체 칸은 판정 후 부위 체력으로 같은 계산 |
+| 피해 감소 | 갑피 장비 `damage_reduction = 2` → `AttackResolver._reduction` 이 대상(= 부위 대표 키)의 장비만 보므로 **갑피 칸에만** 자연히 적용 (최소 1 은 지금 규칙) |
+| 공격 판정 별칭 | `AttackResolver.resolve` 에 선택 인자 `alias: {칸 노드: 부위 대표 노드}` 와 공격별 `exclude: [노드]`. 맞은 칸의 노드 → 대표로 바꿔 피해, **한 공격 안에서 같은 대표는 1회만** (공통 규칙 '부위당 1회'). `gear` 는 대표 노드만 넣는다. `exclude` 는 내려찍기의 자기 몸 |
+| 사거리 (여러 칸) | `AttackTracker` 공격 입력에 선택 필드 `attacker_cells: [노드]` (거리 = 그 노드들 중 가장 가까운 칸, 집게 내려찍기), `target_cells: [노드]` (오브젝트 대상이 여러 칸 부위면 그 부위의 칸들). 없으면 지금처럼 |
+| 게걸음 | `RigidStepAction extends MoveAction` (`charge_steps = 3`). 명령의 목표 = 새 중심 칸, 방향은 `Order.facing` (새 필드, 기본 −1). `move_targets()` 가 **`fires_now()` 인 것만** 이동 목표로 넣고, 강체면 모든 칸 노드의 목표 = `shape_cells(target, facing)`. 충전 중(준비)인 이동 명령은 실행하지 않고 carry (요격기 설치와 같은 방식) |
+| 진입 방향 | `CollisionResolver` effects 에 `"entry_dir": {노드: 방향}` — 강체 칸은 `approx_direction(옛 중심, 새 중심)`, 제자리 회전이면 `direction_index(중심, 그 칸)` (중심 칸 자신은 이동 없음). 주인·밀림 방향 계산에서 `approx_direction(_start[key], tile)` 대신 이 값을 쓴다 |
+| 강체 밀림 | effects 에 `"rigid": {노드: 생명체 id}`. `_push(key, dir)` 가 강체 키면 `_rigid_push(group, dir, vacate_tile)` (아래 코드 변경). 한 연쇄에 한 번만 (`_rigid_pushed[group]`) |
+| 암초 파괴 | effects 에 `"shatter": {고정 오브젝트: 남은 체력}` (고정이면서 체력이 있는 것 = 암초). 강체 칸과 고정 오브젝트가 한 칸에 모이면 고정 오브젝트 제거 이벤트 `shatter {char: 암초, by: 강체 칸}` + `_crash_log` 에 `{target: 강체 칸, source: 암초, amount: 남은 체력, chain, shatter: true}` (보통 충돌 피해 2 는 기록하지 않음). 피해 적용은 지금 `crash_attacks` 경로 (대상 → 부위 대표 별칭) |
+| 새 밀치기 | `resolve_pushes` 의 입력을 `[대상, 방향, 공격자]` 로 바꾸고 각 항목을 **충돌 1회**로 처리: 공격자 충돌력 + `ARRIVAL_BONUS` vs 대상 `_power` (고정이면 언제나 짐, 동점이면 대상 승). 이기면 대상 `_push(대상, 방향)` (사슬·강체 분기 포함), 결과 `bash_wins: [[공격자, 대상]]`. 이벤트 `bash {char: 공격자, other: 대상, from, to, win}`. 양쪽 충돌 횟수 1, 충돌 피해(암초 → 공격자 2) 기록. 공격자는 움직이지 않는다 (연출만 반쯤 들어갔다 돌아옴) |
+| 밀치기 추가 피해 | `bash_wins` 마다 대상에게 피해 `BASH_WIN_BONUS = 1` — 지금 `push_crash` 2차 판정에 함께 넣어 적용 (`{attacker, target, damage: 1, kind: "object", push: false}`) |
+| 기본 맵 · 테스트 | 기본 맵에 거대 게 배치 (`?crab=off` 로 뺌, `?crab=열,행,방향` 으로 위치·방향). 1부의 `GameTest.giant = false` 가 모든 `GiantPart` 를 빼므로 기존 테스트에 영향 없음. 게 테스트는 `_crab(main, center, facing)` 도우미 |
+
+## 2부 코드 변경
+
+| 파일 | 변경 | 내용 |
+|---|---|---|
+| `game/scripts/units/giant_part.gd` | 수정 | `giant_kind == "rigid"` 지원. 필드 `shape_rel`, `part_owner: GiantPart`, `facing` (core 만 의미). `static func create_crab(team) -> GiantPart` — 6노드 생성 (이름 `거대 게(갑피)`·`거대 게(갑피 뒤)`·`거대 게(왼 집게)`·`거대 게(오른 집게)`·`거대 게(왼 다리)`·`거대 게(오른 다리)`), 같은 부위 두 노드는 같은 `Equipment` 인스턴스 (`crab_shell`/`crab_claw`/`crab_legs`), core = 중심 갑피 노드, 역할 청소부, 기본 충돌력 5, 보안 0. `place_rigid(map, center, facing) -> bool` (모든 칸 맵 안·비었을 때만). `shape_cells(center, facing) -> Dictionary`, `fits(map, center, facing) -> bool` (모든 칸 맵 안). `parts()` 는 대표 노드만 (패널 목록용), `cells()` 는 모든 칸 노드. `refresh_state()` 재정의 — 생명체 충돌력 (위 설계), 같은 부위 다른 칸 노드도 `queue_redraw`. `is_incapacitated()` = core 의 갑피 장비 파괴 여부. core 의 `actions`/`can_use_action`/`usable_actions` = 모든 대표 노드 장비. `claw_cells()` (살아 있든 아니든 집게 칸 노드). `_draw()` 강체 분기 — 부위별 그림(갑피 = 두꺼운 등딱지 원, 집게 = 앞쪽 집게 모양, 다리 = 가는 다리 선 2~3개), 이웃 칸 노드 쪽으로 띠(1부 띠 재사용), 체력바는 부위 대표 노드 위에만 |
+| `game/scripts/units/equipment.gd` | 수정 | CATALOG `"crab_shell": { "name": "갑피", "hp": 10, "damage_reduction": 2, "collision_bonus": 3, "desc": "충돌력 +3 · 갑피 피해 −2", "role": "common" }`, `"crab_claw": { "name": "집게", "hp": 6, "action": ["claw_slam", "집게 내려찍기", 1, 2, 4, false, "tile", 1, 2], "role": "sweeper" }`, `"crab_legs": { "name": "다리", "hp": 6, "action": "rigid_step", "role": "common" }`. `make()` 에 `"rigid_step"` → `RigidStepAction.new()` |
+| `game/scripts/units/character.gd` | 수정 | `COLLISION_POWER["거대 게"] = 5`, `SECURITY["거대 게"] = 0` |
+| `game/scripts/actions/rigid_step_action.gd` | 신규 | `class_name RigidStepAction extends MoveAction`. id `rigid_step`, 이름 `게걸음`, `charge_steps = STEP_CHARGE (3)`, `max_range = STEP_RANGE (3)`, `preview = "rigid"`. `targets(map, core) -> Array` = 거리 0~3 중심 × 방향 6 중 `fits` 이고 (지금 중심, 지금 방향) 아닌 `[중심, 방향]`. `get_target_tiles()` = 그 중심들(중복 제거, AI·테스트용). `execute(map, core, target)` — `Order.facing` 은 TurnManager 가 넘김: `execute_rigid(map, core, center, facing)` 이 모든 칸 노드를 `shape_cells` 목표로 동시에 트윈 (`STEP_SEC 0.5`, `allow_stack = true`), 끝나면 core.facing 갱신 |
+| `game/scripts/turn/order.gd` | 수정 | `var facing := -1` (게걸음 도착 방향). `describe()` 게걸음이면 `게걸음 → (열, 행) · 방향` |
+| `game/scripts/turn/collision_resolver.gd` | 수정 | ① effects `rigid`/`entry_dir`/`shatter` 읽기, `_rigid_pushed: Dictionary` (연쇄마다 비움 — `_resolve_tile` 시작과 `resolve_pushes` 각 항목 시작에서). ② `_hit`: 강체 키는 제거 판정 false (1부 사슬과 같은 줄). ③ `_resolve_tile`: 같은 생명체 칸끼리는 겹치지 않으므로 그대로. 그룹에 강체 칸과 `shatter` 대상이 함께 있으면 먼저 `_shatter(암초, 강체 칸)` (그룹에서 암초 빼고, 남은 게 1명이면 끝). 주인 방향·진 쪽 방향 계산에 `entry_dir` 우선. ④ `_push(key, dir)`: 강체 키면 `_rigid_push(group, dir, _pos[key])`. ⑤ `_rigid_push(group, dir, vacate)`: 이미 이 연쇄에서 밀렸으면 → **버팀**: `vacate` 칸의 다른 오브젝트들을 `posmod(dir + 3, 6)` 방향으로 `_push` 하고 끝. 아니면 시도 방향 `[dir, 양옆 무작위 순]` 중 모든 칸이 맵 안인 첫 방향으로 모든 칸 노드를 동시에 이동 (`slide` 이벤트를 칸 노드마다, 같은 chain — 연출은 동시 재생), `_rigid_pushed[group] = true`, 도착 보너스 해제. 새 칸마다 다른 오브젝트가 있으면: 고정이면 `_shatter`, 아니면 충돌 1회(`clash` 이벤트, 횟수·충돌 피해 기록) 후 그 오브젝트를 같은 방향으로 `_push` (강체는 두 번 밀리지 않으므로 언제나 상대가 밀림). 세 방향 모두 맵 밖 → 버팀 (위와 같음). ⑥ `_collide(key, y, …)`: y 가 강체 칸이고 key 가 이기면 지금처럼 들어가고 `rest` 밀림 → ④로 강체 밀림. key 가 강체 칸이고 y 가 고정이면 `_shatter`. ⑦ `_shatter(fixed, by)`: 고정 오브젝트 제거(`_remove` 와 같은 처리, 이벤트 `shatter`), `_crash_log` 에 남은 체력 피해. ⑧ `resolve_pushes`: 항목 `[대상, 방향, 공격자]` 의 새 밀치기 (설계 표). 공격자가 없거나 제거됐으면 건너뜀. 반환에 `bash_wins` 추가 |
+| `game/scripts/turn/collision_player.gd` | 수정 | `bash` 이벤트: 공격자를 대상 쪽으로 `BASH_LUNGE (0.45 칸)` 트윈 → 충돌 번쩍임 (지금 clash/bump 번쩍임 재사용, 지면 bump 색) → 원래 칸으로 복귀 (`BASH_SEC 0.3` 합). `shatter` 이벤트: 암초 제거 연출 (지금 구조물 제거 흐려짐 재사용) + `충돌!` 글자. 같은 chain 의 강체 칸 slide 는 동시에 재생 (한 생명체의 slide 묶음을 모아 한 번에 트윈) |
+| `game/scripts/turn/attack_resolver.gd` | 수정 | `resolve(..., alias := {})`: 칸 노드 → 대표 키로 바꿔 판정, 공격마다 `hit_owners` 로 같은 대표 1회, `a.exclude` 의 노드(또는 그 대표)는 맞지 않음. `hits[].tile` 은 실제 맞은 칸 (피해 숫자 위치). 밀침 목록은 `[대상, 방향, 공격자]` (방향 = 공격자 칸 → 대상 칸, 대상이 여러 칸 부위면 공격자와 가장 가까운 그 부위 칸 기준) |
+| `game/scripts/turn/attack_tracker.gd` | 수정 | `_in_range`: `attacker_cells`/`target_cells` 가 있으면 최소 거리. `_check` 의 '움직인 키' 판정에 칸 노드들 포함 |
+| `game/scripts/turn/turn_manager.gd` | 수정 | ① `move_targets(orders)`: `fires_now()` 인 이동만, `RigidStepAction` 이면 `shape_cells(order.target, order.facing)` 의 모든 칸 노드를 목표로. ② `execute_phase`: 이동 실행 루프도 `fires_now()` 만 (`_run` 에서 RigidStep 이면 `execute_rigid(map, actor, target, facing)`), 충전 중인 게걸음은 install_carry 와 같은 방식으로 `AttackTracker` 에 `{attacker: core, kind: "tile", tile: 목표 중심, min: 0, max: 3}` 로 넣어 취소 검사 후 carry. ③ `object_effects(map)`: `rigid` (칸 노드 → core), `shatter` (고정이면서 `hp > 0` → 남은 체력), `entry_dir` 는 `compute_collisions` 에서 이번 게걸음으로 만듦. ④ `compute_attacks`: gear 는 대표 노드만, `alias` 넘김, 강체 칸 충돌력은 대표 노드 판정 후 체력으로 생명체 단위 재계산. `crash_attacks` 대상도 별칭. ⑤ 밀치기 승리 추가 피해: `last_attack.push.bash_wins` → `push_crash` 2차 판정 입력에 합침. ⑥ `attack_orders`: 공격자가 강체 core 이고 집게 내려찍기면 `attacker_cells = core.claw_cells()`, `exclude = core.cells()`. 오브젝트 대상이 여러 칸 부위면 `target_cells`. ⑦ `predict_collisions`: 보안 0 강체의 게걸음(마지막 페이즈 것만) 모든 칸 포함 |
+| `game/scripts/turn/enemy_ai.gd` | 수정 | `decide()`: 강체 core 만 결정 대상, `enemy_tiles` 에 모든 칸. `_rigid_order(map, core, players, enemy_tiles, blocked, taken, remaining)`: ① 내려찍기 (충전 2 가 남은 페이즈에 들어가고 집게가 살아 있음): 가장 가까운 집게 칸에서 거리 1~2 인 맵 안 칸 중, 범위 7칸에 아군 캐릭터(무력화·구조물 제외) 수 최대, 범위에 다른 적(자기 몸 제외)이 있으면 제외, 동률 → 범위 안 아군 HP 최소 → (행, 열). ② 게걸음 (충전 3 이 남은 페이즈에 들어가고 다리가 살아 있음): `targets()` 중 모양 칸이 enemy_tiles(자기 몸 제외)·구조물 칸·taken 과 겹치지 않는 것, 가장 가까운 아군 = 지금 core 칸에서 가장 가까운 아군, 점수 = 그 아군과 가장 가까운 집게 칸의 거리 최소 → 집게 사이 앞 칸(rel 0)과 그 아군의 거리 최소 → 중심 (행, 열) → 방향 인덱스. Order 에 `facing` 설정, taken 에 모양 칸 전부. ③ 대기 |
+| `game/scripts/hex/hex_map.gd` | 수정 | `set_enemy_orders` 의 이동 항목이 `[from, to, cells]` (cells = 목표 모양 칸 목록) 이면 목표 칸들을 보라 점선 육각으로 (`_dashed_hexes` 재사용, `HexMesh`/멀티라인 하나) + 중심 화살표, 목표 앞 칸(rel 0) 방향으로 짧은 눈금 |
+| `game/scripts/ui/order_view.gd` | 수정 | 게걸음 계획 → 위 cells 형식. 내려찍기 계획 → 범위 7칸 (소이탄 표시와 같은 경로). `tile_info()` 강체 칸: `타일 (열, 행) · 거대 게 — 집게 (적) · 집게 6/6 · 충돌력 8`, 갑피 칸이면 끝에 `· 피해 −2`, 예정 줄은 core 칸에만 |
+| `game/scripts/ui/status_panel.gd` | 수정 | 강체면 `parts()` (대표 노드) 순으로 `갑피 10/10`, `집게 6/6`, `다리 6/6` (1부 부위 목록 재사용) |
+| `game/scripts/main.gd` | 수정 | ① `_ready()`: 장어 배치 옆에 `?crab=off` 가 아니면 `GiantPart.create_crab(ENEMY).place_rigid(map, CRAB_START (10,1 offset→axial), 왼쪽 방향)` (`?crab=c,r,d` → `parse_crab()`). ② 강체 칸 클릭 → core 선택 (1부 `giant_head()` 경로 그대로). ③ 충전 표지 `충전 k/3` 은 core 칸 |
+| `game/scripts/debug/web_debug.gd` | 수정 | `arrange` 에 `"거대 게": [열, 행, 방향]` (core 기준 전체 재배치) 또는 null |
+| `game/tests/game_test.gd` | 수정 | 도우미 `_crab(main, center: Vector2i, facing: int) -> GiantPart` |
+| `tools/perf_web.js` | 수정 | 구간 `게걸음` — `?crab=6,4,3` 배치에서 3페이즈 넘겨 착지하는 명령 실행 1회 측정 |
+
+### 2부 상태 흐름
+
+```
+페이즈 s 명령 단계: 게 core 가 게걸음 계획 (목표 중심·방향, 충전 1/3) → 보라 점선 모양 + 화살표
+페이즈 s, s+1 수행: 게는 움직이지 않음. 밀리면 목표 중심 거리 재계산 (>3 이면 취소)
+페이즈 s+2 수행 1단계: 6칸 모두 목표로 '도착' (+2, 진입 방향 = 옛 중심 → 새 중심)
+  2단계 겹침 해소: 게가 이기면 상대 밀림 / 지면 모양 전체 1칸 (한 연쇄 1회, 이후 버팀) / 암초면 파괴 + 피해
+공격 단계: 내려찍기 7칸 → 부위당 1회, 자기 몸 제외
+밀침 단계 (새 밀치기): 공격자 충돌력+2 vs 대상 → 이기면 밀고 bash_wins → 2차 판정에서 +1 피해
+```
+
+### 2부 수치 (상수로 둘 것)
+
+| 이름 | 값 | 위치 |
+|---|---|---|
+| 부위 체력 | 갑피 10, 집게 6, 다리 6 | `Equipment.CATALOG.crab_*` |
+| 갑피 효과 | 충돌력 +3, 피해 −2 | `crab_shell` |
+| 기본 충돌력 · 보안 | 5 · 0 | `Character.COLLISION_POWER/SECURITY["거대 게"]` |
+| 게걸음 | 충전 3, 거리 0~3 | `RigidStepAction.STEP_CHARGE / STEP_RANGE` |
+| 집게 내려찍기 | 거리 1~2 (가장 가까운 집게 칸), 범위 1, 충전 2, 피해 4 | `crab_claw.action` |
+| 밀치기 승리 추가 피해 | 1 | `TurnManager.BASH_WIN_BONUS` |
+| 시작 배치 | 중심 (10, 1), 왼쪽 | `Main.CRAB_START` |
+| 연출 | 게걸음 0.5초, 밀치기 들어감 0.45칸 · 0.3초 | `RigidStepAction.STEP_SEC`, `CollisionPlayer.BASH_LUNGE / BASH_SEC` |
+
+## 2부 기획서 변경
+
+### 주 문서: `design/systems/giant.md` (1부에서 만든 문서에 추가)
+
+- 머리 관련 코드 줄에 `actions/rigid_step_action.gd` 추가. 머리말 '구현된 유형'을 `사슬형, 강체형` 으로.
+- **규칙**: `## 사슬형` 절 뒤에 `## 강체형` 절 — idea.md 의 `강체형 공통 규칙` 표, `첫 강체형: 거대 게` (그림 블록·수치 표·행동 표·적 AI 표) 를 그대로 옮기고, 끝에 한 줄:
+  ```
+  - 구현: 칸마다 `GiantPart` 노드(`giant_kind = "rigid"`), 여러 칸 부위는 같은 장비 인스턴스 공유. 충돌은 `CollisionResolver` effects 의 `rigid`·`entry_dir`·`shatter`. 테스트 배치 `?crab=열,행,방향`, 끄기 `?crab=off`.
+  ```
+- **조작 / UI**: idea.md `강체형 조작 / UI` 표 (새 밀치기 연출 줄 제외 — combat.md 로).
+- **미결 사항**: idea 열린 질문의 `거대 게 수치`, `다른 강체형` 두 줄.
+- **변경 이력**: `| 날짜 | R-NNN | 강체형 (I-017 2부): 모양 불변 6칸 거대 게, 게걸음(충전 3·거리 0~3·도착 방향), 모양 전체 밀림·버팀, 암초 파괴, 갑피(충돌력 +3·피해 −2·핵심), 집게 내려찍기, 게 AI |`
+
+### 다른 문서 (틀리게 되는 줄만)
+
+| 문서 | 바꿀 줄 (현재) | 바꿀 내용 |
+|---|---|---|
+| `design/systems/combat.md` 장비 목록 `shield` 행 | `\| 1 \| 1 \| 대상을 1칸 밀침 (방향 = 공격 단계의 공격자 현재 칸 → 대상 현재 칸) \|` | 추가 칸을 `대상 칸에 들어가 충돌 1회 → 원래 칸으로 복귀. 공격자 충돌력 +2 vs 대상 (동점 대상 승). 이기면 대상 1칸 밀림 + 피해 +1 (합 2), 지면 피해 1 만. 고정 오브젝트에는 언제나 짐 (방향 = 공격자 현재 칸 → 대상 현재 칸)` |
+| `design/systems/combat.md` 처리 순서 '밀침' 설명 줄 | 밀침 = 대상을 밀림 절차로 1칸 | `밀침 = 새 밀치기 충돌 (이긴 것만 밀림 절차, 이긴 밀치기의 추가 피해는 밀침 뒤 충돌 피해와 함께 판정)` |
+| `design/systems/combat.md` 장비 목록 (적 전용 표) | (없음) | `crab_shell` 갑피 10 · 지속 충돌력 +3·갑피 피해 −2, `crab_claw` 집게 6 · 집게 내려찍기 (타일·범위 1, 가장 가까운 집게 칸에서 1~2, 피해 4, 충전 2), `crab_legs` 다리 6 · 게걸음 — [거대 생명체](giant.md) 세 행 |
+| `design/systems/collision.md` 밀림 절차 절 첫머리 (1부에서 넣은 거대 생명체 줄) | `- 거대 생명체 부위는 사슬 규칙 …` | 뒤에 이어서 `강체형은 모양 전체가 같은 방향으로 1칸 밀리고(한 연쇄 1회, 이후 버팀 — 상대가 대신 밀림), 고정 오브젝트(암초)와 겹치면 암초를 부순다 ([거대 생명체](giant.md)).` |
+| `design/systems/collision.md` 용어 '충돌 1회' 줄 | `… **고정** 오브젝트(암초)는 언제나 이기고 밀리지 않으며 …` | `… **고정** 오브젝트(암초)는 언제나 이기고 밀리지 않으며 (강체형 거대 생명체는 예외 — 암초가 부서짐) …` |
+| `design/systems/objects.md` 암초 행 / 고정 설명 | `고정 + 충돌 피해 2` | 끝에 `· 강체형 거대 생명체와 겹치면 부서지고 그 칸 부위가 남은 몸체만큼 피해 ([거대 생명체](giant.md))` |
+| `design/systems/turn.md` 충전 행동 표 '효과 시점' 줄 | `… 페이즈 s+N−1 수행 단계의 공격(수리) 처리에서 **효과** …` | `… 공격(수리) 처리에서 **효과** (충전 이동 — 게걸음·요격기 설치 — 은 그 페이즈의 이동 처리에서) …` |
+| `design/systems/enemy_ai.md` 역할별 규칙 표 | (없음) | `\| 거대 게 (강체) \| ① 범위에 아군이 가장 많이 드는 칸에 집게 내려찍기 ② 집게가 가장 가까운 아군에 다가가는 게걸음 (중심·방향) ③ 대기 ([거대 생명체](giant.md)) \|` |
+| `design/systems/security.md` 보안 기본값 줄 | (1부에서 장어까지 추가된 줄) | 끝에 `, 거대 게 0` |
+| `design/systems/character.md` 캐릭터 목록 | (없음) | `\| 거대 게 \| 적 \| 중심 (10, 1), 왼쪽을 봄 (6칸) — [거대 생명체](giant.md) \|` |
+| `design/systems/roles.md` 캐릭터 표 | (없음) | `\| 거대 게 \| 적 \| 청소부 \| 갑피, 집게(내려찍기), 다리(게걸음) \| 22 \| 5 → 8 \|` |
+| `design/systems/debug_tools.md` 주소 파라미터 표 | (없음) | `?crab=열,행,방향`, `?crab=off` 두 행 |
+| `design/GDD.md` 조작표 | (없음) | `?crab=…` 한 행 (테스트용). 시스템 목록 '거대 생명체' 행의 관련 요청에 R-NNN 추가 |
+
+## 2부 테스트
+
+`game/tests/test_giant_rigid.gd` (`extends GameTest`, 기본 `giant = false` 후 `_crab()` 로 배치) + `test_collision.gd` 순수 계산 + 기존 밀치기 테스트 수정
+
+| 테스트 이름 | 확인 내용 |
+|---|---|
+| `test_crab_start_layout` | `giant = true` 기본 맵: 6칸이 (10,1)/(11,1)/(10,0)/(10,2)/(11,0)/(11,2) (offset), 앞 칸 (9,1) 빔, 충돌력 8, 부위 체력 10/6/6, 보안 0 |
+| `test_rigid_step_targets` | `targets()` 가 거리 0~3 × 6방향 중 모양 전체가 맵 안인 것만, 지금 (중심, 방향) 제외 |
+| `test_rigid_step_charge_and_land` | 게걸음 명령 → 페이즈 1·2 제자리, 페이즈 3 에 6칸이 `shape_cells(목표, 방향)` |
+| `test_rigid_rotate_in_place` | 거리 0 + 방향 +1 → 중심 그대로, 다른 칸이 돌아감 |
+| `test_rigid_wins_arrival` | 착지 칸에 사수 → 사수가 진입 방향으로 밀림, 게 모양 그대로 |
+| `test_rigid_loses_whole_body_pushed` | (순수, test_collision) 강체 키 6개 + 착지 칸에 더 센 키 → 6칸 모두 진입 반대 방향 1칸, 한 연쇄 1회 (두 번째 막힘은 상대가 밀림) |
+| `test_rigid_shatters_reef` | 착지 칸에 암초(몸체 5, 풍화 없이 3 으로 깎아 둠) → 암초 제거, 그 칸 부위가 3 피해 (갑피 칸이면 −2 → 1), 게 안 밀림. 몸 아래 암초 융기(`force_reef_event`)도 같음 |
+| `test_claw_slam_once_per_part` | (게임) 내려찍기 범위에 아군 2명 + 게 자기 몸 칸 → 아군 각 4, 게는 무피해. (순수 `AttackResolver`) 범위 공격이 별칭이 같은 두 칸에 걸림 → 대표 키 1회만 피해 |
+| `test_shell_reduction_and_core` | 갑피 칸 사격(3) → 1, 다리 칸 사격 → 3. 갑피 0 → 6칸 모두 무력화, 승패에서 빠짐, 충돌력 5 |
+| `test_crab_range_nearest_cell` | 사수 사격(2~3) 이 게의 어느 칸이든 2~3 이면 사거리 안 (대상 부위의 가장 가까운 칸) |
+| `test_bash_win_and_lose` | 돌격수(6+2) 가 갑각수(7) 밀치기 → 밀림 + 피해 2. 돌격수가 게 칸 밀치기 → 게 안 밀림, 피해 1 (다리 칸이면 1, 갑피 칸이면 최소 1). 공격자 칸 그대로 |
+| `test_bash_reef` | 암초 밀치기 → 암초 그대로, 암초 피해 1, 공격자 충돌 피해 2 |
+| `test_bash_pushes_rigid_when_stronger` | (순수) 공격자 충돌력이 강체보다 크면 강체 모양 전체 1칸 |
+| `test_crab_ai_slam_then_step` | 아군이 집게 2칸 안 → 내려찍기 계획(범위 아군 최다). 아무도 없으면 게걸음 계획(`facing` 설정, 모양이 다른 적과 안 겹침) |
+
+깨질 것으로 예상되는 기존 테스트 (새 밀치기 때문):
+- `test_combat.gd` 의 `resolve_pushes` 순수 호출 2곳 (220~229 줄 근처) — 항목에 공격자를 넣는 형식으로 고치고, 기대 결과는 공격자 충돌력 비교에 맞춘다.
+- `test_objects.gd` `test_shield_bash_into_reef_and_on_reef` 류 — 암초 밀치기는 이제 충돌 1회(공격자에게 충돌 피해 2)라 기대값 갱신.
+- `test_combat.gd test_shield_bash_pushes_one_tile`, `test_durability.gd`·`test_repair.gd` 의 밀치기 사례는 돌격수(8)가 이기는 경우라 그대로일 것 — 실패하면 이 규칙 기준으로 기대값만 고친다.
+
+## 2부 웹 검증 시나리오
+
+`VERIFY_QUERY='?seed=1&env=off&eel=off&crab=6,4,3' node tools/verify_web.js <scratchpad>/shots steps.json`
+(중심 (6,4), 방향 3 = 왼쪽 가정 — 1부처럼 `HexGrid.DIRECTIONS` 실제 인덱스로 맞춘다)
+
+```json
+[
+  {"waitIdle": true, "shot": "crab_start"},
+  {"move": {"unit": "거대 게(왼 집게)"}, "shot": "crab_hover"},
+  {"click": {"button": "명령 실행"}},
+  {"waitIdle": true, "shot": "crab_step_plan"},
+  {"click": {"button": "명령 실행"}},
+  {"waitIdle": true},
+  {"click": {"button": "명령 실행"}, "clip": "crab_land", "ms": 2000},
+  {"waitIdle": true, "state": "after_land", "shot": "crab_after_land"},
+  {"click": {"unit": "돌격수"}},
+  {"click": {"button": "방패 밀치기"}},
+  {"click": {"unit": "바위 갑각수"}},
+  {"click": {"button": "명령 실행"}, "clip": "bash_win", "ms": 1500},
+  {"waitIdle": true, "state": "after_bash"}
+]
+```
+
+- `crab_step_plan`: 보라 점선 6칸 모양 + 화살표 + 앞 방향 눈금, core 위 `충전 1/3`.
+- `crab_land` 클립: 6칸이 함께 미끄러지며 돌아가는지, 착지 칸 상대가 밀리는지.
+- 밀치기 단계는 돌격수가 갑각수와 이웃이 아니면 `arrange` 로 이웃하게 둔다. `bash_win` 클립: 들어갔다 돌아오는 연출, 갑각수 1칸 밀림, 피해 숫자 1 + 1.
+- 콘솔 에러 없음.
+
+성능: 새 연출 → `perf_web.js` 1회 (새 구간 `게걸음`), 문제없으면 `--save`.
+
+## 2부 작업 순서
+
+1. 새 밀치기: `CollisionResolver.resolve_pushes` (bash), `AttackResolver` 밀침 항목에 공격자, `TurnManager` 추가 피해, `CollisionPlayer` bash 연출 → 기존 밀치기 테스트 고치고 새 테스트 (강체 없이 먼저 완성).
+2. `CollisionResolver` 강체 (`rigid`·`entry_dir`·`shatter`, `_rigid_push`, 버팀) → 순수 테스트로 굳힌다 (가장 위험).
+3. `AttackResolver` 별칭·exclude, `AttackTracker` 여러 칸 거리 → 순수 테스트.
+4. `equipment.gd`·`character.gd`, `giant_part.gd` 강체 (생성·배치·모양·생명체 충돌력·무력화·행동 모음), `rigid_step_action.gd`, `order.gd`.
+5. `turn_manager.gd` (fires_now 이동, carry, effects, 별칭, 강체 충돌력) → 착지·회전·밀림·암초·갑피 테스트.
+6. `enemy_ai.gd` → AI 테스트.
+7. 그리기·`hex_map`·`order_view`·`status_panel`·`main`·`web_debug` → 전체 `tools/run_tests.sh`.
+8. 기획서 → 빌드 → verify_web → perf_web.
+
+## 2부 위험 · 주의
+
+- **이동 명령의 충전**: 지금 `move_targets()`·이동 실행 루프는 모든 MoveAction 을 바로 실행한다. `fires_now()` 필터를 빠뜨리면 게걸음이 페이즈 1 에 바로 움직인다. 도약·이동(충전 1)은 언제나 fires_now 라 영향 없음.
+- **강체 slide 순서**: `AttackTracker` 는 slide 마다 사거리를 잰다. 모양 전체 이동의 slide 는 같은 순간이므로, 모든 칸 이동을 기록한 **뒤에** 검사가 한 번 돌도록 (이벤트를 묶음 `rigid_slide {chars, from, to}` 하나로 내고 tracker·player 가 함께 처리하는 방식도 가능 — 구현 세션이 택일, 계획 대비 변경에 기록).
+- **버팀 재귀**: 버팀으로 상대를 밀 때 그 상대가 다시 게 칸으로 밀려 들어오는 경우 → 게는 이미 밀렸으므로 또 버팀 → 상대가 다시 밀림. 상대 쪽 `_push` 는 지금처럼 충돌 5회 제거로 끝나므로 무한 반복은 없지만, 테스트에서 연쇄 길이를 확인한다.
+- **같은 장비 인스턴스 공유**: `AttackResolver.gear_of`·`compute_attacks` 가 칸 노드마다 장비를 넣으면 같은 부위가 두 번 깎인다 → 대표 노드만 넣는다. `AttackPlayer` 가 판정 결과를 노드에 쓸 때도 대표 노드만.
+- **충돌력 갱신 시점**: 밀침 단계 충돌력은 판정 후 체력 기준 (지금 규칙). 갑피가 공격 단계에 부서지면 같은 페이즈 밀침에서 게 충돌력 5.
+- 무력화된 게의 칸은 기본 충돌력 5 로 장애물 (1부 무력화 규칙). 무력화 상태에서도 강체 밀림·암초 파괴 규칙은 유지.
+
+## 2부 열린 질문
+
+- 없음 (수치·난이도는 idea.md 의 열린 질문 — 플레이 후)
+
+## 2부 계획 대비 변경 (구현 세션이 채움)
 
 - 없음
