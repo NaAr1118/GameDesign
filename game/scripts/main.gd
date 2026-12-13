@@ -88,6 +88,9 @@ func _ready() -> void:
 	build_label.text = BuildInfo.read()
 	var reefs: Array[Vector2i] = []
 	var reefrise: Array[int] = []
+	var eel: Array[int] = []
+	if GiantPart.spawn_default:
+		eel = [GiantPart.EEL_START.x, GiantPart.EEL_START.y, GiantPart.EEL_FACING]
 	if OS.has_feature("web"):  # 주소 뒤 ?seed=N → 난수 고정 (재현·검증용)
 		var search: Variant = JavaScriptBridge.eval("window.location.search", true)
 		var query := search as String if search is String else ""
@@ -99,10 +102,16 @@ func _ready() -> void:
 		if query.contains("env=off") or query.contains("uprising=0"):  # 환경 특성 끔 (I-014)
 			turns.environment_enabled = false
 		reefrise = parse_reefrise(query)  # ?reefrise=열,행,잠복 (I-014 검증용)
+		if query.contains("eel=off"):  # 거대 생명체 끔 (I-017)
+			eel = []
+		elif not parse_eel(query).is_empty():  # ?eel=열,행,방향 (I-017 검증용)
+			eel = parse_eel(query)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
 		map.place_character(ch, HexGrid.offset_to_axial(u.col, u.row))
+	if not eel.is_empty():  # 거대 생명체 (I-017): 심해 장어
+		GiantPart.create_eel(Character.Team.ENEMY).place_on(map, HexGrid.offset_to_axial(eel[0], eel[1]), eel[2])
 	for hex in reefs:
 		place_structure("reef", hex)
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
@@ -164,6 +173,7 @@ func _play_intro() -> void:
 # --- 상태 전환 (테스트에서도 직접 호출) ----------------------------------
 
 func select_character(ch: Character) -> void:
+	ch = ch.giant_head()  # 거대 생명체: 어느 부위를 눌러도 생명체(머리) 선택 (I-017)
 	if selected and selected != ch:
 		selected.selected = false
 	selected = ch
@@ -365,7 +375,7 @@ func _show_enemy_plans(fade := false) -> void:
 		var intent := OrderView.intent_text(turns, ch)
 		if fade or intent != ch.get_intent():
 			ch.set_intent(intent, fade)
-		ch.set_detected(turns.is_detected(ch) and state != State.BUSY)  # 탐지 결과는 다음 페이즈 명령 단계부터
+		ch.set_detected(turns.is_detected(ch) and state != State.BUSY and ch.giant_head() == ch)  # 탐지 결과는 다음 페이즈 명령 단계부터
 
 
 ## 구조물(I-013)을 칸에 놓는다. 맵 밖·오브젝트가 있는 칸이면 놓지 않고 null.
@@ -395,6 +405,16 @@ static func parse_reefs(search: String) -> Array[Vector2i]:
 static func parse_reefrise(search: String) -> Array[int]:
 	var result: Array[int] = []
 	var m := RegEx.create_from_string("[?&]reefrise=(\\d+),(\\d+),(\\d+)").search(search)
+	if m:
+		for i in range(1, 4):
+			result.append(int(m.get_string(i)))
+	return result
+
+
+## 주소 검색 문자열에서 `eel=열,행,방향` (I-017 검증용 심해 장어 배치, 방향 = HexGrid.DIRECTIONS 인덱스). 없으면 [].
+static func parse_eel(search: String) -> Array[int]:
+	var result: Array[int] = []
+	var m := RegEx.create_from_string("[?&]eel=(\\d+),(\\d+),([0-5])").search(search)
 	if m:
 		for i in range(1, 4):
 			result.append(int(m.get_string(i)))

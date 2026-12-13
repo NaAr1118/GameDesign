@@ -7,7 +7,7 @@ extends Node
 ##     "unit"   "이름"     → [x, y]  캐릭터의 화면 좌표
 ##     "button" "글자"     → [x, y]  화면 안에 보이는 버튼 중 글자가 같거나(우선) 포함하는 버튼 중심
 ##     "state"             → { state, turn, orders, outcome, units: { 이름: [열, 행] }, hp: { 이름: HP }, structures: [[열, 행, 체력]], hazard: { zone, detected, remaining } 또는 null }
-##     "arrange" {이름: [열, 행] 또는 null} → 배치 변경 (null = 맵에서 뺌) + 적 명령 다시 결정. 검증 시나리오 준비용, 대기 상태에서만
+##     "arrange" {이름: [열, 행] 또는 null, "심해 장어": [열, 행, 방향] 또는 null (I-017 생명체 전체)} → 배치 변경 (null = 맵에서 뺌) + 적 명령 다시 결정. 검증 시나리오 준비용, 대기 상태에서만
 ##                                         → 바뀐 state (실패 시 null)
 ##   찾지 못하면 null.
 ## 기획: design/systems/debug_tools.md
@@ -87,11 +87,24 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 			var by_name := {}
 			for ch in map.get_characters():
 				by_name[ch.display_name] = ch
+				if ch is GiantPart and (ch as GiantPart).is_head():
+					by_name[(ch as GiantPart).creature_name] = ch  # 거대 생명체 이름 → 머리 (I-017)
 			for n: String in arg:
 				var ch: Character = by_name.get(n)
 				if ch == null:
 					return null
 				var to: Variant = arg[n]
+				if ch is GiantPart and n == (ch as GiantPart).creature_name:
+					# 거대 생명체 전체: null = 모두 뺌, [열, 행, 방향] = 머리 기준 재배치
+					var g := ch as GiantPart
+					for m in g.parts():
+						map.remove_character(m)
+					if to == null:
+						for m in g.parts():
+							m.queue_free()
+					elif not g.place_on(map, HexGrid.offset_to_axial(int(to[0]), int(to[1])), int(to[2]) if to.size() > 2 else g.facing):
+						return null
+					continue
 				if to == null:
 					map.remove_character(ch)
 					ch.queue_free()

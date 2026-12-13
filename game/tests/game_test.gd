@@ -26,16 +26,20 @@ var reveal_all := false
 var setup_plans := Plans.CLEAR
 ## 환경 특성 (I-014 암초 융기) 을 켤지 — 기본은 끔 (무작위 암초가 다른 시나리오를 흔들지 않게). 환경 테스트만 true
 var environment := false
+## 기본 맵의 심해 장어 (I-017 거대 생명체) 를 둘지 — 기본은 뺌 (기존 시나리오를 흔들지 않게). 거대 생명체 테스트만 true
+var giant := false
 
 
 # --- 메인 씬 -------------------------------------------------------------
 
 func _make_main() -> Node2D:
 	TurnManager.environment_default = environment
+	GiantPart.spawn_default = giant
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	main.play_intro = false  # 시작 환경 배너 건너뜀 (상태 BUSY 방지)
 	add_child(main)
 	TurnManager.environment_default = true
+	GiantPart.spawn_default = true
 	if classic:
 		classic_units(main)
 	if reveal_all:
@@ -69,6 +73,15 @@ func _setup(main: Node2D, units: Array) -> Dictionary:
 			main._start_enemy_phase()
 	main._on_orders_changed()
 	return by_name
+
+
+## 심해 장어 (I-017) 를 머리 칸·향한 방향으로 배치 → 머리. 적 계획은 그대로 (setup_plans 와 무관).
+func _eel(main: Node2D, head_hex: Vector2i, facing: int = 3) -> GiantPart:
+	var g := GiantPart.create_eel(X)
+	if not g.place_on(main.map, head_hex, facing):
+		push_error("장어 배치 실패 %s" % head_hex)
+	main._on_orders_changed()
+	return g
 
 
 func _unit(main: Node2D, unit_name: String) -> Character:

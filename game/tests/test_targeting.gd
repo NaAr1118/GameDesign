@@ -27,7 +27,7 @@ func _cancels(r: Dictionary) -> Array:
 
 func test_skill_target_kinds() -> String:
 	var expect := { "slash": ["object", 0], "shield_bash": ["object", 0], "shoot": ["object", 0],
-			"fireball": ["tile", 1], "pinch": ["object", 0], "cut": ["object", 0] }
+			"fireball": ["tile", 1], "pinch": ["object", 0], "cut": ["object", 0], "bite": ["object", 0] }
 	for id: String in Equipment.CATALOG:
 		var e := Equipment.make(id)
 		if not e.action is AttackAction:

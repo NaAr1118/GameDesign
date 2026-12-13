@@ -85,6 +85,7 @@ func set_seed(value: int) -> void:
 
 ## 보안 단계 (I-011) — 기본값 + 전투 보정을 0~3 으로 자른 값 (탐지 표식 무시). 아군은 0.
 func base_security(ch: Character) -> int:
+	ch = ch.giant_head()  # 거대 생명체는 머리 기준 (I-017)
 	if ch.team != Character.Team.ENEMY:
 		return 0
 	return clampi(ch.security + security_bonus, 0, Character.MAX_SECURITY)
@@ -92,6 +93,7 @@ func base_security(ch: Character) -> int:
 
 ## 실제 보안 단계: 기본 단계, 탐지 표식이 있으면 표식 단계 이하로.
 func security_level(ch: Character) -> int:
+	ch = ch.giant_head()
 	var level := base_security(ch)
 	if _marks.has(ch):
 		level = mini(level, int(_marks[ch].level))
@@ -100,11 +102,12 @@ func security_level(ch: Character) -> int:
 
 ## 탐지 표식이 있는지 (눈 아이콘·패널 `(탐지)`).
 func is_detected(ch: Character) -> bool:
-	return _marks.has(ch)
+	return _marks.has(ch.giant_head())
 
 
 ## 탐지 표식을 건다: 겹치면 더 낮은 단계. 이번 페이즈 표식 (fresh) — 지금 행동이 끝나도 다음 행동까지 유지.
 func mark_detected(ch: Character, level: int) -> void:
+	ch = ch.giant_head()
 	if _marks.has(ch):
 		level = mini(level, int(_marks[ch].level))
 	_marks[ch] = { "level": level, "fresh": true }
@@ -287,7 +290,7 @@ func cancel_order(ch: Character) -> void:
 
 ## 이전 페이즈부터 충전 중인지 (아군·적). 충전 중이면 명령을 받지 않는다.
 func is_charging(ch: Character) -> bool:
-	var o := get_any_order(ch)
+	var o := get_any_order(ch.giant_head())
 	return o != null and o.is_locked()
 
 
@@ -346,11 +349,13 @@ func clear_enemy_plans() -> void:
 
 ## 적의 예정 행동. 계획이 있으면 has_enemy_plan(ch) == true 이고 대기면 null.
 func get_enemy_plan(ch: Character) -> Order:
+	ch = ch.giant_head()
 	return _enemy_plans.get(ch) if has_enemy_plan(ch) else null
 
 
 ## 유효한 계획이 있는지. 계획 뒤 위치가 바뀐 적(테스트·디버그 배치 변경)의 낡은 계획은 없는 것으로 본다.
 func has_enemy_plan(ch: Character) -> bool:
+	ch = ch.giant_head()
 	if not _enemy_plans.has(ch):
 		return false
 	var o: Order = _enemy_plans[ch]
@@ -580,10 +585,16 @@ func _play_collisions(map: HexMap, events: Array) -> void:
 func _end_turn_incapacitated(map: HexMap) -> void:
 	var expired: Array = []
 	for ch in map.get_characters():
+		if ch.is_giant() and ch.giant_head() != ch:
+			continue  # 거대 생명체: 카운트는 머리만, 만료되면 모든 부위 함께 (I-017)
 		if ch.is_incapacitated() and not ch.is_structure():
 			ch.incap_left -= 1
 			if ch.incap_left <= 0:
 				expired.append(ch)
+				if ch is GiantPart:
+					for m in (ch as GiantPart).parts():
+						if m != ch and m.get_parent() == map.characters_root:
+							expired.append(m)
 			else:
 				ch.refresh_state()  # 표지 숫자 갱신
 	if expired.is_empty():
@@ -638,8 +649,8 @@ static func judge(characters: Array[Character]) -> Outcome:
 	var players := 0
 	var enemies := 0
 	for ch in characters:
-		if ch.is_incapacitated() or ch.is_structure():
-			continue
+		if ch.is_incapacitated() or ch.is_structure() or ch.giant_head() != ch:
+			continue  # 거대 생명체는 머리만 셈 (I-017)
 		if ch.team == Character.Team.PLAYER:
 			players += 1
 		else:
@@ -678,7 +689,17 @@ static func object_effects(map: HexMap) -> Dictionary:
 			fixed[ch] = true
 		if ch.crash_damage() > 0:
 			crash[ch] = ch.crash_damage()
-	return { "fixed": fixed, "crash": crash }
+	return { "fixed": fixed, "crash": crash, "chain": chain_links(map) }
+
+
+## 사슬형 거대 생명체의 연결 (I-017) → CollisionResolver effects.chain: { 뒤 부위: 앞 부위 } (둘 다 맵에 있을 때).
+static func chain_links(map: HexMap) -> Dictionary:
+	var links := {}
+	var on_map := map.get_characters()
+	for ch in on_map:
+		if ch is GiantPart and (ch as GiantPart).front != null and (ch as GiantPart).front in on_map:
+			links[ch] = (ch as GiantPart).front
+	return links
 
 
 ## 충돌 피해 기록 (I-013) → AttackResolver 공격 입력 (오브젝트 지정형, 밀침 없음). 충돌 1회마다 따로.
@@ -729,8 +750,9 @@ func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
 			if map.has_tile(t):
 				tiles.append(t)
 		var hits: Array[Character] = []
-		for ch in on_map:
-			if ch.team != o.actor.team and not ch.is_structure() and ch.tile in tiles:
+		for part in on_map:
+			var ch := part.giant_head()  # 거대 생명체: 어느 부위든 걸리면 생명체(머리) 탐지 (I-017)
+			if ch.team != o.actor.team and not ch.is_structure() and part.tile in tiles and not ch in hits:
 				hits.append(ch)
 				mark_detected(ch, maxi(0, base_security(ch) - 1) if a.is_wide() else 0)
 		if reef_event:  # 암초 융기 (I-014): 잠복 ≤ 3 이고 실제 칸이 스캔 범위 안이면 감지
@@ -773,6 +795,8 @@ static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {
 	var gear := {}
 	for ch in map.get_characters():
 		positions[ch] = ch.tile
+		if ch.is_giant() and ch.giant_head() != ch and ch.is_incapacitated():
+			continue  # 머리가 무력화된 거대 생명체의 몸통·꼬리는 맞지 않음 (I-017)
 		gear[ch] = AttackResolver.gear_of(ch)
 	var attack := AttackResolver.resolve(positions, attacks, gear, damage_seed, Character.MIN_DAMAGE, repairs)
 	var power := {}
@@ -799,6 +823,11 @@ static func move_targets(orders: Array[Order]) -> Dictionary:
 	for order in orders:
 		if order.action is MoveAction:
 			targets[order.actor] = order.target
+			if order.action is SwimAction and order.actor is GiantPart:
+				# 헤엄 (I-017): 뒤 부위는 앞 부위의 지금 칸으로 (명령 시점 칸, 모두 '도착')
+				for part in (order.actor as GiantPart).parts():
+					if part.front != null:
+						targets[part] = part.front.tile
 	return targets
 
 
@@ -832,6 +861,8 @@ func _check_result(map: HexMap, positions: Dictionary) -> void:
 	for ch in map.get_characters():
 		if not positions.has(ch) or positions[ch] != ch.tile:
 			push_error("충돌 연출 결과가 계산과 다름: %s" % ch.display_name)
+		if ch is GiantPart and (ch as GiantPart).is_head():
+			(ch as GiantPart).update_facing()  # 밀림으로 바뀐 몸 방향 (I-017)
 
 
 ## 융기 연출: 아래에서 솟음 (크기 0 → 1, 끝에 살짝 흔들림).

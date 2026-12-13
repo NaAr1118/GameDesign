@@ -36,6 +36,11 @@ var _chain := 0
 var _fixed: Dictionary = {}  # key → true: 고정 (밀리지 않음, 충돌 횟수로 제거되지 않음, I-013)
 var _crash: Dictionary = {}  # key → 충돌 1회마다 상대에게 주는 피해 (I-013)
 var _crash_log: Array = []   # [{ target, source, amount, chain }]
+var _front: Dictionary = {}  # 사슬 (I-017 거대 생명체): 뒤 부위 key → 앞 부위 key
+var _rear: Dictionary = {}   # 앞 부위 key → 뒤 부위 key
+var _depth := 0              # 사슬 처리 재귀 깊이 (무한 반복 방지)
+## 사슬 처리 재귀 한도 (넘으면 그 자리에서 멈춤)
+const CHAIN_DEPTH_LIMIT := 40
 
 
 ## start: key → 시작 칸, targets: key → 이동 대상 칸 (명령 있는 캐릭터만),
@@ -54,6 +59,9 @@ var _crash_log: Array = []   # [{ target, source, amount, chain }]
 ## effects (I-013 오브젝트 지속 효과): { "fixed": {key: true}, "crash": {key: 피해} }
 ##   고정 — 충돌하면 상대가 충돌력과 무관하게 진다. 밀리지 않고 충돌 횟수로 제거되지 않는다
 ##   충돌 피해 — 충돌 1회마다 상대에게 피해. 결과의 "crash": [{ target, source, amount, chain }] (적용은 공격 판정 때)
+## effects.chain (I-017 거대 생명체, 사슬형): { 뒤 부위 key: 앞 부위 key }. 같은 생명체 부위끼리는 충돌하지 않고
+##   ① 휘어지는 밀림 (앞 부위 이웃 칸 중 밀림 방향에 가까운 칸) ② 따라오기 (앞 부위가 떠난 칸으로) ③ 양보 (앞 부위가 들어오면 비켜남).
+##   사슬 부위는 충돌 횟수로 제거되지 않는다. 기획: design/systems/giant.md
 static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary,
 		rng: RandomNumberGenerator = null, effects: Dictionary = {}) -> Dictionary:
 	var r := CollisionResolver.new()
@@ -144,6 +152,10 @@ static func approx_direction(from: Vector2i, to: Vector2i) -> int:
 func _set_effects(effects: Dictionary) -> void:
 	_fixed = effects.get("fixed", {})
 	_crash = effects.get("crash", {})
+	_front = effects.get("chain", {})
+	_rear = {}
+	for r in _front:
+		_rear[_front[r]] = r
 
 
 func _resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary) -> Dictionary:
@@ -184,6 +196,21 @@ func _resolve_tile(tile: Vector2i) -> void:
 	_chain += 1
 	_hits.clear()
 	var group: Array = _occ[tile].duplicate()
+	# 사슬 (I-017): 앞 부위가 같은 칸에 있는 뒤 부위는 충돌에서 빠지고, 해소 뒤 양보한다
+	var yielders: Array = group.filter(func(k: Variant) -> bool:
+		return group.any(func(o: Variant) -> bool: return o != k and _ahead(o, k)))
+	group = group.filter(func(k: Variant) -> bool: return not k in yielders)
+	if group.size() >= 2:
+		_resolve_group(tile, group)
+	yielders.sort_custom(func(a: Variant, b: Variant) -> bool: return _ahead(a, b))
+	for k in yielders:
+		if _pos.has(k) and _pos[k] == tile and _occ.get(tile, []).size() >= 2:
+			var f: Variant = _front[k]
+			var d := approx_direction(_start[f], tile) if _start.has(f) else -1
+			_yield(k, d if d >= 0 else _rng.randi_range(0, 5))
+
+
+func _resolve_group(tile: Vector2i, group: Array) -> void:
 	_emit({ "type": "overlap", "tile": tile, "chars": group.duplicate() })
 	for key in group:
 		_hit(key)  # 첫 충돌이므로 제거될 수 없음
@@ -223,6 +250,14 @@ func _resolve_tile(tile: Vector2i) -> void:
 ## 3차 이상: 인접 6칸 중 빈 칸을 원래 방향에 가까운 순(같은 거리 두 칸은 랜덤)으로 → 없으면
 ##           인접 캐릭터 중 **랜덤** 하나와 충돌. 이기면 들어가고 그 캐릭터가 연쇄로 밀림, 지면 다시 고름 (5회째 제거)
 func _push(key: Variant, dir: int) -> void:
+	if _front.has(key) and _pos.has(_front[key]):
+		_chain_push(key, dir)
+	else:
+		_free_push(key, dir)
+
+
+## 사슬이 아닌(또는 머리·끊긴) 부위의 밀림 = 지금 규칙.
+func _free_push(key: Variant, dir: int) -> void:
 	var from: Vector2i = _pos[key]
 	# 1차: 앞
 	if _try_step(key, from, dir):
@@ -278,6 +313,7 @@ func _step_into_empty(key: Variant, from: Vector2i, di: int) -> void:
 	var to: Vector2i = from + HexGrid.DIRECTIONS[di]
 	_move(key, to)
 	_emit({ "type": "slide", "char": key, "from": from, "to": to })
+	_after_move(key, from)
 
 
 ## 인접 6칸 중 빈 칸 (맵 안) 을 원래 방향 dir 에 가까운 순으로: 앞 → 양옆 앞 → 양옆 뒤 → 뒤.
@@ -318,6 +354,8 @@ func _collide(key: Variant, y: Variant, from: Vector2i, to: Vector2i, di: int) -
 			if _pos.has(r) and _pos[r] == to:
 				_arrived.erase(r)
 				_push(r, di)
+		if _pos.has(key) and _pos[key] == to:
+			_after_move(key, from)
 		return true
 	_emit({ "type": "bump", "char": key, "other": y, "from": from, "to": to, "wall": false })
 	if y_dead:
@@ -328,9 +366,9 @@ func _collide(key: Variant, y: Variant, from: Vector2i, to: Vector2i, di: int) -
 	return false
 
 
-## 칸의 캐릭터들 (key 제외), 대표(충돌력 높은 순 → 원래 캐릭터 → 출발 칸 순) 먼저.
+## 칸의 캐릭터들 (key 와 같은 생명체 부위 제외 — I-017), 대표(충돌력 높은 순 → 원래 캐릭터 → 출발 칸 순) 먼저.
 func _others_at(hex: Vector2i, key: Variant) -> Array:
-	var others: Array = _occ.get(hex, []).filter(func(k: Variant) -> bool: return k != key)
+	var others: Array = _occ.get(hex, []).filter(func(k: Variant) -> bool: return k != key and not _same(k, key))
 	others.sort_custom(_stronger)
 	return others
 
@@ -351,7 +389,7 @@ func _is_arrival(key: Variant) -> bool:
 ## 충돌 1회. 제거 횟수에 도달하면 true (고정 오브젝트는 제거되지 않음).
 func _hit(key: Variant) -> bool:
 	_hits[key] = _hits.get(key, 0) + 1
-	return _hits[key] >= REMOVE_HITS and not _fixed.has(key)
+	return _hits[key] >= REMOVE_HITS and not _fixed.has(key) and not _in_chain(key)
 
 
 ## 충돌 피해 (I-013): victim 이 source 와 한 번 부딪힘 → source 의 충돌 피해만큼 기록.
@@ -407,6 +445,107 @@ func _loser_before(a: Variant, b: Variant) -> bool:
 	if int(_base[a]) != int(_base[b]):
 		return int(_base[a]) > int(_base[b])
 	return _hex_before(_start[a], _start[b])
+
+
+# --- 사슬 (I-017 거대 생명체) ------------------------------------------
+
+func _in_chain(key: Variant) -> bool:
+	return _front.has(key) or _rear.has(key)
+
+
+## 사슬의 맨 앞 (머리). 사슬이 아니면 자신.
+func _creature(key: Variant) -> Variant:
+	var k: Variant = key
+	var n := 0
+	while _front.has(k) and n < 16:
+		k = _front[k]
+		n += 1
+	return k
+
+
+func _same(a: Variant, b: Variant) -> bool:
+	return _in_chain(a) and _in_chain(b) and _creature(a) == _creature(b)
+
+
+## a 가 b 보다 앞 부위인지 (같은 사슬).
+func _ahead(a: Variant, b: Variant) -> bool:
+	var k: Variant = b
+	var n := 0
+	while _front.has(k) and n < 16:
+		k = _front[k]
+		if k == a:
+			return true
+		n += 1
+	return false
+
+
+## 부위가 from 에서 지금 칸으로 옮긴 뒤: 그 칸의 뒤 부위는 양보(③), 떨어진 뒤 부위는 따라오기(②).
+func _after_move(key: Variant, from: Vector2i) -> void:
+	if not _in_chain(key) or not _pos.has(key) or _depth > CHAIN_DEPTH_LIMIT:
+		return
+	_depth += 1
+	var to: Vector2i = _pos[key]
+	var di := approx_direction(from, to)
+	for m: Variant in _occ.get(to, []).duplicate():
+		if m != key and _ahead(key, m) and _pos.has(m) and _pos[m] == to:
+			_yield(m, di)
+	if _occ.get(to, []).any(func(m: Variant) -> bool: return _ahead(m, key)):
+		_free_push(key, di if di >= 0 else _rng.randi_range(0, 5))  # 앞 부위 칸에 들어옴 (끊긴 사슬) → 다시 비켜남
+	_follow(key, from)
+	_depth -= 1
+
+
+## ② 따라오기: key 의 뒤 부위가 key 와 이웃이 아니면 key 가 떠난 칸(from)으로. 막으면 충돌, 지면 제자리.
+func _follow(key: Variant, from: Vector2i) -> void:
+	var r: Variant = _rear.get(key)
+	if r == null or not _pos.has(r) or not _pos.has(key):
+		return
+	var rp: Vector2i = _pos[r]
+	if HexGrid.distance(rp, _pos[key]) <= 1 or HexGrid.distance(rp, from) != 1:
+		return  # 이웃이거나 (같은 칸은 양보가 처리), 이미 끊긴 사슬
+	_arrived.erase(r)
+	var di := direction_index(rp, from)
+	var foes := _others_at(from, r)
+	if foes.is_empty():
+		_step_into_empty(r, rp, di)
+	elif not _collide(r, foes[0], rp, from, di) and _pos.has(r) and _others_at(from, r).is_empty():
+		_step_into_empty(r, rp, di)
+
+
+## ③ 양보: 앞 부위가 들어온 뒤 부위 r 이 충돌 연출 없이 ① 규칙으로 비켜남.
+func _yield(r: Variant, dir: int) -> void:
+	_arrived.erase(r)
+	_push(r, dir)
+
+
+## ① 휘어지는 밀림: 인접 칸 중 앞 부위 칸의 이웃(앞 부위 칸 제외)을 밀림 방향에 가까운 순으로.
+## 빈 칸 → 이동, 다른 오브젝트 → 충돌(이기면 들어감). 모두 실패하면 그 칸을 비켜야 할 때만 지금 규칙(사슬 끊김), 아니면 버팀.
+func _chain_push(key: Variant, dir: int) -> void:
+	if _depth > CHAIN_DEPTH_LIMIT:
+		return
+	_depth += 1
+	var from: Vector2i = _pos[key]
+	var fpos: Vector2i = _pos[_front[key]]
+	var done := false
+	for group in NEAR_GROUPS:
+		var turns: Array = group.duplicate()
+		if turns.size() == 2 and _rng.randi_range(0, 1) == 1:
+			turns.reverse()
+		for turn: int in turns:
+			var di := posmod(dir + turn, 6)
+			var hex: Vector2i = from + HexGrid.DIRECTIONS[di]
+			if not _tiles.has(hex) or hex == fpos or HexGrid.distance(hex, fpos) != 1:
+				continue
+			if _occ.get(hex, []).any(func(m: Variant) -> bool: return _ahead(m, key)):
+				continue  # 더 앞 부위가 있는 칸
+			if _try_step(key, from, di):
+				done = true
+				break
+		if done:
+			break
+	if not done and _pos.has(key) and _pos[key] == from and _occ.get(from, []).size() >= 2:
+		_free_push(key, dir)  # 비켜야 하는데 후보 없음 → 사슬 끊김
+	_depth -= 1
 
 
 static func _hex_before(a: Vector2i, b: Vector2i) -> bool:

@@ -37,8 +37,8 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 				players.append(ch)
 		else:
 			all_enemies.append(ch)
-			if not ch.is_incapacitated() and not busy.has(ch):
-				enemies.append(ch)
+			if not ch.is_incapacitated() and not busy.has(ch) and ch.giant_head() == ch:
+				enemies.append(ch)  # 거대 생명체(I-017)는 머리만 결정 (몸통·꼬리 칸은 적 칸으로만)
 	enemies.sort_custom(func(a: Character, b: Character) -> bool:
 		return CollisionResolver._hex_before(a.tile, b.tile))
 	var enemy_tiles := {}  # 무력화된 적 칸도 포함 (이동 후보·범위 회피)
@@ -50,6 +50,11 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 	var plans := {}
 	for e in enemies:
 		var order: Order = null
+		if e is GiantPart:
+			plans[e] = _giant_order(map, e, players, blocked, taken, remaining)
+			if plans[e] and (plans[e] as Order).action is MoveAction:
+				taken[(plans[e] as Order).target] = true
+			continue
 		match e.role:
 			"disruptor":
 				order = _attack_order(e, players, enemy_tiles, remaining)
@@ -251,6 +256,36 @@ static func _move_order(map: HexMap, e: Character, players: Array[Character], en
 	if best_d >= current:
 		return null  # 다가갈 수 없음 → 대기
 	return Order.new(e, move, best)
+
+
+## 거대 생명체 (I-017, 심해 장어): ① 머리 앞쪽 3칸에 아군 캐릭터 → 물기 (HP 낮은 → (행, 열))
+## ② 헤엄: 이동 가능 칸 중 가장 가까운 아군까지 거리 최소 → (행, 열) (가까워지지 않아도 됨). 적·구조물 칸, 다른 적이 고른 칸 제외
+## ③ 대기
+static func _giant_order(map: HexMap, head: GiantPart, players: Array[Character], blocked: Dictionary,
+		taken: Dictionary, remaining: int) -> Order:
+	var front := head.front_tiles(map)
+	var targets := players.filter(func(p: Character) -> bool: return p.tile in front)
+	targets.sort_custom(func(a: Character, b: Character) -> bool:
+		if a.hp != b.hp:
+			return a.hp < b.hp
+		return CollisionResolver._hex_before(a.tile, b.tile))
+	if not targets.is_empty():
+		for a in head.usable_actions():
+			if a is AttackAction and a.charge_steps <= remaining:
+				var t: Character = targets[0]
+				return Order.new(head, a, t.tile, t if (a as AttackAction).is_object() else null)
+	if head.swim == null or not head.can_use_action(head.swim) or players.is_empty():
+		return null
+	var best: Variant = null
+	var best_d := 1 << 30
+	for hex in head.swim_tiles(map):
+		if blocked.has(hex) or taken.has(hex):
+			continue
+		var d := _nearest(hex, players)
+		if best == null or d < best_d or (d == best_d and CollisionResolver._hex_before(hex, best)):
+			best = hex
+			best_d = d
+	return Order.new(head, head.swim, best) if best != null else null
 
 
 static func _nearest(hex: Vector2i, players: Array[Character]) -> int:
