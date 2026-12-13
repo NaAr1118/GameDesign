@@ -2,8 +2,8 @@
 
 - 상태: 📝 todo
 - 작성: 2026-12-13 (아이디어 세션)
-- 관련 시스템: [보안 단계 · 탐지](../../design/systems/security.md), [충돌](../../design/systems/collision.md), [적 행동](../../design/systems/enemy_ai.md)
-- 관련 아이디어: [I-011](../done/I-011-enemy-info-security-detection.md) (구현 완료 — 이 문서가 고침), [I-014](I-014-reef-uprising.md) (암초 감지에 이 문서의 탐지를 씀)
+- 관련 시스템: [보안 단계 · 탐지](../../../design/systems/security.md), [충돌](../../../design/systems/collision.md), [적 행동](../../../design/systems/enemy_ai.md)
+- 관련 아이디어: [I-011](../../done/I-011-enemy-info-security-detection.md) (구현 완료 — 이 문서가 고침), [I-014](../I-014-reef-uprising/idea.md) (암초 감지에 이 문서의 탐지를 씀)
 - 구현: (구현 세션이 채움 — 요청 ID R-NNN, 빌드 #N, 완료일)
 
 ## 의도
@@ -12,7 +12,7 @@
 
 1. **정보 누출**: 숨겨진 적 이동(도약 포함)이 아군 칸으로 향하면 충돌 예상 `!` 마커가 그대로 떠서 대상이 드러난다.
 2. **시기 공개 범위**: 지금은 2단계(징후만)에서도 `? N` 으로 '언제'가 보인다. 2단계에서는 시기도 숨긴다.
-3. **탐지 개편**: 광역·정밀 모두 **지점을 골라 그 주변을 스캔**한다. 환경 위협([I-014](I-014-reef-uprising.md) 암초)도 같은 탐지로 감지한다.
+3. **탐지 개편**: 광역·정밀 모두 **지점을 골라 그 주변을 스캔**한다. 환경 위협([I-014](../I-014-reef-uprising/idea.md) 암초)도 같은 탐지로 감지한다.
 
 ## 내용
 
