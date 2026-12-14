@@ -72,7 +72,7 @@ func test_moving_into_reef_pushes_back_with_damage() -> String:
 func test_two_bumps_in_one_chain_two_damages() -> String:
 	# 돌격수(b)가 a 칸에 도착 → a 가 동쪽 암초에 막힘(1) → 양옆 암초 중 하나에 막힘(2) → 빈 칸으로 비켜남
 	var start := { "b": O + W, "a": O, "r1": O + E, "r2": O + NE, "r3": O + SE }
-	var power := { "b": 5, "a": 2, "r1": 0, "r2": 0, "r3": 0 }
+	var power := { "b": 5, "a": 2, "r1": 9, "r2": 9, "r3": 9 }  # 암초 충돌력 9 (I-017 새 고정 규칙)
 	var tiles := {}
 	for c in 12:
 		for r in 9:
@@ -112,19 +112,22 @@ func test_shield_bash_into_reef_and_on_reef() -> String:
 	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("shield_bash"), O + E, u["척탄수"]))
 	await _execute(main)
 	var err := ""
-	if u["척탄수"].hp != 5:
-		err = "밀치기 1 + 암초 충돌 2: HP %d (기대 5)" % u["척탄수"].hp
+	if u["척탄수"].hp != 4:
+		err = "밀치기 1 + 이긴 밀치기 1 + 암초 충돌 2: HP %d (기대 4)" % u["척탄수"].hp
 	elif reef.tile != O + E * 2 or reef.hp != 4:  # 풍화 −1
 		err = "암초 위치·체력 %s %d" % [reef.tile, reef.hp]
 	if err == "":
-		# 암초를 밀치기: 밀리지 않고 밀치기 피해 1 만
+		# 암초를 밀치기 (새 밀치기, I-017): 돌격수 6+2 < 암초 9 → 짐. 암초는 밀치기 피해 1, 돌격수는 암초 충돌 피해 2
 		var w: Character = u["돌격수"]
+		var w_hp := w.hp
 		main.map.place_character(w, O + E * 3)
 		main._on_orders_changed()
 		main.turns.set_order(Order.new(w, w.get_action("shield_bash"), reef.tile, reef))
 		await _execute(main)
 		if reef.tile != O + E * 2 or reef.hp != 2:
 			err = "암초 밀치기: 위치 %s 몸체 %d (기대 그대로, 4 − 밀치기 1 − 풍화 1 = 2)" % [reef.tile, reef.hp]
+		elif w.hp != w_hp - 2 or w.tile != O + E * 3:
+			err = "암초 밀치기 공격자: HP %d (기대 %d) 칸 %s" % [w.hp, w_hp - 2, w.tile]
 	main.queue_free()
 	return err
 

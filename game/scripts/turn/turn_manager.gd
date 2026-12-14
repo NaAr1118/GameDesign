@@ -27,6 +27,8 @@ const PHASES_PER_TURN := 9
 const ENV_SEED_OFFSET := 7919
 ## 자동 요격 선 번쩍임 시간 (초, I-015)
 const INTERCEPT_FLASH_SEC := 0.15
+## 새 밀치기에서 이겼을 때 대상에게 더 주는 피해 (I-017, 방패 피해 1 + 이것)
+const BASH_WIN_BONUS := 1
 ## 융기 연출 시간 (초)
 const RISE_SEC := 0.3
 ## 새 게임의 환경 특성 사용 여부 (테스트는 끔 — GameTest). 게임마다 environment_enabled 로 복사
@@ -421,6 +423,13 @@ func execute_phase(map: HexMap) -> void:
 	for ch in map.get_characters():
 		start[ch] = ch.tile
 	var installs := install_orders(install_carry)
+	# 충전 중인 게걸음 (I-017 2부): 움직이지 않고 목표 중심 거리만 재계산 (0~3, 벗어나면 취소) → carry
+	var step_carry: Array[Order] = []
+	for o in orders_of(orders, RigidStepAction):
+		if not o.fires_now():
+			step_carry.append(o)
+			installs.append({ "attacker": o.actor, "kind": "tile", "tile": o.target, "min": 0,
+					"max": (o.action as RigidStepAction).max_range })
 	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events,
 			attacks + repairs + detects + installs)
 	last_result.events = tracked.events
@@ -450,11 +459,11 @@ func execute_phase(map: HexMap) -> void:
 			live_detects.append(detect_list[k])
 	for m in installs.size():
 		if not tracked.cancelled.has(attacks.size() + repairs.size() + detects.size() + m):
-			carry.append(install_carry[m])
+			carry.append(install_carry[m] if m < install_carry.size() else step_carry[m - install_carry.size()])
 	# 처리 순서 1: 모든 이동을 동시에 끝까지
 	_running = 0
 	for order in orders:
-		if order.action is MoveAction:
+		if order.action is MoveAction and order.fires_now():  # 충전 중인 이동(게걸음)은 준비만
 			_running += 1
 			_run(order, map)  # await 하지 않음 → 동시에 시작
 	for reef in last_risen + last_installed:
@@ -491,7 +500,7 @@ func execute_phase(map: HexMap) -> void:
 			return
 		final_positions = last_attack.push.positions
 		# 밀침 중 충돌 피해 (I-013): 밀침이 끝난 뒤 한 번 더 판정
-		var push_crash := crash_attacks(map, last_attack.push.crash)
+		var push_crash := crash_attacks(map, last_attack.push.crash) + bash_attacks(map, last_attack.push.bash_wins)
 		if not push_crash.is_empty():
 			var after := compute_attacks(map, push_crash, {}, rng.randi(), rng)
 			last_attack["push_crash"] = after.attack
@@ -592,7 +601,7 @@ func _end_turn_incapacitated(map: HexMap) -> void:
 			if ch.incap_left <= 0:
 				expired.append(ch)
 				if ch is GiantPart:
-					for m in (ch as GiantPart).parts():
+					for m in (ch as GiantPart).cells():  # 강체형은 모든 칸 노드 (I-017 2부)
 						if m != ch and m.get_parent() == map.characters_root:
 							expired.append(m)
 			else:
@@ -677,19 +686,44 @@ static func compute_collisions(map: HexMap, orders: Array[Order], rng: RandomNum
 		if spawns.has(ch):
 			start[ch] = spawns[ch]
 			targets[ch] = ch.tile
-	return CollisionResolver.resolve(start, targets, power, map.get_tile_set(), rng, object_effects(map))
+	var effects := object_effects(map)
+	effects["entry_dir"] = rigid_entry_dirs(orders)
+	return CollisionResolver.resolve(start, targets, power, map.get_tile_set(), rng, effects)
+
+
+## 이번 페이즈에 착지하는 게걸음 (I-017 2부) 의 칸별 진입 방향: 옛 중심 → 새 중심의 근사 방향.
+## 제자리 회전이면 칸마다 중심 → 그 칸 방향 (중심 칸 자신은 이동 없음).
+static func rigid_entry_dirs(orders: Array[Order]) -> Dictionary:
+	var result := {}
+	for o in orders:
+		if not (o.action is RigidStepAction and o.fires_now() and o.actor is GiantPart):
+			continue
+		var core := o.actor as GiantPart
+		var goals := core.shape_cells(o.target, o.facing)
+		for m: GiantPart in goals:
+			if core.tile != o.target:
+				result[m] = CollisionResolver.approx_direction(core.tile, o.target)
+			elif goals[m] != m.tile and m.shape_rel != GiantPart.CENTER:
+				result[m] = CollisionResolver.direction_index(o.target, goals[m])
+	return result
 
 
 ## 오브젝트 지속 효과 (I-013) → CollisionResolver effects 입력: { fixed: {오브젝트: true}, crash: {오브젝트: 피해} }.
 static func object_effects(map: HexMap) -> Dictionary:
 	var fixed := {}
+	var fixed_hp := {}
 	var crash := {}
 	for ch in map.get_characters():
 		if ch.is_fixed():
 			fixed[ch] = true
+			fixed_hp[ch] = ch.hp
 		if ch.crash_damage() > 0:
 			crash[ch] = ch.crash_damage()
-	return { "fixed": fixed, "crash": crash, "chain": chain_links(map) }
+	var rigid := {}  # 강체형 칸 → 핵심 (I-017 2부)
+	for ch in map.get_characters():
+		if ch is GiantPart and (ch as GiantPart).is_rigid():
+			rigid[ch] = (ch as GiantPart).core
+	return { "fixed": fixed, "fixed_hp": fixed_hp, "crash": crash, "chain": chain_links(map), "rigid": rigid }
 
 
 ## 사슬형 거대 생명체의 연결 (I-017) → CollisionResolver effects.chain: { 뒤 부위: 앞 부위 } (둘 다 맵에 있을 때).
@@ -709,10 +743,29 @@ static func crash_attacks(map: HexMap, crash: Array) -> Array:
 	var on_map := map.get_characters()
 	for c: Dictionary in crash:
 		var victim: Character = c.target
-		var source: Character = c.source
-		if not victim in on_map or not source in on_map:
+		if not is_instance_valid(victim) or not victim in on_map:
 			continue
+		# 부서진 고정 오브젝트의 남은 체력 피해 (crumble, I-017): 원인이 이미 사라졌으므로 피해자 자신을 공격자 자리에
+		var source: Character = victim
+		if not c.get("crumble", false):
+			source = c.source
+			if not is_instance_valid(source) or not source in on_map:
+				continue
 		result.append({ "attacker": source, "origin": source.tile, "tile": victim.tile, "damage": int(c.amount),
+				"push": false, "kind": "object", "target": victim, "area": 0, "crash": true })
+	return result
+
+
+## 새 밀치기에서 이긴 것 (I-017) → 대상에게 추가 피해 BASH_WIN_BONUS (밀침 뒤 충돌 피해와 함께 판정).
+static func bash_attacks(map: HexMap, wins: Array) -> Array:
+	var result: Array = []
+	var on_map := map.get_characters()
+	for w: Array in wins:
+		var attacker: Character = w[0]
+		var victim: Character = w[1]
+		if not is_instance_valid(attacker) or not is_instance_valid(victim) or not attacker in on_map or not victim in on_map:
+			continue
+		result.append({ "attacker": attacker, "origin": attacker.tile, "tile": victim.tile, "damage": BASH_WIN_BONUS,
 				"push": false, "kind": "object", "target": victim, "area": 0, "crash": true })
 	return result
 
@@ -762,15 +815,24 @@ func apply_detects(map: HexMap, detects: Array[Order]) -> Array:
 
 
 ## 공격 명령 목록 (AttackTracker / AttackResolver 입력 형식).
+## 거대 생명체 (I-017 2부): 강체형 핵심의 공격은 그 행동 부위의 칸들에서 가장 가까운 칸 기준 (attacker_cells)이고
+## 자기 몸은 맞지 않음 (exclude). 여러 칸 부위를 노린 오브젝트 지정형은 그 부위의 칸들 (target_cells).
 static func attack_orders(orders: Array[Order]) -> Array:
 	var result: Array = []
 	for order in orders:
 		if order.action is AttackAction:
 			var a := order.action as AttackAction
-			result.append({ "attacker": order.actor, "origin": order.origin, "tile": order.target,
+			var entry := { "attacker": order.actor, "origin": order.origin, "tile": order.target,
 					"damage": a.damage, "push": a.push, "kind": "object" if a.is_object() else "tile",
 					"target": order.target_character, "area": a.area,
-					"min": a.min_range, "max": a.max_range })
+					"min": a.min_range, "max": a.max_range }
+			if order.actor is GiantPart and (order.actor as GiantPart).is_rigid():
+				var g := order.actor as GiantPart
+				entry["attacker_cells"] = g.action_cells(a)
+				entry["exclude"] = g.cells()
+			if order.target_character is GiantPart and (order.target_character as GiantPart).is_rigid():
+				entry["target_cells"] = (order.target_character as GiantPart).part_cells()
+			result.append(entry)
 	return result
 
 
@@ -793,12 +855,16 @@ static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {
 		rng: RandomNumberGenerator = null, repairs: Array = []) -> Dictionary:
 	var positions := {}
 	var gear := {}
+	var alias := {}  # 강체형 칸 → 부위 대표 칸 (I-017 2부, 같은 장비를 한 번만)
 	for ch in map.get_characters():
 		positions[ch] = ch.tile
+		if ch is GiantPart and (ch as GiantPart).is_rigid() and (ch as GiantPart).part_owner != ch:
+			alias[ch] = (ch as GiantPart).part_owner
+			continue
 		if ch.is_giant() and ch.giant_head() != ch and ch.is_incapacitated():
 			continue  # 머리가 무력화된 거대 생명체의 몸통·꼬리는 맞지 않음 (I-017)
 		gear[ch] = AttackResolver.gear_of(ch)
-	var attack := AttackResolver.resolve(positions, attacks, gear, damage_seed, Character.MIN_DAMAGE, repairs)
+	var attack := AttackResolver.resolve(positions, attacks, gear, damage_seed, Character.MIN_DAMAGE, repairs, alias)
 	var power := {}
 	var still_arrived := {}
 	var effects := object_effects(map)
@@ -809,6 +875,8 @@ static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {
 			(effects.crash as Dictionary).erase(ch)
 	for ch in map.get_characters():
 		power[ch] = AttackResolver.power_after(ch, attack.gear[ch]) if attack.gear.has(ch) else ch.collision_power
+		if ch is GiantPart and (ch as GiantPart).is_rigid():
+			power[ch] = _rigid_power_after(ch as GiantPart, attack.gear)
 		var incap: bool = ch in attack.disabled or (ch.is_incapacitated() and not ch in attack.revived)
 		if arrived.has(ch) and not incap:
 			still_arrived[ch] = arrived[ch]
@@ -817,11 +885,30 @@ static func compute_attacks(map: HexMap, attacks: Array, arrived: Dictionary = {
 	return { "attack": attack, "push": push }
 
 
-## 이동 명령의 대상 칸 (캐릭터 → 칸).
+## 강체형 생명체의 판정 후 충돌력: 기본 + 판정 뒤 살아 있는 부위의 충돌력 보너스 (모든 칸 같은 값).
+static func _rigid_power_after(g: GiantPart, gear: Dictionary) -> int:
+	var p := g.core.base_collision_power
+	for rep in g.core.parts():
+		var dur: Array = gear.get(rep, [])
+		for i in rep.equipment.size():
+			var alive: bool = int(dur[i]) > 0 if i < dur.size() else not rep.equipment[i].is_broken()
+			if alive:
+				p += rep.equipment[i].collision_bonus
+	return p
+
+
+## 이동 명령의 대상 칸 (캐릭터 → 칸). 이번 페이즈에 효과가 나는 것만 (충전 중인 게걸음은 제자리).
+## 게걸음 (I-017 2부): 모든 칸 노드의 목표 = 새 모양의 칸.
 static func move_targets(orders: Array[Order]) -> Dictionary:
 	var targets := {}
 	for order in orders:
-		if order.action is MoveAction:
+		if order.action is MoveAction and not order.fires_now():
+			continue
+		if order.action is RigidStepAction and order.actor is GiantPart:
+			var goals := (order.actor as GiantPart).shape_cells(order.target, order.facing)
+			for m in goals:
+				targets[m] = goals[m]
+		elif order.action is MoveAction:
 			targets[order.actor] = order.target
 			if order.action is SwimAction and order.actor is GiantPart:
 				# 헤엄 (I-017): 뒤 부위는 앞 부위의 지금 칸으로 (명령 시점 칸, 모두 '도착')
@@ -876,5 +963,8 @@ func _rise(reef: Structure) -> void:
 
 
 func _run(order: Order, map: HexMap) -> void:
-	await order.action.execute(map, order.actor, order.target)
+	if order.action is RigidStepAction and order.actor is GiantPart:
+		await (order.action as RigidStepAction).execute_rigid(map, order.actor as GiantPart, order.target, order.facing)
+	else:
+		await order.action.execute(map, order.actor, order.target)
 	_running -= 1

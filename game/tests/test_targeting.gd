@@ -27,7 +27,8 @@ func _cancels(r: Dictionary) -> Array:
 
 func test_skill_target_kinds() -> String:
 	var expect := { "slash": ["object", 0], "shield_bash": ["object", 0], "shoot": ["object", 0],
-			"fireball": ["tile", 1], "pinch": ["object", 0], "cut": ["object", 0], "bite": ["object", 0] }
+			"fireball": ["tile", 1], "pinch": ["object", 0], "cut": ["object", 0], "bite": ["object", 0],
+			"claw_slam": ["tile", 1] }
 	for id: String in Equipment.CATALOG:
 		var e := Equipment.make(id)
 		if not e.action is AttackAction:
@@ -174,8 +175,8 @@ func test_shield_push_direction_from_current_positions() -> String:
 			"kind": "object", "target": "바위 갑각수", "area": 0 }
 	var r := AttackResolver.resolve(pos, [atk], { "돌격수": _g([2]), "바위 갑각수": _g([2, 3, 4]) }, 1)
 	var ne := HexGrid.DIRECTIONS.find(NE)
-	if r.pushes != [["바위 갑각수", ne]]:
-		return "밀침: %s (기대 [[바위 갑각수, %d]])" % [r.pushes, ne]
+	if r.pushes != [["바위 갑각수", ne, "돌격수"]]:
+		return "밀침: %s (기대 [[바위 갑각수, %d, 돌격수]])" % [r.pushes, ne]
 	return ""
 
 

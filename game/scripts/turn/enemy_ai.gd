@@ -16,6 +16,8 @@ extends RefCounted
 ##   와해꾼: ① 공격(사거리 1 절단) ② 도약으로 아군 칸에 착지 — 충돌력 낮은 → 가까운 → (행, 열)
 ##           ③ 가장 가까운 아군까지 거리를 가장 많이 줄이는 도약 칸 (빈 칸 우선) ④ 대기
 ##   수선인: ① 사거리 안 손상된 동료 수복 ② 손상된 동료에게 한 칸 ③ 가장 가까운 동료 곁으로 (인접하면 대기). 공격 안 함
+##   거대 게 (강체형, I-017 2부): ① 범위에 아군이 가장 많이 드는 칸에 집게 내려찍기 ② 집게가 가장 가까운 아군에
+##           다가가는 게걸음 (중심·방향) ③ 대기 — _rigid_order
 ## 결정 순서: 적이 선 칸 (행, 열) 순. 기획: design/systems/enemy_ai.md
 
 
@@ -50,6 +52,9 @@ static func decide(map: HexMap, remaining: int = TurnManager.PHASES_PER_TURN, bu
 	var plans := {}
 	for e in enemies:
 		var order: Order = null
+		if e is GiantPart and (e as GiantPart).is_rigid():
+			plans[e] = _rigid_order(map, e, players, enemy_tiles, blocked, taken, remaining)
+			continue
 		if e is GiantPart:
 			plans[e] = _giant_order(map, e, players, blocked, taken, remaining)
 			if plans[e] and (plans[e] as Order).action is MoveAction:
@@ -286,6 +291,94 @@ static func _giant_order(map: HexMap, head: GiantPart, players: Array[Character]
 			best = hex
 			best_d = d
 	return Order.new(head, head.swim, best) if best != null else null
+
+
+## 거대 게 (강체형, I-017 2부):
+## ① 집게 내려찍기 (충전이 남은 페이즈에 들어가고 집게가 살아 있음): 가장 가까운 집게 칸에서 거리 1~2 인 맵 안 칸 중
+##    범위 7칸에 아군 캐릭터(무력화·구조물 제외)가 가장 많이 드는 칸. 범위에 다른 적(자기 몸 제외)이 들면 제외.
+##    동률 → 범위 안 아군의 최저 HP 가 낮은 → (행, 열). 아군이 하나라도 들어야 함
+## ② 게걸음 (충전 3 이 남은 페이즈에 들어가고 다리가 살아 있음): 가장 가까운 아군(지금 중심에서) 을 정하고,
+##    갈 수 있는 (중심, 방향) 중 모양이 다른 적 칸·구조물 칸·다른 적이 고른 칸과 겹치지 않는 것.
+##    점수: 그 아군과 가장 가까운 집게 칸의 거리 → 앞 칸(집게 사이)과 그 아군의 거리 → 중심 (행, 열) → 방향
+## ③ 대기
+static func _rigid_order(map: HexMap, core: GiantPart, players: Array[Character], enemy_tiles: Dictionary,
+		blocked: Dictionary, taken: Dictionary, remaining: int) -> Order:
+	var mine := {}
+	for c in core.cells():
+		mine[c.tile] = true
+	var slam: AttackAction = null
+	var step: RigidStepAction = null
+	for a in core.actions:
+		if not core.can_use_action(a):
+			continue
+		if a is AttackAction and a.charge_steps <= remaining:
+			slam = a
+		elif a is RigidStepAction and a.charge_steps <= remaining:
+			step = a
+	if slam != null and not players.is_empty():
+		var claws := core.action_cells(slam)
+		var best: Variant = null
+		var best_key := []
+		for t in map.get_tiles():
+			var d := 1 << 30
+			for c in claws:
+				d = mini(d, HexGrid.distance(c.tile, t))
+			if d < slam.min_range or d > slam.max_range:
+				continue
+			var area := slam.area_tiles(t)
+			if area.any(func(h: Vector2i) -> bool: return enemy_tiles.has(h) and not mine.has(h)):
+				continue  # 범위에 다른 적
+			var hit := players.filter(func(p: Character) -> bool: return p.tile in area)
+			if hit.is_empty():
+				continue
+			var low := 1 << 30
+			for p: Character in hit:
+				low = mini(low, p.hp)
+			var key := [-hit.size(), low]
+			if best == null or key < best_key or (key == best_key and CollisionResolver._hex_before(t, best)):
+				best = t
+				best_key = key
+		if best != null:
+			return Order.new(core, slam, best)
+	if step == null or players.is_empty():
+		return null
+	var target: Character = null
+	for p in players:
+		var dp := HexGrid.distance(core.tile, p.tile)
+		if target == null or dp < HexGrid.distance(core.tile, target.tile) \
+				or (dp == HexGrid.distance(core.tile, target.tile) and CollisionResolver._hex_before(p.tile, target.tile)):
+			target = p
+	var claw_rels: Array[int] = []
+	for c in core.cells():
+		if c.part_name == "집게":
+			claw_rels.append(c.shape_rel)
+	var best_tf: Array = []
+	var best_score := []
+	for tf: Array in step.targets(map, core):
+		var cells := core.shape_cells(tf[0], tf[1])
+		var ok := true
+		for t: Vector2i in cells.values():
+			if (blocked.has(t) and not mine.has(t)) or taken.has(t):
+				ok = false
+				break
+		if not ok:
+			continue
+		var dc := 1 << 30
+		for rel in claw_rels:
+			dc = mini(dc, HexGrid.distance(tf[0] + HexGrid.DIRECTIONS[posmod(tf[1] + rel, 6)], target.tile))
+		var front: Vector2i = tf[0] + HexGrid.DIRECTIONS[tf[1]]
+		var off := HexGrid.axial_to_offset(tf[0])
+		var score := [dc, HexGrid.distance(front, target.tile), off.y, off.x, tf[1]]
+		if best_tf.is_empty() or score < best_score:
+			best_tf = tf
+			best_score = score
+	if best_tf.is_empty():
+		return null
+	var order := Order.new(core, step, best_tf[0])
+	order.facing = best_tf[1]
+	for t: Vector2i in core.shape_cells(best_tf[0], best_tf[1]).values():
+		taken[t] = true
+	return order
 
 
 static func _nearest(hex: Vector2i, players: Array[Character]) -> int:

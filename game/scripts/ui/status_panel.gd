@@ -65,8 +65,8 @@ func show_character(ch: Character, security := "") -> void:
 	if ch is GiantPart:  # 거대 생명체 (I-017): 생명체 이름, 부위 목록 (부위마다 노드 → 부위 장비를 모아 보임)
 		var g := (ch as GiantPart).core
 		_name.text = g.creature_name
-		_info.text = "위치: (%d, %d) (머리)\n부위: %s\n충돌력 %d (이동 시 +%d)" % [off.x, off.y, g.parts_text(),
-				g.collision_power, CollisionResolver.ARRIVAL_BONUS]
+		_info.text = "위치: (%d, %d) (%s)\n부위: %s\n충돌력 %d (이동 시 +%d)" % [off.x, off.y,
+				"중심" if g.is_rigid() else "머리", g.parts_text(), g.collision_power, CollisionResolver.ARRIVAL_BONUS]
 		parts = []
 		for m in g.parts():
 			parts.append_array(m.equipment)

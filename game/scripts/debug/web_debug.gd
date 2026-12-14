@@ -97,13 +97,16 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 				if ch is GiantPart and n == (ch as GiantPart).creature_name:
 					# 거대 생명체 전체: null = 모두 뺌, [열, 행, 방향] = 머리 기준 재배치
 					var g := ch as GiantPart
-					for m in g.parts():
+					for m in g.cells():
 						map.remove_character(m)
 					if to == null:
-						for m in g.parts():
+						for m in g.cells():
 							m.queue_free()
-					elif not g.place_on(map, HexGrid.offset_to_axial(int(to[0]), int(to[1])), int(to[2]) if to.size() > 2 else g.facing):
-						return null
+						continue
+					var hex := HexGrid.offset_to_axial(int(to[0]), int(to[1]))
+					var f: int = int(to[2]) if to.size() > 2 else g.facing
+					if not (g.place_rigid(map, hex, f) if g.is_rigid() else g.place_on(map, hex, f)):
+						return null  # 강체형은 [중심 열, 행, 방향] (I-017 2부)
 					continue
 				if to == null:
 					map.remove_character(ch)

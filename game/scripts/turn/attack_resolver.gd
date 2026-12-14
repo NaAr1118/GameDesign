@@ -9,7 +9,10 @@ extends RefCounted
 ## 3) 수리 (I-008): 모든 수리를 동시에 — 같은 장비에 여러 수리면 합산, 최대 체력까지. 파괴된 장비도 복구
 ## 4) 피해와 수리를 모두 적용한 뒤 모든 장비가 파괴된 캐릭터 → 무력화 목록 (제거하지 않음).
 ##    무력화였다가 장비가 살아난 캐릭터 → 해제 목록
-## 5) 맞은 대상의 밀침 목록 (공격자 접수 칸 (행, 열) 순). 방향 = 지금 공격자 칸 → 지금 대상 칸
+## 5) 맞은 대상의 밀침 목록 (공격자 접수 칸 (행, 열) 순). 방향 = 지금 공격자 칸 → 지금 대상 칸 (맞은 칸)
+## 거대 생명체 (I-017 2부): alias {칸 key: 부위 대표 key} — 맞은 칸의 key 를 대표로 바꿔 판정하고, 한 공격은 한 부위(대표)에
+##    최대 1회. 공격의 exclude: [key] 는 맞지 않음 (내려찍기의 자기 몸). target_cells: [key] 가 있으면 오브젝트 대상은
+##    그 칸들 중 공격자와 가장 가까운 칸을 맞힘 (여러 칸 부위)
 ##    → CollisionResolver.resolve_pushes 로 처리
 ## 사거리 취소는 미리 AttackTracker 로 걸러서 넘긴다 (여기서는 사거리를 보지 않음).
 ## 기획: design/systems/combat.md
@@ -24,10 +27,10 @@ extends RefCounted
 ##         "gear": key → 판정 후 슬롯 순 체력 [int] (맞은 캐릭터만),
 ##         "disabled": [이번에 무력화된 key] (칸 (행, 열) 순), "revived": [무력화가 풀린 key],
 ##         "repairs": [{ target, slot, amount: 실제 회복량, restored: 파괴됐던 장비가 살아났는지 }] (장비별 합산),
-##         "pushes": [[key, 방향 인덱스]] }
+##         "pushes": [[대상 key, 방향 인덱스, 공격자 key]] } (새 밀치기 — CollisionResolver.resolve_pushes)
 ## repairs: [{ actor, target, slot, amount }] (수리 명령. 수리자나 대상이 없으면 무시)
 static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng_seed: int,
-		min_damage: int = Character.MIN_DAMAGE, repairs: Array = []) -> Dictionary:
+		min_damage: int = Character.MIN_DAMAGE, repairs: Array = [], alias: Dictionary = {}) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = rng_seed
 	var at := {}  # 칸 → key
@@ -60,16 +63,25 @@ static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng
 		var a: Dictionary = valid[i]
 		var tiles: Array[Vector2i] = []
 		if a.get("kind", "tile") == "object":
-			tiles.append(positions[a.target])
+			tiles.append(_object_tile(positions, a))
 		else:
 			tiles.append(a.tile)
 			if int(a.get("area", 0)) >= 1:
 				tiles.append_array(HexGrid.neighbors(a.tile))
 		var any := false
+		var hit_owners := {}  # 한 공격은 한 부위(대표)에 최대 1회 (I-017)
+		var excluded := {}
+		for x in a.get("exclude", []):
+			excluded[alias.get(x, x)] = true
 		for t in tiles:
 			var target: Variant = at.get(t)
-			if target == null or not dur.has(target) or _alive(dur[target]).is_empty():
+			if target != null:
+				target = alias.get(target, target)
+			if target == null or excluded.has(target) or hit_owners.has(target):
+				continue
+			if not dur.has(target) or _alive(dur[target]).is_empty():
 				continue  # 빈 칸 / 무력화된 캐릭터는 맞지 않음
+			hit_owners[target] = true
 			any = true
 			var amount := maxi(min_damage, int(a.damage) - _reduction(gear[target], dur[target]))
 			var broken := _distribute(dur[target], amount, rng)
@@ -79,7 +91,7 @@ static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng
 			touched[target] = true
 			hits.append({ "attacker": a.attacker, "tile": t, "target": target, "amount": amount, "broken": ids })
 			if tiles.size() == 1:
-				victims[i] = target
+				victims[i] = [target, t]
 		if not any and not a.get("crash", false):  # 충돌 피해(I-013)가 무력화된 대상에 닿으면 조용히 끝
 			hits.append({ "attacker": a.attacker, "tile": tiles[0], "target": null, "amount": 0, "broken": [] })
 	# 수리: 피해 뒤 동시에 (장비별 합산 → 최대까지)
@@ -120,14 +132,29 @@ static func resolve(positions: Dictionary, attacks: Array, gear: Dictionary, rng
 	var pushes: Array = []
 	for i: int in order:
 		var a: Dictionary = valid[i]
-		var target: Variant = victims.get(i)
-		if not a.get("push", false) or target == null:
+		var v: Variant = victims.get(i)
+		if not a.get("push", false) or v == null:
 			continue
-		var dir := CollisionResolver.direction_index(positions[a.attacker], positions[target])
+		var dir := CollisionResolver.direction_index(positions[a.attacker], v[1])
 		if dir >= 0:
-			pushes.append([target, dir])
+			pushes.append([v[0], dir, a.attacker])
 	return { "hits": hits, "gear": new_gear, "disabled": disabled, "revived": revived, "repairs": repaired,
 			"pushes": pushes }
+
+
+## 오브젝트 지정형이 맞히는 칸: 대상 칸. target_cells 가 있으면 그 칸들 중 공격자와 가장 가까운 칸 (같으면 (행, 열) 순).
+static func _object_tile(positions: Dictionary, a: Dictionary) -> Vector2i:
+	var best: Vector2i = positions[a.target]
+	var from: Vector2i = positions[a.attacker]
+	for c in a.get("target_cells", []):
+		if not positions.has(c):
+			continue
+		var t: Vector2i = positions[c]
+		var d := HexGrid.distance(from, t)
+		var bd := HexGrid.distance(from, best)
+		if d < bd or (d == bd and CollisionResolver._hex_before(t, best)):
+			best = t
+	return best
 
 
 ## 피해를 살아 있는 장비에 무작위로 나눠 깎는다 (dur 를 직접 바꿈). 반환: 이번에 파괴된 슬롯 인덱스.

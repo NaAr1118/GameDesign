@@ -224,17 +224,17 @@ git diff --stat 498c086..HEAD -- game/scripts game/tests tools/perf_web.js desig
 
 ## 2부 완료 기준
 
-- [ ] 거대 게가 중심 (10, 1) 에 왼쪽을 보고 6칸 모양으로 있다
-- [ ] 게걸음: 충전 3, 3번째 페이즈에 목표 중심·방향으로 모양 그대로 착지, 맵 밖 목표 불가 (테스트)
-- [ ] 제자리 회전: 거리 0 + 다른 방향 (테스트)
-- [ ] 도착 칸 상대가 약하면 밀려나고, 게가 지면 모양 전체가 1칸 뒤로 (테스트)
-- [ ] 새 고정 규칙: 암초 충돌력 9 비교, 지면 제거 + 승자가 남은 체력만큼 피해. 기존 캐릭터 결과 그대로 (테스트)
-- [ ] 게가 암초에 착지·밀림·몸 아래 융기 → 암초 제거, 그 칸 부위 피해 (테스트)
-- [ ] 집게 내려찍기: 범위 7칸, 같은 부위 2칸 걸려도 1회, 자기 몸 제외 (테스트)
-- [ ] 갑피: 충돌력 +3, 갑피 피해 −2 (최소 1), 갑피 파괴 → 무력화 (테스트)
-- [ ] 새 밀치기: 이기면 밀고 피해 2, 지면 피해 1 + 그 자리, 공격자는 원래 칸 (테스트)
-- [ ] 적 AI: 범위에 아군이 들면 내려찍기, 아니면 게걸음 (테스트)
-- [ ] verify_web 로 게걸음 예고·착지·밀치기 연출 확인, 콘솔 에러 없음
+- [x] 거대 게가 중심 (10, 1) 에 왼쪽을 보고 6칸 모양으로 있다 (`test_crab_start_layout`)
+- [x] 게걸음: 충전 3, 3번째 페이즈에 목표 중심·방향으로 모양 그대로 착지, 맵 밖 목표 불가 (`test_rigid_step_charge_and_land`, `test_rigid_step_targets`)
+- [x] 제자리 회전: 거리 0 + 다른 방향 (`test_rigid_rotate_in_place`)
+- [x] 도착 칸 상대가 약하면 밀려나고, 게가 지면 모양 전체가 1칸 뒤로 (`test_rigid_wins_arrival`, `test_rigid_loses_whole_body_pushed`, `test_rigid_brace_second_push`)
+- [x] 새 고정 규칙: 암초 충돌력 9 비교, 지면 제거 + 승자가 남은 체력만큼 피해. 기존 캐릭터 결과 그대로 (`test_fixed_rule_unchanged_for_units`, 기존 암초·융기 테스트 통과)
+- [x] 게가 암초에 착지·밀림·몸 아래 융기 → 암초 제거, 그 칸 부위 피해 (`test_rigid_crumbles_reef`)
+- [x] 집게 내려찍기: 범위 7칸, 같은 부위 2칸 걸려도 1회, 자기 몸 제외 (`test_claw_slam_once_per_part`)
+- [x] 갑피: 충돌력 +3, 갑피 피해 −2 (최소 1), 갑피 파괴 → 무력화 (`test_shell_reduction_and_core`)
+- [x] 새 밀치기: 이기면 밀고 피해 2, 지면 피해 1 + 그 자리, 공격자는 원래 칸 (`test_bash_win_and_lose`, `test_bash_reef_pure`, `test_bash_pushes_rigid_when_stronger`)
+- [x] 적 AI: 범위에 아군이 들면 내려찍기, 아니면 게걸음 (`test_crab_ai_slam_then_step`)
+- [x] verify_web 로 게걸음 예고·착지·밀치기 연출 확인, 콘솔 에러 없음 (`?crab=6,4,3` 내려찍기, `arrange` 로 게걸음 착지 클립, 돌격수→바위 갑각수 밀치기 클립)
 
 ## 2부 설계 결정 (구현 방식)
 
@@ -421,4 +421,10 @@ git diff --stat 498c086..HEAD -- game/scripts game/tests tools/perf_web.js desig
 
 ## 2부 계획 대비 변경 (구현 세션이 채움)
 
-- 없음
+- **강체 slide 묶음**: 모양 전체 이동의 slide 이벤트에 `batch` (생명체 id) 를 붙여, `AttackTracker` 는 묶음 마지막 칸까지 옮긴 뒤 한 번 검사하고 `CollisionPlayer` 는 한 번에 트윈 (위험·주의의 택일).
+- **중심 표시**: `shape_rel` 의 중심 값은 −1 대신 `GiantPart.CENTER (99)` — −1 이 '시계 60°' 칸과 겹치기 때문.
+- **새 칸의 고정 오브젝트**: 강체가 밀려 들어간 칸의 고정은 비교 없이 제거 (버팀 = 상대가 진 것). 버팀 칸의 고정도 제거.
+- **제자리 겹침에서 진 강체**: 밀림 방향 = 그 칸 → 몸 중심 쪽 (그 칸이 비도록).
+- **crumble 피해**: 원인(고정)이 이미 사라졌으므로 `crash_attacks` 가 피해자 자신을 공격자 자리에 둠.
+- **게 AI**: 게걸음 대상 아군은 '지금 중심에서 가장 가까운 아군 → (행, 열)'.
+- **perf**: 기존 구간 로드에 `crab=off` 추가 (기준값 비교 유지), 새 구간 `게걸음` 은 `?seed=1&env=off&eel=off&crab=8,6,3` 에서 충전 2페이즈를 넘긴 뒤 착지 페이즈 측정.

@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind { ACTION, PASSIVE }
 
 ## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위, 충전 페이즈 수(I-010)]
-## (이동은 "move", 도약은 "leap", 수리는 "repair", 적 수복은 "mend", 탐지는 "detect_wide" / "detect_focus", 요격기 설치는 "install_turret")
+## (이동은 "move", 도약은 "leap", 게걸음은 "rigid_step", 수리는 "repair", 적 수복은 "mend", 탐지는 "detect_wide" / "detect_focus", 요격기 설치는 "install_turret")
 ## role (I-012): 장비를 쓸 수 있는 역할군 — "common" 공용(이동·방어구), 그 밖은 역할 전용 (Character.ROLE_NAMES 의 키)
 const CATALOG := {
 	"boots": { "name": "증기 부츠", "hp": 2, "action": "move", "role": "common" },
@@ -36,6 +36,10 @@ const CATALOG := {
 	"eel_head": { "name": "머리", "hp": 6, "action": ["bite", "물기", 1, 1, 5, false, "object", 0, 2], "role": "sweeper" },
 	"eel_body": { "name": "몸통", "hp": 5, "desc": "", "role": "common" },
 	"eel_tail": { "name": "꼬리", "hp": 4, "desc": "", "role": "common" },
+	# 거대 생명체 (I-017 2부, 거대 게 — 강체형). 여러 칸 부위는 칸 노드들이 같은 장비 인스턴스를 공유
+	"crab_shell": { "name": "갑피", "hp": 10, "damage_reduction": 2, "collision_bonus": 3, "desc": "충돌력 +3 · 갑피 피해 -2", "role": "common" },
+	"crab_claw": { "name": "집게", "hp": 6, "action": ["claw_slam", "집게 내려찍기", 1, 2, 4, false, "tile", 1, 2], "role": "sweeper" },
+	"crab_legs": { "name": "다리", "hp": 6, "action": "rigid_step", "role": "common" },
 	# 구조물 부위 (I-013) — fixed: 밀리지 않음, crash_damage: 충돌 1회마다 상대에게 피해, weathering: 페이즈 종료마다 체력 −N
 	"reef_body": { "name": "몸체", "hp": 5, "fixed": true, "crash_damage": 2, "weathering": 1, "desc": "고정 · 충돌 피해 2 · 풍화", "role": "common" },
 	# intercept: [거리, 피해] — 페이즈 종료 시 거리 1~N 의 적 1명에게 자동 피해 (I-015)
@@ -94,6 +98,8 @@ static func make(p_id: String) -> Equipment:
 			e.action = DetectAction.new(DetectAction.Mode.FOCUS)
 		elif d.action is String and d.action == "install_turret":
 			e.action = InstallAction.new()
+		elif d.action is String and d.action == "rigid_step":
+			e.action = RigidStepAction.new()
 		else:
 			var a: Array = d.action
 			var kind := AttackAction.TargetKind.OBJECT if a[6] == "object" else AttackAction.TargetKind.TILE

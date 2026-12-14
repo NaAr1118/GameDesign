@@ -16,6 +16,8 @@ var slot := -1
 ## charge_step == charge_total 인 페이즈의 수행 단계에서 효과가 난다. 그 전 페이즈는 준비만
 var charge_total := 1
 var charge_step := 1
+## 게걸음 (I-017 2부): 도착할 때 향할 방향 (HexGrid.DIRECTIONS 인덱스, 그 밖의 행동은 -1)
+var facing := -1
 
 
 func _init(p_actor: Character, p_action: CharacterAction, p_target: Vector2i,
@@ -88,4 +90,6 @@ func describe() -> String:
 			return "%s → %s (%s)" % [action.display_name, target_character.display_name, e.display_name]
 		return "%s → %s" % [action.display_name, target_character.display_name]
 	var off := HexGrid.axial_to_offset(target)
+	if action is RigidStepAction and facing >= 0:  # `게걸음 → (6, 4) · 서`
+		return "%s → (%d, %d) · %s" % [action.display_name, off.x, off.y, RigidStepAction.DIR_NAMES[facing]]
 	return "%s → (%d, %d)" % [action.display_name, off.x, off.y]

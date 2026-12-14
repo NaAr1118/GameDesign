@@ -1,6 +1,6 @@
 // 웹 빌드 프레임 시간 측정. 브라우저의 requestAnimationFrame 간격을 구간별로 기록한다.
 // 실행: node tools/perf_web.js [?perf 같은 주소 뒤 문자열] [--save]
-//   기존 구간은 ?env=off&eel=off 로, 마지막 구간(장어 헤엄)은 ?seed=1&env=off (기본 맵, I-017) 로, 마지막 두 구간(위험 구역 대기·암초 융기)은 ?seed=1&reefrise=3,3,3 로 다시 로드해 측정 (I-014).
+//   기존 구간은 ?env=off&eel=off 로, 장어 헤엄은 ?seed=1&env=off&crab=off (I-017) 로, 게걸음은 ?seed=1&env=off&eel=off&crab=8,6,3 (I-017 2부) 로, 마지막 두 구간(위험 구역 대기·암초 융기)은 ?seed=1&reefrise=3,3,3 로 다시 로드해 측정 (I-014).
 //   tools/perf_baseline.json(기준값)이 있으면 구간별로 기준 대비 평균·최대·그리기 호출을 함께 보여 준다.
 //   --save: 이번 결과를 새 기준값으로 저장 (성능에 영향 있는 작업을 커밋할 때 함께 저장 → 다음 세션은 1번만 측정).
 // 주의: 헤드리스 Chromium 은 소프트웨어 렌더링(SwiftShader)이라 절대값은 실제 PC 보다 느리다.
@@ -101,7 +101,7 @@ const PHASES = [
     await page.waitForFunction(() => window.godotReady === true, null, { timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1500);  // 시작 직후 안정화
   };
-  await load(query ? query + '&env=off&eel=off' : '?env=off&eel=off');  // 심해 장어(I-017)도 빼서 기준값과 비교
+  await load(query ? query + '&env=off&eel=off&crab=off' : '?env=off&eel=off&crab=off');  // 거대 생명체(I-017)도 빼서 기준값과 비교
   const rows = [];
   const measure = async (name, act) => {
     await page.evaluate(() => { window.__frames = []; });
@@ -116,13 +116,17 @@ const PHASES = [
   };
   for (const [name, act] of PHASES) await measure(name, act);
   // I-014: 고정 사건(3,3 잠복 3)으로 다시 로드 → 시작 환경 배너 → 3페이즈 진행 → 4번째 페이즈의 융기 연출
-  await load('?seed=1&reefrise=3,3,3' + (query ? '&' + query.replace(/^\?/, '') : ''));
+  await load('?seed=1&crab=off&reefrise=3,3,3' + (query ? '&' + query.replace(/^\?/, '') : ''));
   await measure('위험 구역 대기', async p => p.waitForTimeout(2000));
   for (let i = 0; i < 3; i++) { await click(page, { button: '명령 실행' }); await page.waitForTimeout(1800); }
   await measure('암초 융기', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); });
   // I-017: 기본 맵(심해 장어 포함)으로 다시 로드 → 명령 실행 1회 동안 장어가 헤엄침
-  await load('?seed=1&env=off' + (query ? '&' + query.replace(/^\?/, '') : ''));
+  await load('?seed=1&env=off&crab=off' + (query ? '&' + query.replace(/^\?/, '') : ''));
   await measure('장어 헤엄', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2000); });
+  // I-017 2부: 거대 게 (아군과 멀리 → 게걸음 계획) — 충전 2페이즈를 넘기고 3번째 페이즈의 착지만 측정
+  await load('?seed=1&env=off&eel=off&crab=8,6,3' + (query ? '&' + query.replace(/^\?/, '') : ''));
+  for (let k = 0; k < 2; k++) { await click(page, { button: '명령 실행' }); await page.waitForTimeout(2500); }
+  await measure('게걸음', async p => { await click(p, { button: '명령 실행' }); await p.waitForTimeout(2500); });
   if (baseline) {
     console.log(`기준값: ${baseline.build} (${baseline.date}) — 괄호 안이 기준`);
     const base = Object.fromEntries(baseline.rows.map(r => [r.구간, r]));

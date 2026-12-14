@@ -25,7 +25,7 @@ func _attack(attacker: String, origin: Vector2i, tile: Vector2i, damage: int, pu
 # --- 장비 데이터 ---------------------------------------------------------
 
 func test_equipment_catalog_and_start_loadout() -> String:
-	if Equipment.CATALOG.size() != 24:
+	if Equipment.CATALOG.size() != 27:  # + 거대 게 부위 3 (I-017 2부)
 		return "장비 종류 %d" % Equipment.CATALOG.size()
 	var expected := {
 		"돌격수": [11, ["도약 부츠", "황동 방패", "황동 흉갑"], 6, ["leap", "shield_bash"]],
@@ -211,22 +211,23 @@ func test_resolver_kill_cancel_and_push_order() -> String:
 		return "무력화: %s %s" % [r.disabled, r.gear]
 	if (r.hits[0].broken as Array).size() != 2:
 		return "파괴 목록: %s" % [r.hits[0]]
-	if r.pushes != [["바위 갑각수", 0]]:
+	if r.pushes != [["바위 갑각수", 0, "사수"]]:
 		return "밀침: %s" % [r.pushes]
 	return ""
 
 
 func test_push_chain_uses_collision_procedure() -> String:
-	# 방패 밀치기(E): 유적 파수기 → 앞 칸 사수(2) 보다 강함(3) → 사수가 연쇄로 밀려남
-	var pos := { "유적 파수기": O, "사수": O + E }
-	var power := { "유적 파수기": 3, "사수": 2 }
+	# 방패 밀치기(E): 돌격수(Z, 6+2)가 이겨 유적 파수기가 밀림 → 앞 칸 사수(2) 보다 강함(3) → 사수가 연쇄로 밀려남
+	var pos := { "유적 파수기": O, "사수": O + E, "Z": O + W }
+	var power := { "유적 파수기": 3, "사수": 2, "Z": 6 }
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
-	var r := CollisionResolver.resolve_pushes(pos, {}, [["유적 파수기", 0]], power, _tiles(), rng)
+	var r := CollisionResolver.resolve_pushes(pos, {}, [["유적 파수기", 0, "Z"]], power, _tiles(), rng)
 	if r.positions["유적 파수기"] != O + E or r.positions["사수"] != O + E * 2:
 		return "연쇄 밀림: %s" % r.positions
 	# 빈 칸이면 1칸만
-	r = CollisionResolver.resolve_pushes({ "유적 파수기": O }, {}, [["유적 파수기", 3]], { "유적 파수기": 3 }, _tiles(), rng)
+	r = CollisionResolver.resolve_pushes({ "유적 파수기": O, "Z": O + E }, {}, [["유적 파수기", 3, "Z"]],
+			{ "유적 파수기": 3, "Z": 6 }, _tiles(), rng)
 	if r.positions["유적 파수기"] != O + W:
 		return "빈 칸 밀림: %s" % r.positions
 	return ""
@@ -329,8 +330,8 @@ func test_shield_bash_pushes_one_tile() -> String:
 	var err := ""
 	if u["바위 갑각수"].tile != O + E * 2:
 		err = "방패 밀치기 후 바위 갑각수 위치 %s (기대 %s)" % [u["바위 갑각수"].tile, O + E * 2]
-	elif u["바위 갑각수"].hp != 8:
-		err = "황동 방패 피해: HP %d" % u["바위 갑각수"].hp
+	elif u["바위 갑각수"].hp != 7:
+		err = "황동 방패 피해 (밀치기 1 + 이긴 밀치기 1): HP %d (기대 7)" % u["바위 갑각수"].hp
 	elif u["바위 갑각수"].position != main.map.tile_to_local(O + E * 2):
 		err = "화면 위치가 칸과 다름"
 	main.queue_free()

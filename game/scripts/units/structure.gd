@@ -6,7 +6,7 @@ extends Character
 
 ## kind → { name, parts: [부위 장비 id], power: 기본 충돌력 }
 const KINDS := {
-	"reef": { "name": "암초", "parts": ["reef_body"], "power": 0 },
+	"reef": { "name": "암초", "parts": ["reef_body"], "power": 9 },  # 새 고정 규칙 (I-017): 충돌력을 보통 비교
 	"turret": { "name": "요격기", "parts": ["intercept_system"], "power": 1, "role": "watcher" },
 }
 ## 요격기 그림 (I-015): 청동 받침 원 + 포신 + 가운데 리벳
