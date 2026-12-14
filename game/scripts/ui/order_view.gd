@@ -8,7 +8,7 @@ extends RefCounted
 const HIDDEN_TARGET := " — 대상 숨김"
 const UNKNOWN_SIGN := "? (시기 모름)"  # 2단계: 시기도 숨김 (I-016)
 const UNKNOWN_PLAN := "알 수 없음"
-const DANGER_TEXT := "%s %s (대상 미상)"
+const DANGER_TEXT := "%s (대상 미상)"
 ## 암초 융기 (I-014)
 const HAZARD_ZONE := "암초 융기 위험 구역 (시기·위치 모름)"
 const HAZARD_ZONE_FOUND := "암초 융기 위험 구역 (위치 확인됨)"
@@ -154,10 +154,11 @@ static func intent_text(turns: TurnManager, ch: Character) -> String:
 
 
 ## 적 예정 행동 설명: `베기 → (열, 행) 피해 3`, `이동 → (열, 행)`, `대기`.
-static func plan_text(o: Order) -> String:
+## names = false 면 대상 캐릭터 이름 대신 칸 (호버, R-039).
+static func plan_text(o: Order, names := true) -> String:
 	if o == null:
 		return "대기"
-	var text := o.describe()
+	var text := o.describe(names)
 	if o.action is AttackAction:
 		text += " 피해 %d" % (o.action as AttackAction).damage
 	if o.is_charge():
@@ -166,11 +167,11 @@ static func plan_text(o: Order) -> String:
 
 
 ## 플레이어에게 보이는 적 예정 행동 설명 (호버·패널, 보안 단계별, I-011).
-static func visible_plan_text(turns: TurnManager, ch: Character) -> String:
+static func visible_plan_text(turns: TurnManager, ch: Character, names := true) -> String:
 	var o := turns.get_enemy_plan(ch)
 	match turns.security_level(ch):
 		0:
-			return plan_text(o)
+			return plan_text(o, names)
 		1:
 			if o == null:
 				return "대기"
@@ -185,7 +186,7 @@ static func visible_plan_text(turns: TurnManager, ch: Character) -> String:
 
 ## 구조물 호버 글자 (I-013): `암초 (구조물) · 몸체 4/6 · 고정 · 충돌 피해 2`.
 static func structure_info(s: Structure) -> String:
-	var text := "%s (%s) · %s" % [s.display_name, s.kind_text(), s.hp_text()]
+	var text := "%s (구조물) · %s" % [s.display_name, s.hp_text()]  # 설치자 이름은 정보 창에서만 (R-039)
 	var fx := s.effects_text()
 	return text + (" · " + fx if fx != "" else " · 충돌력 %d" % s.collision_power)
 
@@ -199,21 +200,21 @@ static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 		text += " · %s" % structure_info(ch as Structure)
 	elif ch is GiantPart:  # 거대 생명체 (I-017): `심해 장어 — 몸통 (적) · 몸통 5/5 · 충돌력 6`, 예정은 머리 칸만
 		var g := ch as GiantPart
-		text += " · %s — %s (%s) · %s · 충돌력 %d" % [g.creature_name, g.part_name, g.team_name(), g.hp_text(), g.collision_power]
+		text += " · %s · %s · 충돌력 %d" % [g.team_name(), g.hp_text(), g.collision_power]  # 이름은 정보 창에서만 (R-039)
 		if g.damage_reduction() > 0:  # 갑피 칸 (I-017 2부): `· 피해 −2`
 			text += " · 피해 -%d" % g.damage_reduction()
 		if g.is_head() and turns.has_enemy_plan(g):
-			text += " · 예정: " + visible_plan_text(turns, g)
+			text += " · 예정: " + visible_plan_text(turns, g, false)
 	elif ch:
-		text += " · %s (%s) · %s · %s · 충돌력 %d" % [ch.display_name, ch.team_name(), ch.role_name(), ch.hp_text(),
+		text += " · %s · %s · %s · 충돌력 %d" % [ch.team_name(), ch.role_name(), ch.hp_text(),
 				ch.collision_power]
 		var order := turns.get_order(ch)
 		if order:
-			text += " · 명령: " + order.describe()
+			text += " · 명령: " + order.describe(false)
 			if order.is_charge():
 				text += " · 충전: %s (%d/%d)" % [order.action.display_name, order.charge_step, order.charge_total]
 		if turns.has_enemy_plan(ch):
-			text += " · 예정: " + visible_plan_text(turns, ch)
+			text += " · 예정: " + visible_plan_text(turns, ch, false)
 		var fixes: Array[String] = []
 		for o in turns.get_orders():
 			var e := o.slot_equipment()
@@ -232,15 +233,15 @@ static func tile_info(map: HexMap, turns: TurnManager, hex: Vector2i) -> String:
 		var a := o.action as AttackAction
 		var level := turns.security_level(o.actor)
 		if level == 1 and hex in danger_tiles(map, o):
-			dangers.append(DANGER_TEXT % [o.actor.display_name, a.display_name])
+			dangers.append(DANGER_TEXT % a.display_name)
 		if level != 0:
 			continue  # 0단계 적의 공격만 대상 공개
 		var center := o.target_tile()
 		if a.is_object() or a.area == 0:
 			if center == hex:
-				threats.append("%s %s (피해 %d)" % [o.actor.display_name, a.display_name, a.damage])
+				threats.append("%s (피해 %d)" % [a.display_name, a.damage])
 		elif hex in a.area_tiles(center):
-			threats.append("%s %s (피해 %d) (범위)" % [o.actor.display_name, a.display_name, a.damage])
+			threats.append("%s (피해 %d) (범위)" % [a.display_name, a.damage])
 	if not threats.is_empty():
 		text += " · 적 공격 예정: " + ", ".join(threats)
 	if not dangers.is_empty():

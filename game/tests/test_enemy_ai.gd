@@ -133,7 +133,7 @@ func test_warning_includes_enemy_move_and_hover_panel() -> String:
 	# 적 공격 대상 칸 호버
 	u = _setup(main, [["검적", X, O, ["sword"]], ["사수", P, O + E]])
 	main._on_hovered_tile_changed(O + E, true)
-	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 검적 베기 (피해 4)"):
+	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 베기 (피해 4)"):  # 이름 없음 (R-039)
 		err = "공격 칸 호버: %s" % main.info_label.text
 	if err == "" and main.map.get_enemy_order_lines().attacks != [[O, O + E, "object", 0]]:
 		err = "보라 공격 선: %s" % main.map.get_enemy_order_lines()

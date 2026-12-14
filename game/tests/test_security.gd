@@ -51,7 +51,7 @@ func test_display_per_level() -> String:
 	elif main.map.get_enemy_order_lines().attacks.size() != 1:
 		err = "0단계 선 없음"
 	main._on_hovered_tile_changed(en.tile, true)
-	if err == "" and not main.info_label.text.contains("예정: 집게질 → 사수"):
+	if err == "" and (not main.info_label.text.contains("예정: 집게질 → (") or main.info_label.text.contains("사수")):  # 대상은 칸으로 (R-039)
 		err = "0단계 호버: %s" % main.info_label.text
 	# 1단계: 선 대신 위험 범위, 표지는 기술 이름, 호버는 대상 숨김
 	en.security = 1
@@ -66,7 +66,7 @@ func test_display_per_level() -> String:
 	if err == "" and not main.info_label.text.contains("예정: 집게질 (충전 1/3) — 대상 숨김"):
 		err = "1단계 호버: %s" % main.info_label.text
 	main._on_hovered_tile_changed(O + E, true)
-	if err == "" and (not main.info_label.text.contains("위험: 적 집게질 (대상 미상)") or main.info_label.text.contains("적 공격 예정")):
+	if err == "" and (not main.info_label.text.contains("위험: 집게질 (대상 미상)") or main.info_label.text.contains("적 공격 예정")):
 		err = "1단계 위험 칸 호버: %s" % main.info_label.text
 	# 1단계 이동: 표지 `이동` 만, 화살표 없음
 	var walker: Character = u["걷는 적"]

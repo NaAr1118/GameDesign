@@ -156,7 +156,7 @@ func test_turret_power_one_gets_pushed_and_hover() -> String:
 	var t := _turret(main, O, u["관측수"])
 	main._on_hovered_tile_changed(O, true)
 	var err := ""
-	if not main.info_label.text.contains("요격기 (구조물, 관측수) · 자동 요격 시스템 2/2 · 충돌력 1 · 요격 거리 2 · 피해 2"):
+	if not main.info_label.text.contains("요격기 (구조물) · 자동 요격 시스템 2/2 · 충돌력 1 · 요격 거리 2 · 피해 2"):
 		err = "호버: %s" % main.info_label.text
 	if err == "":
 		if main.map.get_scan_preview() != [O, 2]:

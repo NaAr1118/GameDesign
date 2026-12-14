@@ -312,6 +312,7 @@ func _ready() -> void:
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
 	_label.position.y += HP_BAR_SIZE.y + 1.0  # HP 바 아래로
+	_label.visible = false  # 이름은 선택 시 캐릭터 정보 창에서만 (R-039) — 맵 위 이름표 없음
 	_update_status()
 
 
