@@ -8,6 +8,11 @@ enum Kind { ACTION, PASSIVE }
 ## id → 정의. hp: 장비 체력 (I-007). action: [행동 id, 이름, 최소 사거리, 최대 사거리, 피해, 밀침, 대상 유형("object"/"tile"), 범위, 충전 페이즈 수(I-010)]
 ## (이동은 "move", 도약은 "leap", 게걸음은 "rigid_step", 수리는 "repair", 적 수복은 "mend", 탐지는 "detect_wide" / "detect_focus", 요격기 설치는 "install_turret")
 ## role (I-012): 장비를 쓸 수 있는 역할군 — "common" 공용(이동·방어구), 그 밖은 역할 전용 (Character.ROLE_NAMES 의 키)
+## 시험용 이동 장비 (I-018, 아무에게도 기본 지급하지 않음 — `?equip=이름:장비id`)
+const TREK_STEPS := 2
+const DASH_DISTANCE := 2
+const DASH_BREACH := 2
+
 const CATALOG := {
 	"boots": { "name": "증기 부츠", "hp": 2, "action": "move", "role": "common" },
 	"sword": { "name": "톱날검", "hp": 3, "action": ["slash", "베기", 1, 1, 4, false, "object", 0, 2], "role": "sweeper" },
@@ -22,6 +27,9 @@ const CATALOG := {
 	"scope": { "name": "망원 조준경", "hp": 2, "action": "detect_focus", "role": "watcher" },
 	# 와해꾼 이동기 (I-012): 거리 1~2 칸으로 곧장 도약
 	"leap_boots": { "name": "도약 부츠", "hp": 3, "action": "leap", "role": "disruptor" },
+	# 이동 유형 시험용 (I-018): 행군 = 여러 칸 일반 이동, 돌진
+	"trek_boots": { "name": "행군 장화", "hp": 3, "action": "path_move", "role": "common" },
+	"dash_legs": { "name": "돌진 다리", "hp": 3, "action": "dash", "role": "common" },
 	# 주시자 설치물 (I-015): 인접 빈 칸에 요격기 설치 (충전 2)
 	"turret_kit": { "name": "요격기 키트", "hp": 2, "action": "install_turret", "role": "watcher" },
 	# 적 전용 — 몸 부위·기계 부품 (I-009). 효과는 대응하는 아군 장비와 같고 이름만 다름
@@ -100,6 +108,10 @@ static func make(p_id: String) -> Equipment:
 			e.action = InstallAction.new()
 		elif d.action is String and d.action == "rigid_step":
 			e.action = RigidStepAction.new()
+		elif d.action is String and d.action == "path_move":
+			e.action = PathMoveAction.new(TREK_STEPS)
+		elif d.action is String and d.action == "dash":
+			e.action = DashAction.new(DASH_DISTANCE, DASH_BREACH)
 		else:
 			var a: Array = d.action
 			var kind := AttackAction.TargetKind.OBJECT if a[6] == "object" else AttackAction.TargetKind.TILE

@@ -266,6 +266,7 @@ func test_scan_cancel_when_pushed_out() -> String:
 	# 정밀 탐지 중심 = 동쪽 3칸 (사거리 끝). 사수가 관측수 칸으로 이동 → 관측수가 서쪽으로 밀려 거리 4
 	main.turns.set_order(Order.new(obs, obs.get_action("detect_focus"), O + E * 3))
 	main.turns.set_order(Order.new(w, w.get_action("move"), O))
+	_force_order(main, ["사수", "관측수"])  # I-019: 밀림이 먼저, 탐지는 그 뒤 차례 (밀려난 위치로 사거리 확인)
 	await _execute(main)
 	var err := ""
 	if HexGrid.distance(obs.tile, O + E * 3) <= 3:

@@ -92,10 +92,10 @@ func test_two_bumps_in_one_chain_two_damages() -> String:
 			return "a 가 빈 칸으로 비켜나지 않음: %s" % res.positions["a"]
 	# 게임에서도 피해가 두 번 들어감 (가죽 비행복 없음: 8 → 4)
 	var main := _make_main()
-	var u := _setup(main, [["돌격수", P, O + W], ["척탄수", P, O, ["boots", "staff", "shield"]]])
+	var u := _setup(main, [["돌격수", P, O + W, ["boots", "shield", "iron"]], ["척탄수", P, O, ["boots", "staff", "shield"]]])
 	for h in [O + E, O + NE, O + SE]:
 		_reef(main, h)
-	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("leap"), O))
+	main.turns.set_order(Order.new(u["돌격수"], u["돌격수"].get_action("move"), O))  # 일반 이동 (도약은 밀림 방향 무작위, I-018)
 	await _execute(main)
 	var err := ""
 	if u["척탄수"].hp != 4:

@@ -74,7 +74,8 @@ func test_panel_has_no_cancel_order_button() -> String:
 	return err
 
 
-func test_execute_moves_all_simultaneously_then_phase_changes() -> String:
+## I-019: 이동은 처리 순서표대로 하나씩 (돌격수 → 사수 고정).
+func test_execute_moves_in_order_then_phase_changes() -> String:
 	var main := _make_main()
 	var warrior := _unit(main, "돌격수")
 	var archer := _unit(main, "사수")
@@ -86,16 +87,20 @@ func test_execute_moves_all_simultaneously_then_phase_changes() -> String:
 	_order_move(main, warrior, w_to)
 	_order_move(main, archer, a_to)
 	var mage_tile := mage.tile
+	main.turns.clear_enemy_plans()
+	_force_order(main, ["돌격수", "사수"])
 	main.execute_button.pressed.emit()
-	await _wait(0.12)  # 이동(0.25초) 도중
+	await _wait(0.12)  # 돌격수 이동(0.25초) 도중
 	var err := ""
-	if warrior.position == w_pos or archer.position == a_pos:
-		err = "명령받은 캐릭터들이 동시에 움직이지 않음"
+	if warrior.position == w_pos or archer.position != a_pos:
+		err = "차례대로 움직이지 않음 (돌격수 먼저, 사수는 아직)"
 	elif not main.execute_button.disabled:
 		err = "실행 중 버튼이 비활성화되지 않음"
 	elif not main.map.get_order_arrows().is_empty():
 		err = "실행 시작 후 화살표가 남아 있음"
-	await _wait(0.3)  # 이동 완료, 다이얼 한 칸 풀림 (I-010: 페이즈 변경은 배너 없음)
+	while main.turns.is_executing:  # 이동 완료 → 다이얼 한 칸 풀림 (I-010: 페이즈 변경은 배너 없음)
+		await get_tree().process_frame
+	await _wait(0.05)
 	if err == "":
 		if warrior.tile != w_to or archer.tile != a_to:
 			err = "목표 칸에 도착하지 않음"

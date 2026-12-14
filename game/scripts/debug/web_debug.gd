@@ -80,6 +80,7 @@ func query(kind: String, arg: Variant, scene: Node = null) -> Variant:
 				"hp": hp,
 				"structures": structures,
 				"hazard": _hazard(main.turns),
+				"order": main.turns.last_queue,  # 마지막 페이즈 처리 순서표 (I-019)
 			}
 		"arrange":
 			if not arg is Dictionary or main.state != main.State.IDLE:

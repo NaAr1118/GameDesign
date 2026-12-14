@@ -42,6 +42,7 @@ var _rigid: Dictionary = {}  # 강체 (I-017 2부): 칸 key → 생명체 id (�
 var _entry: Dictionary = {}  # 강체 칸 key → 이번 이동의 진입 방향 (게걸음)
 var _rigid_pushed: Dictionary = {}  # 이번 연쇄에서 이미 밀린 강체 생명체 id → true (두 번째부터 버팀)
 var _bash_wins: Array = []   # 새 밀치기에서 이긴 [공격자, 대상]
+var _pre_arrived: Dictionary = {}  # 이번 페이즈에 먼저 도착해 그 칸에 있는 key → 칸 (I-019, 도착 보너스 유지)
 ## 사슬 처리 재귀 한도 (넘으면 그 자리에서 멈춤)
 const CHAIN_DEPTH_LIMIT := 40
 
@@ -71,6 +72,8 @@ const CHAIN_DEPTH_LIMIT := 40
 ## effects.rigid (I-017 2부, 강체형): { 칸 key: 생명체 id }, effects.entry_dir: { 칸 key: 진입 방향 }.
 ##   지면 모양 전체가 같은 방향으로 1칸 (맵 밖이면 양옆 앞, 안 되면 버팀). 한 연쇄에 한 번만 밀리고 그다음은 버팀
 ##   (그 칸의 상대가 대신 반대 방향으로 밀림). 새 칸의 상대와는 충돌 1회 후 상대가 밀림
+## effects.arrived (I-019 처리 순서): { key: 칸 } — 이번 페이즈 앞 차례에 이동으로 도착해 아직 그 칸에 있는 key.
+##   이번 계산에서 움직이지 않으면 시작부터 도착 상태 (+2). 진입 방향은 effects.entry_dir 로 함께 넘긴다
 static func resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: Dictionary,
 		rng: RandomNumberGenerator = null, effects: Dictionary = {}) -> Dictionary:
 	var r := CollisionResolver.new()
@@ -114,6 +117,72 @@ static func resolve_pushes(positions: Dictionary, arrived: Dictionary, pushes: A
 		r._rigid_pushed.clear()
 		r._bash(attacker, key, int(p[1]))
 		r._hit_log.append(r._hits.duplicate())
+	return r._result()
+
+
+## 돌진 (I-018): mover 가 path 의 칸을 차례로 (방향 dir). 칸마다 상대가 있으면 충돌 1회 —
+## 돌진자 기본 충돌력 + bonus > 상대 충돌력 (고정 포함, 동점은 상대 승) 이면 승리.
+##   이김 (마지막 칸이 아님): 상대는 그 자리, 돌파 피해 (effects.breach) 기록, 돌진자는 그 칸을 지나 계속
+##   이김 (마지막 칸): 돌진자가 들어가고 상대가 dir 로 밀림 (고정이면 제거, 강체·사슬 규칙 그대로) + 돌파 피해
+##   짐: 돌진 종료 — 돌진자가 그 칸에 들어간 것으로 보고 반대 방향으로 밀림 (밀림 절차)
+## 결과 형식은 resolve 와 같음 (crash 에 돌파 피해 { target, source, amount, breach: true }). 끝까지 가면 마지막 칸 '도착'.
+static func resolve_dash(start: Dictionary, mover: Variant, path: Array, dir: int, power: Dictionary, tiles: Dictionary,
+		rng: RandomNumberGenerator = null, effects: Dictionary = {}, bonus: int = 3) -> Dictionary:
+	var r := CollisionResolver.new()
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	r._rng = rng
+	r._set_effects(effects)
+	r._tiles = tiles
+	r._start = start
+	r._base = power
+	for key in start:
+		r._pos[key] = start[key]
+		r._add(key, start[key])
+		if r._pre_arrived.get(key) == start[key] and key != mover:
+			r._arrived[key] = start[key]
+	r._chain = 1
+	var breach := int(effects.get("breach", 0))
+	var from: Vector2i = r._pos[mover]
+	for i in path.size():
+		var c: Vector2i = path[i]
+		var last := i == path.size() - 1
+		var others := r._others_at(c, mover)
+		if others.is_empty():
+			r._move(mover, c)
+			r._emit({ "type": "slide", "char": mover, "from": from, "to": c })
+			from = c
+			continue
+		var o: Variant = others[0]
+		r._hit(mover)
+		r._hit(o)
+		var win := int(power[mover]) + bonus > r._power(o)
+		if win:
+			r._emit({ "type": "clash", "char": mover, "other": o, "from": from, "to": c })
+			if not (last and r._fixed.has(o)):
+				r._crash_hit(mover, o)
+			if breach > 0:
+				r._crash_log.append({ "target": o, "source": mover, "amount": breach, "chain": r._chain, "breach": true })
+			r._move(mover, c)
+			r._emit({ "type": "slide", "char": mover, "from": from, "to": c })
+			from = c
+			if last:
+				r._arrived.erase(o)
+				if r._fixed.has(o):
+					r._crumble(o, mover)
+				else:
+					r._push(o, dir)
+		else:
+			r._emit({ "type": "bump", "char": mover, "other": o, "from": from, "to": c, "wall": false })
+			r._crash_hit(mover, o)
+			r._crash_hit(o, mover)
+			r._move(mover, c)
+			r._push(mover, posmod(dir + 3, 6))
+			break
+	if r._pos.has(mover) and not path.is_empty() and r._pos[mover] == path[path.size() - 1]:
+		r._arrived[mover] = r._pos[mover]
+	r._hit_log.append(r._hits.duplicate())
 	return r._result()
 
 
@@ -165,6 +234,7 @@ func _set_effects(effects: Dictionary) -> void:
 	_fixed = effects.get("fixed", {})
 	_crash = effects.get("crash", {})
 	_fixed_hp = effects.get("fixed_hp", {})
+	_pre_arrived = effects.get("arrived", {})
 	_rigid = effects.get("rigid", {})
 	_entry = effects.get("entry_dir", {})
 	_front = effects.get("chain", {})
@@ -183,6 +253,8 @@ func _resolve(start: Dictionary, targets: Dictionary, power: Dictionary, tiles: 
 		if targets.has(key) and targets[key] != hex:
 			hex = targets[key]
 			_arrived[key] = hex
+		elif _pre_arrived.get(key) == hex:
+			_arrived[key] = hex  # 앞 차례에 도착해 아직 그 칸 (I-019)
 		_pos[key] = hex
 		_add(key, hex)
 	# 2단계: 겹친 칸을 (행, 열) 순으로 해소

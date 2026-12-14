@@ -12,6 +12,19 @@ var preview: String = ""
 ## 충전 페이즈 수 (I-010): 명령한 페이즈부터 이 수만큼의 페이즈를 차지하고, 마지막 페이즈 수행 단계에서 효과가 난다.
 ## 1 = 그 페이즈에 바로 수행. 2 이상 = 그동안 '충전 중' (명령 불가, 사거리 재계산 계속)
 var charge_steps: int = 1
+## 이동 유형 (I-018): "" = 이동 아님, "normal" 일반 이동, "leap" 도약, "dash" 돌진
+var move_type := ""
+const TYPE_NAMES := { "normal": "일반 이동", "leap": "도약", "dash": "돌진" }
+
+
+## 처리 순서표의 토큰 (I-019): 기본 1, 이동 유형 행동 +1.
+func order_tokens() -> int:
+	return ActionQueue.BASE_TOKEN + (ActionQueue.MOVE_TOKEN_BONUS if move_type != "" else 0)
+
+
+## 이동 유형 이름 (`일반 이동` / `도약` / `돌진`), 이동이 아니면 "".
+func type_text() -> String:
+	return TYPE_NAMES.get(move_type, "")
 
 
 ## 행동 버튼 글자: 충전 2페이즈 이상이면 `사격 (2페이즈)`.

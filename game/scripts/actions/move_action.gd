@@ -11,7 +11,8 @@ var move_range: int = 1
 func _init() -> void:
 	id = "move"
 	display_name = "이동"
-	description = "인접한 칸 1칸으로 이동 (캐릭터가 있으면 충돌)"
+	description = "인접한 칸 1칸으로 이동 (캐릭터가 있으면 충돌) · 일반 이동"
+	move_type = "normal"
 	preview = "arrow"
 
 

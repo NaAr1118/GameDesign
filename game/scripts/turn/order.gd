@@ -18,6 +18,8 @@ var charge_total := 1
 var charge_step := 1
 ## 게걸음 (I-017 2부): 도착할 때 향할 방향 (HexGrid.DIRECTIONS 인덱스, 그 밖의 행동은 -1)
 var facing := -1
+## 여러 칸 이동 (I-018): 행군 = 고른 경로 (출발 칸 제외), 돌진 = 명령 때 그 방향의 칸들 (맵 끝에서 잘림)
+var path: Array[Vector2i] = []
 
 
 func _init(p_actor: Character, p_action: CharacterAction, p_target: Vector2i,
@@ -91,6 +93,13 @@ func describe(names := true) -> String:
 			return "%s → %s (%s)" % [action.display_name, target_character.display_name, e.display_name]
 		return "%s → %s" % [action.display_name, target_character.display_name]
 	var off := HexGrid.axial_to_offset(target_tile())
+	if action is PathMoveAction and not path.is_empty():  # `행군 → (3, 4) (2칸)`
+		var last := HexGrid.axial_to_offset(path[path.size() - 1])
+		return "%s → (%d, %d) (%d칸)" % [action.display_name, last.x, last.y, path.size()]
+	if action is DashAction:  # `돌진 → 동 (4, 3)`
+		var d := facing if facing >= 0 else CollisionResolver.direction_index(origin, target)
+		var end := HexGrid.axial_to_offset(path[path.size() - 1] if not path.is_empty() else target)
+		return "%s → %s (%d, %d)" % [action.display_name, RigidStepAction.DIR_NAMES[maxi(0, d)], end.x, end.y]
 	if slot_equipment():
 		return "%s → (%d, %d) (%s)" % [action.display_name, off.x, off.y, slot_equipment().display_name]
 	if action is RigidStepAction and facing >= 0:  # `게걸음 → (6, 4) · 서`

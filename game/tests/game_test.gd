@@ -19,6 +19,9 @@ const X := Character.Team.ENEMY
 ## _setup 뒤 적 계획: KEEP = 그대로, CLEAR = 지움(적은 대기), REPLAN = 새 배치로 다시 세움
 enum Plans { KEEP, CLEAR, REPLAN }
 
+## 게임 난수 시드 (테스트 재현용)
+const TEST_SEED := 20261214
+
 ## I-012 역할군 이전 배치 (classic_units) 로 시작할지 — 이동·베기·충돌을 다루던 기존 시나리오용
 var classic := false
 ## 모든 적을 보안 0단계로 (예고 표시 규칙 테스트, I-011 보안 단계 자체는 test_security.gd)
@@ -38,6 +41,7 @@ func _make_main() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	main.play_intro = false  # 시작 환경 배너 건너뜀 (상태 BUSY 방지)
 	add_child(main)
+	main.turns.set_seed(TEST_SEED)  # 처리 순서표·충돌 무작위를 테스트마다 같게 (I-019)
 	TurnManager.environment_default = true
 	GiantPart.spawn_default = true
 	if classic:
@@ -91,6 +95,11 @@ func _crab(main: Node2D, center: Vector2i, facing: int = 3) -> GiantPart:
 		push_error("거대 게 배치 실패 %s" % center)
 	main._on_orders_changed()
 	return g
+
+
+## 처리 순서 고정 (I-019): 이 행동자들(이름, 거대 생명체는 생명체 이름)을 그 순서로 맨 앞에.
+func _force_order(main: Node2D, names: Array) -> void:
+	main.turns.order_override.assign(names)
 
 
 func _unit(main: Node2D, unit_name: String) -> Character:

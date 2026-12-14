@@ -426,6 +426,7 @@ func test_execute_pushes_and_turn_advances_after_effects() -> String:
 	var start := warrior.tile
 	main.map.place_character(goblin, start + E)
 	_order_move(main, warrior, goblin.tile)
+	_force_order(main, ["돌격수"])  # I-019: 돌격수 차례가 맨 앞
 	main.execute_orders()
 	await get_tree().create_timer(0.3).timeout  # 이동 직후: 겹쳐 있음
 	var err := ""
@@ -436,7 +437,8 @@ func test_execute_pushes_and_turn_advances_after_effects() -> String:
 	while main.state == main.State.BUSY:
 		await get_tree().process_frame
 	if err == "":
-		if warrior.tile != start + E or goblin.tile != start + E + E:
+		# 돌격수의 첫 행동은 도약 (I-018: 밀림 방향 무작위) → 유적 파수기는 이웃 칸 어딘가로
+		if warrior.tile != start + E or HexGrid.distance(goblin.tile, start + E) != 1:
 			err = "결과 위치: 돌격수 %s 유적 파수기 %s" % [warrior.tile, goblin.tile]
 		elif goblin.position != main.map.tile_to_local(goblin.tile):
 			err = "유적 파수기 화면 위치가 칸과 다름"
@@ -455,15 +457,15 @@ func test_removed_character_gone_everywhere() -> String:
 	var orc := _unit(main, "바위 갑각수")
 	var a := warrior.tile + E
 	map.place_character(goblin, a)
-	# 유적 파수기 주변 6칸을 강한 캐릭터로 막는다 (바위 갑각수 + 추가 바위 갑각수 4). 뒤(돌격수 출발 칸)는 바위 갑각수Z 가 이동해 채움
+	# 유적 파수기 주변 6칸을 강한 캐릭터로 막는다 (바위 갑각수 + 추가 바위 갑각수 5). 돌격수는 두 칸 밖에서 도약 (I-019: 이동은 하나씩)
 	map.place_character(orc, a + E)
-	for d in [SE, NE, SW, NW]:
+	var w_from := warrior.tile
+	map.place_character(warrior, a + W * 2)
+	for d in [SE, NE, SW, NW, W]:
 		var extra := Character.create("바위 갑각수", Character.Team.ENEMY)
 		map.place_character(extra, a + d)
-	var orc_z := Character.create("바위 갑각수Z", Character.Team.ENEMY)
-	map.place_character(orc_z, warrior.tile + W)
-	main.turns.set_order(Order.new(orc_z, orc_z.actions[0], warrior.tile))
-	_order_move(main, warrior, a)
+	main.turns.clear_enemy_plans()
+	main.turns.set_order(Order.new(warrior, warrior.get_action("leap"), a))
 	await _execute(main)
 	var err := ""
 	var names := map.get_characters().map(func(c: Character) -> String: return c.display_name)

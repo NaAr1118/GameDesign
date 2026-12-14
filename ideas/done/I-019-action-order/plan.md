@@ -20,22 +20,22 @@ git diff --stat 97cc7c5..HEAD -- game/scripts game/tests tools/perf_web.js desig
 ## 완료 기준
 
 (I-019)
-- [ ] 수행 단계 시작에 순서표 생성: 토큰(기본 1, 이동 +1) 정렬 → 동점 무작위 → 재배치(토큰 뽑기), 시드 재현 (테스트)
-- [ ] 토큰 뽑기 확률이 `1/(2+차이)` (많은 시행 통계 테스트)
-- [ ] 행동이 순서대로 하나씩 효과 끝까지 처리 (공격이 이동보다 먼저면 원래 칸에서 맞음, 나중이면 이동 뒤) (테스트)
-- [ ] 자리 교환이 먼저 움직인 쪽 기준으로 충돌 (테스트)
-- [ ] 앞 행동으로 무력화된 행동자의 행동은 `취소` (테스트)
-- [ ] 암초 융기가 순서표 맨 앞, 요격기 생성이 설치자 차례 (테스트)
-- [ ] `?order=` 로 순서 고정, 웹 디버그 상태 `order`
-- [ ] 기존 테스트 전체 통과 (필요한 곳은 순서 고정·기대값 수정)
+- [x] 수행 단계 시작에 순서표 생성: 토큰(기본 1, 이동 +1) 정렬 → 동점 무작위 → 재배치(토큰 뽑기), 시드 재현 (테스트) (`test_queue_sort_and_ties`, `test_queue_example_from_idea`, `test_queue_recorded_and_tokens`)
+- [x] 토큰 뽑기 확률이 `1/(2+차이)` (많은 시행 통계 테스트) (`test_draw_probability`)
+- [x] 행동이 순서대로 하나씩 효과 끝까지 처리 (공격이 이동보다 먼저면 원래 칸에서 맞음, 나중이면 이동 뒤) (테스트) (`test_attack_before_move_hits_old_tile`)
+- [x] 자리 교환이 먼저 움직인 쪽 기준으로 충돌 (테스트) (`test_swap_collides_first_mover`)
+- [x] 앞 행동으로 무력화된 행동자의 행동은 `취소` (테스트) (`test_incapacitated_actor_cancelled`)
+- [x] 암초 융기가 순서표 맨 앞, 요격기 생성이 설치자 차례 (테스트) (`test_reef_rise_before_queue`, `test_install_on_installer_turn`)
+- [x] `?order=` 로 순서 고정, 웹 디버그 상태 `order` (`test_equip_param`(파싱), 웹 검증 상태 `order: [사수, 돌격수, 척탄수#1, 척탄수#2, …]`)
+- [x] 기존 테스트 전체 통과 (필요한 곳은 순서 고정·기대값 수정) (234 passed (순서 의존 시나리오는 `_force_order`, 동시성에 기댄 깔림 시나리오는 도약으로 고침))
 (I-018)
-- [ ] 모든 이동 행동이 유형을 가지고 툴팁에 표시
-- [ ] 도약(게걸음 포함)의 밀림 방향이 무작위 (시드 재현) (테스트)
-- [ ] 여러 칸 일반 이동: 칸마다 조각으로 순서표에, 도중에 밀려나면 중단 (테스트)
-- [ ] 돌진: 이김(통과 + 돌파 피해) / 도착 칸 이김(밀림) / 짐(종료 + 밀려남), 매 칸 +3, 맵 끝·고정 오브젝트 (테스트)
-- [ ] `?equip=` 로 행군 장화·돌진 다리를 달아 웹에서 경로·방향 지정 후 실행
+- [x] 모든 이동 행동이 유형을 가지고 툴팁에 표시 (`test_move_type_tooltips`)
+- [x] 도약(게걸음 포함)의 밀림 방향이 무작위 (시드 재현) (테스트) (`test_leap_random_direction`, `test_rigid_step_random_direction`)
+- [x] 여러 칸 일반 이동: 칸마다 조각으로 순서표에, 도중에 밀려나면 중단 (테스트) (`test_path_move_pieces`, `test_path_interrupt_skips_rest`, `test_queue_pieces_keep_order`)
+- [x] 돌진: 이김(통과 + 돌파 피해) / 도착 칸 이김(밀림) / 짐(종료 + 밀려남), 매 칸 +3, 맵 끝·고정 오브젝트 (테스트) (`test_dash_win_pass_through`, `test_dash_win_last_pushes`, `test_dash_lose_stops`, `test_dash_map_edge_and_reef`, `test_dash_in_game`)
+- [x] `?equip=` 로 행군 장화·돌진 다리를 달아 웹에서 경로·방향 지정 후 실행 (웹 검증 — 돌진 방향 미리보기·행군 경로 화살표 후 실행, `expect` 돌격수 (4,3)·척탄수 (4,6))
 (공통)
-- [ ] verify_web 시나리오 확인, 콘솔 에러 없음, perf 측정·기준값 갱신
+- [x] verify_web 시나리오 확인, 콘솔 에러 없음, perf 측정·기준값 갱신 (위 웹 검증, perf 측정·기준값 갱신)
 
 ## 설계 결정 (구현 방식)
 
@@ -256,4 +256,10 @@ git diff --stat 97cc7c5..HEAD -- game/scripts game/tests tools/perf_web.js desig
 
 ## 계획 대비 변경 (구현 세션이 done 으로 옮길 때 채움)
 
-- 없음
+- **즉시 판정**: 행동마다 무조건이 아니라 승패에 세는 캐릭터 수(맵에 있고 무력화되지 않은 비구조물)가 바뀌었을 때만 `judge` (적이 없는 시험 배치가 첫 행동 뒤 승리로 끝나던 문제). 공격·충돌 피해 판정 뒤에는 이전처럼 무력화·해제가 있을 때만.
+- **도착 진입 방향 보존**: `_phase_arrived` 는 칸과 진입 방향을 함께 들고, 다음 `resolve` 에 effects `arrived` + `entry_dir` 로 넘김 (먼저 도착한 쪽의 밀림 방향 유지).
+- **페이즈 시작 사거리 확인**: 첫 행동 전에 `_track(지금 위치, {}, [])` 한 번 (충전 중 페이즈 사이에 벗어난 것 취소).
+- **돌진 칸**: 방향은 명령 때(`Order.facing`), 칸은 차례에 지금 칸에서 `dash_path` 로 다시. 연출은 `execute_dash` 대신 충돌 이벤트(slide·clash·bump) 재생으로.
+- **테스트 시드**: `GameTest._make_main` 이 게임 난수 시드를 `TEST_SEED` 로 고정. 동시성에 기댄 깔림 시나리오(`test_game_end._pin_scenario`, `test_collision.test_removed_character_gone_everywhere`)는 두 칸 밖 도약으로, 도약 밀림 방향에 기댄 두 테스트는 일반 이동으로 바꿈.
+- **web_debug**: 상태 `order` 추가. hex_map 행군·돌진 화살표는 이동 항목 4번째 원소(경로)로, 미리보기는 `show_path_preview`.
+- **perf**: 기존 구간 로드에 `order=돌격수,사수,척탄수,관측수` 고정.
