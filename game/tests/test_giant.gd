@@ -216,7 +216,7 @@ func test_security_on_head() -> String:
 			err = "위험 범위 %s (기대 앞 3칸 %s)" % [danger, front]
 	if err == "":
 		var info := OrderView.tile_info(main.map, main.turns, body.tile)
-		if not info.contains("심해 장어 — 몸통 (적) · 몸통 5/5 · 충돌력 6") or info.contains("예정"):
+		if not info.contains("· 적 · 몸통 5/5 · 충돌력 6") or info.contains("예정") or info.contains("심해 장어"):
 			err = "몸통 호버: %s" % info
 	if err == "":
 		var scope: CharacterAction = u["관측수"].get_action("detect_focus")

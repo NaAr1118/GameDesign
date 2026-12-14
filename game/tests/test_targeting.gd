@@ -267,7 +267,7 @@ func test_ui_aim_ring_area_preview_and_hover() -> String:
 	main.turns._enemy_plans[enemy] = Order.new(enemy, enemy.get_action("fireball"), O + W)
 	main._on_orders_changed()
 	main._on_hovered_tile_changed(O, true)
-	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 유적 파수기 소이탄 (피해 4) (범위)"):
+	if err == "" and not main.info_label.text.contains("· 적 공격 예정: 소이탄 (피해 4) (범위)"):
 		err = "범위 호버: %s" % main.info_label.text
 	main.queue_free()
 	return err

@@ -24,8 +24,10 @@ func test_roles_shown_in_panel_and_hover() -> String:
 		if ch.display_name == "돌격수":
 			warrior = ch
 	main._on_hovered_tile_changed(warrior.tile, true)
-	if err == "" and not main.info_label.text.contains("돌격수 (아군) · 와해꾼 ·"):
-		err = "호버: %s" % main.info_label.text
+	if err == "" and (not main.info_label.text.contains("· 아군 · 와해꾼 ·") or main.info_label.text.contains("돌격수")):
+		err = "호버 (이름 없이 역할, R-039): %s" % main.info_label.text
+	if err == "" and main.map.get_characters().any(func(c: Character) -> bool: return c._label.visible):
+		err = "맵 위 이름표가 보임 (R-039: 이름은 정보 창에서만)"
 	main.select_character(warrior)
 	if err == "" and main.status_panel.get_role_text() != "와해꾼":
 		err = "패널 역할: %s" % main.status_panel.get_role_text()

@@ -354,7 +354,7 @@ func hp_text() -> String:
 
 func _ready() -> void:
 	super()
-	_label.visible = is_head()
+	_label.visible = false  # 이름표 없음 (R-039, 정보 창에서만)
 	if is_head():
 		_label.text = creature_name
 

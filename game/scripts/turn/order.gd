@@ -80,16 +80,19 @@ func target_tile() -> Vector2i:
 	return target
 
 
-func describe() -> String:
+## names = false 면 캐릭터 이름 대신 대상의 칸 (호버 정보 줄 — 이름은 선택 시 정보 창에서만, R-039).
+func describe(names := true) -> String:
 	if action is DetectAction:
 		var off0 := HexGrid.axial_to_offset(target)
 		return "%s → (%d, %d) 반경 %d" % [action.display_name, off0.x, off0.y, (action as DetectAction).radius]
-	if is_object() and is_instance_valid(target_character):
+	if is_object() and is_instance_valid(target_character) and names:
 		var e := slot_equipment()
 		if e:
 			return "%s → %s (%s)" % [action.display_name, target_character.display_name, e.display_name]
 		return "%s → %s" % [action.display_name, target_character.display_name]
-	var off := HexGrid.axial_to_offset(target)
+	var off := HexGrid.axial_to_offset(target_tile())
+	if slot_equipment():
+		return "%s → (%d, %d) (%s)" % [action.display_name, off.x, off.y, slot_equipment().display_name]
 	if action is RigidStepAction and facing >= 0:  # `게걸음 → (6, 4) · 서`
 		return "%s → (%d, %d) · %s" % [action.display_name, off.x, off.y, RigidStepAction.DIR_NAMES[facing]]
 	return "%s → (%d, %d)" % [action.display_name, off.x, off.y]
