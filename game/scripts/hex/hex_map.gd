@@ -344,6 +344,23 @@ func add_stacked(ch: Character, hex: Vector2i) -> void:
 	ch.position = tile_to_local(hex)
 
 
+## 연출 겹침 (R-041): true 면 move_character·set_character_tile 은 화면(노드 위치)만 — 칸 점유는 TurnManager 가
+## 계산 때 place_logical / drop_character 로 바로 확정한다.
+var visual_only := false
+
+
+## 칸 점유만 옮긴다 (visual_only 와 무관 — 계산 결과 확정용).
+func place_logical(ch: Character, hex: Vector2i) -> void:
+	_vacate(ch)
+	_occupy(ch, hex)
+
+
+## 점유에서만 뺀다 (노드는 남아 흐려지는 연출 뒤 remove_character / queue_free).
+func drop_character(ch: Character) -> void:
+	if ch in _occupants.get(ch.tile, []):
+		_vacate(ch)
+
+
 func remove_character(ch: Character) -> void:
 	_vacate(ch)
 	if ch.get_parent() == characters_root:
@@ -353,6 +370,10 @@ func remove_character(ch: Character) -> void:
 ## 캐릭터를 다른 타일로 옮기고 이동 애니메이션 Tween 을 돌려준다. 이동 불가면 null.
 ## 점유 정보는 즉시 갱신된다. allow_stack 이면 다른 캐릭터가 있는 칸에도 겹쳐 선다.
 func move_character(ch: Character, hex: Vector2i, duration: float, allow_stack := false) -> Tween:
+	if visual_only and has_tile(hex):  # 화면만 (R-041)
+		var tw := ch.create_tween()
+		tw.tween_property(ch, "position", tile_to_local(hex), duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		return tw
 	if not has_tile(hex) or not _is_at(ch, ch.tile):
 		return null
 	if not allow_stack and not is_free(hex):
@@ -367,7 +388,7 @@ func move_character(ch: Character, hex: Vector2i, duration: float, allow_stack :
 
 ## 점유 정보만 옮긴다 (위치 애니메이션은 호출한 쪽에서). 겹침 허용 — 충돌 연출용.
 func set_character_tile(ch: Character, hex: Vector2i) -> void:
-	if not _is_at(ch, ch.tile):
+	if visual_only or not _is_at(ch, ch.tile):
 		return
 	_vacate(ch)
 	_occupy(ch, hex)

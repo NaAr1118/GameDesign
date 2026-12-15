@@ -131,3 +131,32 @@ func test_arrival_bonus_persists() -> String:
 		err = "먼저 도착한 쪽이 보너스를 잃음 (칸 주인이 생김): %s" % main.map.get_character_at(O).display_name
 	main.queue_free()
 	return err
+
+
+## R-041: 다음 행동 연출은 앞 연출이 끝나기 전에 (ACTION_STAGGER 뒤) 시작 — 관련 없는 두 이동이 겹쳐 재생.
+func test_visual_overlap_with_stagger() -> String:
+	var main := _make_main()
+	var u := _setup(main, [["사수", P, O], ["척탄수", P, O + SE * 2], ["유적 파수기", X, _far(11, 0)]])
+	var a: Character = u["사수"]
+	var b: Character = u["척탄수"]
+	var a0 := a.position
+	var b0 := b.position
+	main.turns.set_order(Order.new(a, a.get_action("move"), O + W))
+	main.turns.set_order(Order.new(b, b.get_action("move"), O + SE * 2 + W))
+	_force_order(main, ["사수", "척탄수"])
+	main.execute_orders()
+	await _wait(0.05)
+	var err := ""
+	if a.position == a0:
+		err = "첫 행동 연출이 시작되지 않음"
+	elif b.position != b0:
+		err = "간격 없이 두 번째 행동이 바로 시작됨"
+	await _wait(0.17)  # 0.22초: 첫 이동(0.25초)이 끝나기 전
+	if err == "" and (b.position == b0 or a.position == main.map.tile_to_local(O + W)):
+		err = "앞 연출이 끝나기 전에 다음 연출이 겹쳐 시작되지 않음"
+	while main.state == main.State.BUSY:
+		await get_tree().process_frame
+	if err == "" and (a.tile != O + W or b.tile != O + SE * 2 + W):
+		err = "최종 위치"
+	main.queue_free()
+	return err

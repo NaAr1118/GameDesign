@@ -428,10 +428,12 @@ func test_execute_pushes_and_turn_advances_after_effects() -> String:
 	_order_move(main, warrior, goblin.tile)
 	_force_order(main, ["돌격수"])  # I-019: 돌격수 차례가 맨 앞
 	main.execute_orders()
-	await get_tree().create_timer(0.3).timeout  # 이동 직후: 겹쳐 있음
+	await get_tree().create_timer(0.1).timeout  # 연출 도중 (R-041: 결과는 계산 때 바로 확정, 화면은 뒤따름)
 	var err := ""
-	if main.map.get_characters_at(start + E).size() != 2:
-		err = "이동 단계에서 칸 중심까지 겹치지 않음"
+	if warrior.tile != start + E:
+		err = "결과가 바로 확정되지 않음 (돌격수 칸 %s)" % warrior.tile
+	elif goblin.position != main.map.tile_to_local(start + E):
+		err = "밀리는 연출이 이동 연출보다 먼저 시작됨"
 	elif main.turns.turn != 1:
 		err = "연출 중 턴이 넘어감"
 	while main.state == main.State.BUSY:

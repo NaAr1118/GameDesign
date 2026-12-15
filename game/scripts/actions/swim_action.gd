@@ -28,25 +28,36 @@ func execute(map: HexMap, actor: Character, target: Vector2i) -> void:
 	if head == null:
 		return
 	var parts := head.parts()
-	# 머리가 먼저 갈 방향으로 고개를 돌린다 (방향이 바뀔 때만 잠깐 멈춤)
+	var starts := {}
+	var goals := {}
+	for i in parts.size():
+		starts[parts[i]] = parts[i].tile
+		goals[parts[i]] = target if i == 0 else parts[i - 1].tile
+	var old_facing := head.facing
 	var dir := CollisionResolver.direction_index(head.tile, target)
-	if dir >= 0 and dir != head.facing:
+	if dir >= 0:
 		head.facing = dir
+	for p: GiantPart in goals:
+		map.set_character_tile(p, goals[p])
+	await animate(map, head, starts, goals, old_facing)
+	head.update_facing()
+
+
+## 헤엄 연출 (화면만): 방향이 바뀌면 머리가 먼저 돌아본 뒤(TURN_SEC) 모든 부위가 목표 칸으로 미끄러짐 + 옆 흔들림.
+## starts/goals: 부위 → 출발 칸 / 목표 칸. 점유는 건드리지 않는다 (TurnManager 가 결과로 바로 확정).
+func animate(map: HexMap, head: GiantPart, starts: Dictionary, goals: Dictionary, old_facing: int) -> void:
+	var dir := CollisionResolver.direction_index(starts.get(head, head.tile), goals.get(head, head.tile))
+	if dir >= 0 and dir != old_facing:
 		head.queue_redraw()
 		await head.get_tree().create_timer(TURN_SEC).timeout
-	var goals: Array[Vector2i] = [target]
-	for i in range(1, parts.size()):
-		goals.append(parts[i - 1].tile)
 	var last: Tween = null
+	var parts := head.parts()
 	for i in parts.size():
 		var p := parts[i]
-		var from := p.position
-		var base := map.move_character(p, goals[i], SWIM_SEC, true)
-		if base == null:
+		if not goals.has(p) or not is_instance_valid(p):
 			continue
-		base.kill()  # 점유만 옮기고 위치 트윈은 아래에서 따로 (흔들림)
-		var to := map.tile_to_local(goals[i])
-		p.position = from
+		var from := p.position
+		var to := map.tile_to_local(goals[p])
 		var tw := p.create_tween()
 		if i == 0:
 			tw.tween_property(p, "position", to, SWIM_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -58,4 +69,4 @@ func execute(map: HexMap, actor: Character, target: Vector2i) -> void:
 	if last:
 		head.create_tween().tween_callback(head.refresh_bands).set_delay(SWIM_SEC * 0.5)
 		await last.finished
-	head.update_facing()
+	head.refresh_bands()

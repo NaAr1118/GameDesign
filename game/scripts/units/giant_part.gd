@@ -267,11 +267,11 @@ func is_incapacitated() -> bool:
 
 
 ## 남은 페이즈 카운트는 머리만. 머리 상태가 바뀌면 모든 부위를 다시 그림 (회색).
-func refresh_state() -> void:
-	super()
+func refresh_state(redraw := true) -> void:
+	super(redraw)
 	if core != null and core != self:
 		incap_left = 0
-	elif core == self:
+	elif core == self and redraw:
 		for m in members:
 			if m != self:
 				m.queue_redraw()
@@ -284,10 +284,12 @@ func refresh_state() -> void:
 					p += e.collision_bonus
 		for m in core.members:
 			m.collision_power = p
-			m.queue_redraw()
+			if redraw:
+				m.queue_redraw()
 		if core != self and core.is_incapacitated() and core.incap_left <= 0:
 			core.incap_left = INCAP_PHASES  # 갑피 뒤 칸에서 갑피가 부서져도 핵심 카운트 시작
-			core._update_status()
+			if redraw:
+				core._update_status()
 
 
 ## 무력화 표지는 머리만.
@@ -301,10 +303,26 @@ func _update_status() -> void:
 
 ## 몸통 → 머리 방향으로 향한 방향 갱신 (몸통이 이웃이 아니면 그대로). 모든 부위 다시 그림.
 func update_facing() -> void:
+	update_facing_logic()
+	refresh_bands()
+
+
+## 향한 방향만 갱신 (화면은 연출 뒤 refresh_bands, R-041).
+func update_facing_logic() -> void:
 	var head := core
 	if head.rear and HexGrid.distance(head.rear.tile, head.tile) == 1:
 		head.facing = CollisionResolver.direction_index(head.rear.tile, head.tile)
-	refresh_bands()
+
+
+## 생명체 전체 다시 그림 (핵심 상태가 바뀌면 모든 칸 회색 등).
+func refresh_visual() -> void:
+	super()
+	if core != null:
+		for m in core.members:
+			if m != self:
+				m.queue_redraw()
+		if core != self:
+			core._update_status()
 
 
 func refresh_bands() -> void:
