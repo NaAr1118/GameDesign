@@ -82,10 +82,10 @@ func test_simultaneous_removal_judged_once_as_draw() -> String:
 
 
 ## 희생자(victim)를 6방향 모두 막힌 칸에 몰아넣어 깔리게 하는 배치.
-## 공격자(attacker)가 희생자 칸으로, 보충(filler)이 공격자 출발 칸으로 이동.
+## 공격자(attacker)가 두 칸 밖에서 희생자 칸으로 도약 (I-019 처리 순서: 이동은 하나씩이라 6방향을 벽으로 미리 막아 둠).
 func _pin_scenario(main: Node2D, victim: Array, wall_team: Character.Team) -> Dictionary:
 	var a := HexGrid.offset_to_axial(5, 4)
-	var units := [victim + [a], ["공격", wall_team, a + W], ["보충", wall_team, a + W + W]]
+	var units := [victim + [a], ["공격", wall_team, a + W + W, ["leap_boots"]], ["보충", wall_team, a + W]]
 	for d: Vector2i in [E, NE, NW, SE, SW]:
 		units.append(["벽%s" % d, wall_team, a + d])
 	var u := _setup(main, units)
@@ -93,8 +93,7 @@ func _pin_scenario(main: Node2D, victim: Array, wall_team: Character.Team) -> Di
 		ch.collision_power = 6
 	u[victim[0]].collision_power = victim[2] if victim.size() > 2 else 2
 	var turns: TurnManager = main.turns
-	turns.set_order(Order.new(u["공격"], u["공격"].actions[0], a))
-	turns.set_order(Order.new(u["보충"], u["보충"].actions[0], a + W))
+	turns.set_order(Order.new(u["공격"], u["공격"].get_action("leap"), a))
 	return u
 
 

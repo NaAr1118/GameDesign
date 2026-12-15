@@ -14,7 +14,7 @@ func _init() -> void:
 	super()
 	id = "swim"
 	display_name = "헤엄"
-	description = "머리가 앞쪽 3방향 중 1칸으로, 몸통·꼬리가 따라옴 (앞이 모두 맵 밖이면 뒤쪽 양옆도)"
+	description = "머리가 앞쪽 3방향 중 1칸으로, 몸통·꼬리가 따라옴 (앞이 모두 맵 밖이면 뒤쪽 양옆도) · 일반 이동"
 
 
 func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:

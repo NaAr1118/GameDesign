@@ -21,6 +21,8 @@ const OUTCOME_TITLES := {
 const RESULT_SUBTITLE := "%d턴 · 새로고침하면 다시 시작"
 ## 공격 대상 지정 중 아군이 있는 칸에 마우스를 올렸을 때 안내 문구에 덧붙임
 const FRIENDLY_FIRE_HINT := "아군이 맞을 수 있습니다"
+## 행군 대상 지정 안내 (I-018)
+const PATH_HINT := "%s: 경로를 한 칸씩 고르세요 (최대 %d칸, 마지막 칸 다시 클릭 = 여기까지)   (범위 밖 클릭 / 우클릭 / ESC: 취소)"
 ## 무력화된 아군 선택 시 패널 안내 (I-007)
 const INCAP_NOTE := "무력화됨 — %d페이즈 안에 수리하지 않으면 제거"
 ## 충전 중인 아군 선택 시 패널 안내 (I-010)
@@ -58,6 +60,8 @@ var state: State = State.IDLE
 var selected: Character
 var pending_action: CharacterAction
 var target_tiles: Array[Vector2i] = []
+## 행군 대상 지정 중 고른 경로 (I-018, 출발 칸 제외)
+var pending_path: Array[Vector2i] = []
 
 var _camera_tween: Tween
 ## 수리 장비 선택 창 (UI 레이어에 코드로 추가) / 창을 연 대상 아군
@@ -90,6 +94,7 @@ func _ready() -> void:
 	var reefrise: Array[int] = []
 	var eel: Array[int] = []
 	var crab: Array[int] = []
+	var equips: Array = []
 	if GiantPart.spawn_default:
 		eel = [GiantPart.EEL_START.x, GiantPart.EEL_START.y, GiantPart.EEL_FACING]
 		crab = [GiantPart.CRAB_START.x, GiantPart.CRAB_START.y, GiantPart.CRAB_FACING]
@@ -112,6 +117,8 @@ func _ready() -> void:
 			crab = []
 		elif not parse_crab(query).is_empty():  # ?crab=열,행,방향 (중심 칸, I-017 2부 검증용)
 			crab = parse_crab(query)
+		turns.order_override = parse_order(query)  # ?order=이름,이름 (I-019 처리 순서 고정)
+		equips = parse_equip(query)  # ?equip=이름:장비id (I-018 시험용)
 	hint_label.visible = false
 	for u in START_UNITS:
 		var ch := Character.create(u.name, u.team)
@@ -120,6 +127,10 @@ func _ready() -> void:
 		GiantPart.create_eel(Character.Team.ENEMY).place_on(map, HexGrid.offset_to_axial(eel[0], eel[1]), eel[2])
 	if not crab.is_empty():  # 거대 생명체 강체형 (I-017 2부): 거대 게
 		GiantPart.create_crab(Character.Team.ENEMY).place_rigid(map, HexGrid.offset_to_axial(crab[0], crab[1]), crab[2])
+	for pair: Array in equips:
+		for ch in map.get_characters():
+			if ch.display_name == pair[0]:
+				ch.replace_move_gear(pair[1])
 	for hex in reefs:
 		place_structure("reef", hex)
 	map.hovered_tile_changed.connect(_on_hovered_tile_changed)
@@ -216,6 +227,8 @@ func deselect() -> void:
 	map.clear_highlights()
 	map.hide_area_preview()
 	map.hide_scan_preview()
+	map.hide_path_preview()
+	pending_path.clear()
 	gear_picker.close()
 	repair_target = null
 	hint_label.visible = false
@@ -239,6 +252,7 @@ func begin_action(action: CharacterAction) -> void:
 	turns.cancel_order(selected)
 	pending_action = action
 	target_tiles = tiles
+	pending_path.clear()
 	state = State.TARGETING
 	map.set_highlights(tiles, action is AttackAction, action is RepairAction or action is DetectAction or action is InstallAction)
 	_set_side_panels(false)
@@ -249,6 +263,10 @@ func begin_action(action: CharacterAction) -> void:
 		_hint_base = "%s: 탐지할 중심 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	elif action is InstallAction:
 		_hint_base = "%s: 설치할 빈 칸을 선택하세요   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
+	elif action is PathMoveAction:  # I-018 행군
+		_hint_base = PATH_HINT % [action.display_name, (action as PathMoveAction).max_steps]
+	elif action is DashAction:  # I-018 돌진
+		_hint_base = "%s: 방향을 고르세요 (인접 칸)   (범위 밖 클릭 / 우클릭 / ESC: 취소)" % action.display_name
 	if had_order:
 		_hint_base += "\n기존 명령은 취소되었습니다"
 	hint_label.text = _hint_base
@@ -266,7 +284,18 @@ func cancel_targeting() -> void:
 
 ## 대상 칸 확정 → 명령 접수 (실행은 '명령 실행' 버튼에서). 수리는 장비 선택 창을 연다.
 func choose_target(hex: Vector2i) -> void:
+	if pending_action is PathMoveAction and state == State.TARGETING:
+		_choose_path_tile(hex)
+		return
 	if state not in [State.TARGETING, State.CHOOSING_SLOT] or not hex in target_tiles:
+		return
+	if pending_action is DashAction:  # 돌진 (I-018): 방향 = 지금 칸 → 고른 인접 칸, 경로 = 그 방향 칸들
+		var dash := pending_action as DashAction
+		var o := Order.new(selected, dash, hex)
+		o.facing = CollisionResolver.direction_index(selected.tile, hex)
+		o.path = dash.dash_path(map, selected.tile, o.facing)
+		turns.set_order(o)
+		deselect()
 		return
 	if pending_action is RepairAction:
 		open_gear_picker(map.get_character_at(hex))
@@ -275,6 +304,32 @@ func choose_target(hex: Vector2i) -> void:
 	if pending_action is AttackAction and (pending_action as AttackAction).is_object():
 		target_char = map.get_character_at(hex)
 	turns.set_order(Order.new(selected, pending_action, hex, target_char))
+	deselect()
+
+
+## 행군 경로 고르기 (I-018): 하이라이트 칸을 누르면 경로에 추가 (최대 칸 수면 접수), 경로 마지막 칸을 다시 누르면 그 길이로 접수.
+func _choose_path_tile(hex: Vector2i) -> void:
+	var pm := pending_action as PathMoveAction
+	if not pending_path.is_empty() and hex == pending_path[pending_path.size() - 1]:
+		_accept_path()
+		return
+	if not hex in target_tiles:
+		return
+	pending_path.append(hex)
+	if pending_path.size() >= pm.max_steps:
+		_accept_path()
+		return
+	target_tiles = pm.next_tiles(map, selected, pending_path)
+	map.set_highlights(target_tiles)
+	map.show_path_preview(pending_path)
+	if target_tiles.is_empty():
+		_accept_path()
+
+
+func _accept_path() -> void:
+	var o := Order.new(selected, pending_action, pending_path[pending_path.size() - 1])
+	o.path = pending_path.duplicate()
+	turns.set_order(o)
 	deselect()
 
 
@@ -419,6 +474,28 @@ static func parse_reefrise(search: String) -> Array[int]:
 	return result
 
 
+## 주소 검색 문자열에서 `order=이름,이름` (I-019 처리 순서 고정, URL 인코딩된 한글 허용). 없으면 [].
+static func parse_order(search: String) -> Array[String]:
+	var result: Array[String] = []
+	var m := RegEx.create_from_string("[?&]order=([^&]*)").search(search)
+	if m:
+		for n in m.get_string(1).uri_decode().split(",", false):
+			result.append(n.strip_edges())
+	return result
+
+
+## 주소 검색 문자열에서 `equip=이름:장비id;이름:장비id` (I-018 시험용 — 첫 이동 장비 교체). 반환: [[이름, 장비id]].
+static func parse_equip(search: String) -> Array:
+	var result: Array = []
+	var m := RegEx.create_from_string("[?&]equip=([^&]*)").search(search)
+	if m:
+		for pair in m.get_string(1).uri_decode().split(";", false):
+			var kv := pair.split(":")
+			if kv.size() == 2:
+				result.append([kv[0].strip_edges(), kv[1].strip_edges()])
+	return result
+
+
 ## 주소 검색 문자열에서 `crab=열,행,방향` (I-017 2부 검증용 거대 게 중심 칸·향한 방향). 없으면 [].
 static func parse_crab(search: String) -> Array[int]:
 	var result: Array[int] = []
@@ -478,7 +555,7 @@ func _on_tile_clicked(hex: Vector2i, button: MouseButton) -> void:
 		State.TARGETING:
 			# 범위 안 좌클릭 → 명령 접수 (캐릭터가 있는 칸이어도) / 범위 밖 캐릭터 좌클릭 → 취소 후 그 캐릭터 선택
 			# 그 밖의 좌클릭, 우클릭 → 취소 (선택 해제)
-			if button == MOUSE_BUTTON_LEFT and hex in target_tiles:
+			if button == MOUSE_BUTTON_LEFT and (hex in target_tiles or (not pending_path.is_empty() and hex == pending_path[pending_path.size() - 1])):
 				choose_target(hex)
 			elif button == MOUSE_BUTTON_LEFT and map.get_character_at(hex):
 				var other := map.get_character_at(hex)
@@ -696,6 +773,12 @@ func _update_friendly_fire_hint(hex: Vector2i) -> void:
 	if state != State.TARGETING:
 		map.hide_area_preview()
 		return
+	if pending_action is DashAction:  # 돌진 (I-018): 마우스 아래 인접 칸 방향의 돌진 칸 미리보기
+		if hex in target_tiles:
+			map.show_path_preview((pending_action as DashAction).dash_path(map, selected.tile,
+					CollisionResolver.direction_index(selected.tile, hex)))
+		else:
+			map.hide_path_preview()
 	var text := _hint_base
 	var atk := pending_action as AttackAction
 	var tiles: Array[Vector2i] = [hex]

@@ -181,6 +181,23 @@ func set_equipment(ids: Array) -> void:
 	refresh_state()
 
 
+## 첫 이동 장비(행동이 MoveAction 인 장비)를 id 장비로 바꾼다 (I-018 시험용 `?equip=`). 이동 장비가 없으면 false.
+func replace_move_gear(id: String) -> bool:
+	var e := Equipment.make(id)
+	if e == null:
+		return false
+	for i in equipment.size():
+		if equipment[i].action is MoveAction:
+			equipment[i] = e
+			actions.clear()
+			for q in equipment:
+				if q.action:
+					actions.append(q.action)
+			refresh_state()
+			return true
+	return false
+
+
 ## 슬롯 순 장비 체력을 한꺼번에 바꾼다 (공격 결과 적용). 파괴·무력화 상태와 표시를 갱신.
 func set_durability(values: Array) -> void:
 	for i in mini(values.size(), equipment.size()):

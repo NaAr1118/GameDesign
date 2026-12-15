@@ -19,7 +19,14 @@ const HAZARD_NOW := "암초 융기 예정 (이번 페이즈)"
 # --- 맵에 그릴 선 -----------------------------------------------------------
 
 ## 맵에 그릴 이동 명령: [출발 칸, 도착 칸] (도약이면 세 번째 값 "leap" — 화살표 머리에 호 표시, I-012).
+## 행군·돌진 (I-018): [출발 칸, 마지막 칸, "path"/"dash", 경로 칸 목록].
 static func move_line(o: Order) -> Array:
+	if not o.path.is_empty() and (o.action is PathMoveAction or o.action is DashAction):
+		return [o.actor.tile, o.path[o.path.size() - 1], "dash" if o.action is DashAction else "path", o.path.duplicate()]
+	return _plain_move_line(o)
+
+
+static func _plain_move_line(o: Order) -> Array:
 	if o.action is LeapAction:
 		return [o.actor.tile, o.target, "leap"]
 	return [o.actor.tile, o.target]

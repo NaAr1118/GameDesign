@@ -17,7 +17,8 @@ func _init(p_min := 1, p_max := 2) -> void:
 	display_name = "도약"
 	min_range = p_min
 	move_range = p_max
-	description = "거리 %d~%d칸으로 곧장 도약 (사이 칸 무시, 캐릭터가 있으면 충돌·도착 보너스 +2)" % [p_min, p_max]
+	description = "거리 %d~%d칸으로 곧장 도약 (사이 칸 무시, 캐릭터가 있으면 충돌·도착 보너스 +2, 밀림 방향 무작위) · 도약" % [p_min, p_max]
+	move_type = "leap"
 
 
 func get_target_tiles(map: HexMap, actor: Character) -> Array[Vector2i]:

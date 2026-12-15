@@ -19,7 +19,8 @@ func _init() -> void:
 	super()
 	id = "rigid_step"
 	display_name = "게걸음"
-	description = "충전 3페이즈: 중심을 거리 0~3 칸으로 옮기며 방향을 고름 (모양 그대로 착지)"
+	description = "충전 3페이즈: 중심을 거리 0~3 칸으로 옮기며 방향을 고름 (모양 그대로 착지, 밀림 방향 무작위) · 도약"
+	move_type = "leap"
 	charge_steps = STEP_CHARGE
 	preview = "rigid"
 

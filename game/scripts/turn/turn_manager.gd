@@ -29,6 +29,8 @@ const ENV_SEED_OFFSET := 7919
 const INTERCEPT_FLASH_SEC := 0.15
 ## 새 밀치기에서 이겼을 때 대상에게 더 주는 피해 (I-017, 방패 피해 1 + 이것)
 const BASH_WIN_BONUS := 1
+## 처리 순서 (I-019): 행동 사이 간격 (초)
+const ACTION_GAP := 0.08
 ## 융기 연출 시간 (초)
 const RISE_SEC := 0.3
 ## 새 게임의 환경 특성 사용 여부 (테스트는 끔 — GameTest). 게임마다 environment_enabled 로 복사
@@ -72,6 +74,14 @@ var last_risen: Array[Structure] = []
 ## 마지막 실행에서 설치된 요격기 / 자동 요격 결과 (AttackResolver 형식 + shots: [[요격기, 대상]], I-015)
 var last_installed: Array[Structure] = []
 var last_intercept: Dictionary = {}
+## 처리 순서 고정 (I-019, 테스트·검증 `?order=`): 행동자 이름(거대 생명체는 생명체 이름) 목록 — 그 순서로 맨 앞에
+var order_override: Array[String] = []
+## 마지막 페이즈의 처리 순서표 (항목 이름, 행군 조각은 `이름#k`) — 디버그
+var last_queue: Array = []
+## 이번 페이즈 이동으로 도착한 캐릭터 → { tile, dir } (그 칸에 있는 동안 +2, 진입 방향)
+var _phase_arrived: Dictionary = {}
+## 아직 차례가 오지 않은(또는 충전 준비 중인) 공격·수리·탐지·설치·게걸음 [{ order, input: AttackTracker 입력 }]
+var _pending: Array = []
 
 
 func _init() -> void:
@@ -380,9 +390,11 @@ func get_all_orders() -> Array[Order]:
 	return result
 
 
-## 수행 단계: 접수된 모든 명령을 동시에 처리 → 전부 끝날 때까지 대기 → 다음 페이즈.
-## 충전 중인 명령은 사거리만 재고(벗어나면 취소), 마지막 페이즈의 명령만 효과를 낸다.
-## 살아남은 충전 명령은 다음 페이즈로 넘어간다 (충전 단계 +1).
+## 수행 단계 (I-019 처리 순서): 처리 순서표를 만들고 그 순서대로 행동을 **하나씩 효과 끝까지** 처리 → 페이즈 종료.
+## 0. 페이즈 사이 충전 취소 검사 → 1. 효과 페이즈인 행동(firing) / 충전 준비 중(carry) 로 나눔, 사거리 재계산 목록(_pending)
+## 2. 암초 융기 (순서표 맨 앞) → 3. 순서표 (ActionQueue) → 4. 차례대로: 이동(충돌 해소·충돌 피해) / 돌진 / 공격(피해·무력화·밀침)
+##    / 수리 / 탐지 / 설치. 행동마다 즉시 판정 (승부가 나면 끝) → 5. 페이즈 종료 (풍화 → 자동 요격 → 충전 취소 → 무력화 → 다음 페이즈)
+## 충전 중인 명령은 사거리만 재고(벗어나면 취소) 다음 페이즈로 넘어간다 (충전 단계 +1).
 func execute_phase(map: HexMap) -> void:
 	if is_executing or is_game_over():
 		return
@@ -397,122 +409,75 @@ func execute_phase(map: HexMap) -> void:
 	var player_orders := get_orders()
 	_orders.clear()
 	_enemy_plans.clear()
-	last_risen = _raise_reefs(map)  # 암초 융기 (I-014): 이동과 동시에 그 칸에 '도착'
-	# 요격기 설치 (I-015): 마지막 페이즈의 설치는 이동과 동시에 생성, 충전 중인 설치는 사거리 재계산
-	var install_carry: Array[Order] = []
-	var install_now: Array[Order] = []
-	for o in orders_of(orders, InstallAction):
-		if o.fires_now():
-			install_now.append(o)
-		else:
-			install_carry.append(o)
-	last_installed = _install_turrets(map, install_now, move_targets(orders))
 	orders_changed.emit()
-	var spawns := {}
-	for t in last_installed:
-		spawns[t] = t.get_meta("spawn_from")
-	last_result = compute_collisions(map, orders, rng, spawns)
-	# 실행 중 사거리 재계산 (I-006): 이동 도착·밀림 한 걸음마다 → 취소 이벤트를 연출 이벤트 사이에 끼움
-	var attack_list := orders_of(orders, AttackAction)
-	var repair_list := orders_of(orders, RepairAction)
-	var attacks := attack_orders(attack_list)
-	var repairs := repair_orders(repair_list)  # 수리도 오브젝트 지정형 — 같은 규칙으로 취소 (I-008)
-	var detect_list := orders_of(orders, DetectAction)  # 탐지 (I-011): 정밀은 오브젝트 지정형 — 같은 규칙으로 취소
-	var detects := detect_orders(detect_list)
-	var start := {}
-	for ch in map.get_characters():
-		start[ch] = ch.tile
-	var installs := install_orders(install_carry)
-	# 충전 중인 게걸음 (I-017 2부): 움직이지 않고 목표 중심 거리만 재계산 (0~3, 벗어나면 취소) → carry
-	var step_carry: Array[Order] = []
-	for o in orders_of(orders, RigidStepAction):
-		if not o.fires_now():
-			step_carry.append(o)
-			installs.append({ "attacker": o.actor, "kind": "tile", "tile": o.target, "min": 0,
-					"max": (o.action as RigidStepAction).max_range })
-	var tracked := AttackTracker.track(start, move_targets(orders), last_result.events,
-			attacks + repairs + detects + installs)
-	last_result.events = tracked.events
-	last_result["cancelled"] = tracked.cancelled
-	last_attack = {}
-	# 살아남은 명령: 이번에 효과를 내는 것(live)과 다음 페이즈로 넘어가는 충전 명령(carry)
-	var live: Array = []
-	var live_repairs: Array = []
+	var firing: Array[Order] = []
 	var carry: Array[Order] = []
-	for i in attacks.size():
-		if tracked.cancelled.has(i):
-			continue
-		if attack_list[i].fires_now():
-			live.append(attacks[i])
+	for o in orders:
+		if o.fires_now():
+			firing.append(o)
 		else:
-			carry.append(attack_list[i])
-	for j in repairs.size():
-		if tracked.cancelled.has(attacks.size() + j):
+			carry.append(o)
+	_pending = []
+	for o in firing + carry:
+		var inp := tracker_input(o)
+		if not inp.is_empty():
+			_pending.append({ "order": o, "input": inp })
+	_phase_arrived = {}
+	last_result = { "events": [], "positions": {}, "removed": [], "arrived": {}, "crash": [], "cancelled": {} }
+	last_attack = {}
+	last_detect = []
+	last_installed = []
+	last_risen = []
+	# 페이즈 시작 위치에서 사거리 확인 (충전 중 페이즈 사이에 벗어난 것)
+	var cancel_events := _track(_positions(map), {}, [])
+	for e: Dictionary in cancel_events:
+		CollisionPlayer.cancel_text(map, e.char)
+	# 2. 암초 융기 (I-014): 순서표 맨 앞
+	last_risen = _raise_reefs(map)
+	if not last_risen.is_empty():
+		await _run_spawn(map, last_risen, {})
+		if is_game_over():
+			_end_game()
+			return
+	# 3. 처리 순서표
+	var queue := ActionQueue.build(build_queue(firing), rng, order_override)
+	last_queue = []
+	for e: Dictionary in queue.order:
+		last_queue.append(e.key)
+	# 4. 차례대로
+	var active := _active_count(map)
+	for e: Dictionary in queue.order:
+		var o: Order = e.group
+		if not _turn_ok(map, o, int(e.piece)):
 			continue
-		if repair_list[j].fires_now():
-			live_repairs.append(repairs[j])
-		else:
-			carry.append(repair_list[j])
-	var live_detects: Array[Order] = []
-	for k in detects.size():
-		if not tracked.cancelled.has(attacks.size() + repairs.size() + k):
-			live_detects.append(detect_list[k])
-	for m in installs.size():
-		if not tracked.cancelled.has(attacks.size() + repairs.size() + detects.size() + m):
-			carry.append(install_carry[m] if m < install_carry.size() else step_carry[m - install_carry.size()])
-	# 처리 순서 1: 모든 이동을 동시에 끝까지
-	_running = 0
-	for order in orders:
-		if order.action is MoveAction and order.fires_now():  # 충전 중인 이동(게걸음)은 준비만
-			_running += 1
-			_run(order, map)  # await 하지 않음 → 동시에 시작
-	for reef in last_risen + last_installed:
-		_running += 1
-		_rise(reef)
-	while _running > 0:
-		await get_tree().process_frame
-	# 처리 순서 2: 겹침 해소 연출 (점유 정보도 함께 갱신)
-	await _play_collisions(map, last_result.events)
-	if is_game_over():
-		_end_game()
-		return
-	var final_positions: Dictionary = last_result.positions
-	# 탐지 (I-011): 공격 처리와 같은 때, 지금 위치로 판정 → 표식 (보이는 건 다음 페이즈부터)
-	last_detect = apply_detects(map, live_detects)
-	if not last_detect.is_empty():
-		DetectPlayer.play(map, last_detect)
-	# 처리 순서 3~6: 공격 피해(+ 충돌 피해, I-013) → 수리 → 무력화 판정 → 밀침
-	# (취소되지 않은, 이번 페이즈에 효과가 나는 공격·수리만)
-	live = crash_attacks(map, last_result.crash) + live
-	if not live.is_empty() or not live_repairs.is_empty():
-		last_attack = compute_attacks(map, live, last_result.arrived, rng.randi(), rng, live_repairs)
-		var ap := AttackPlayer.new(map)
-		await ap.play(last_attack.attack)
-		await _remove_broken_structures(map)
-		if not (last_attack.attack.disabled as Array).is_empty() or not (last_attack.attack.revived as Array).is_empty():
+		if o.action is DashAction:
+			await _run_dash(map, o)
+		elif o.action is MoveAction:
+			await _run_move(map, o, int(e.piece))
+		elif o.action is AttackAction:
+			await _run_attack(map, o)
+		elif o.action is RepairAction:
+			await _run_repair(map, o)
+		elif o.action is DetectAction:
+			last_detect.append_array(apply_detects(map, [o] as Array[Order]))
+			if not last_detect.is_empty():
+				DetectPlayer.play(map, last_detect.slice(last_detect.size() - 1))
+		elif o.action is InstallAction:
+			var t := _install_turrets(map, [o] as Array[Order], {})
+			last_installed.append_array(t)
+			if not t.is_empty():
+				var spawns := {}
+				for s in t:
+					spawns[s] = s.get_meta("spawn_from")
+				await _run_spawn(map, t, spawns)
+		if not is_game_over() and _active_count(map) != active:  # 즉시 판정: 제거·무력화가 생겼을 때
 			outcome = judge(map.get_characters())
+		active = _active_count(map)
 		if is_game_over():
 			_end_game()
 			return
-		await _play_collisions(map, last_attack.push.events)
-		if is_game_over():
-			_end_game()
-			return
-		final_positions = last_attack.push.positions
-		# 밀침 중 충돌 피해 (I-013): 밀침이 끝난 뒤 한 번 더 판정
-		var push_crash := crash_attacks(map, last_attack.push.crash) + bash_attacks(map, last_attack.push.bash_wins)
-		if not push_crash.is_empty():
-			var after := compute_attacks(map, push_crash, {}, rng.randi(), rng)
-			last_attack["push_crash"] = after.attack
-			await AttackPlayer.new(map).play(after.attack)
-			await _remove_broken_structures(map)
-			if not (after.attack.disabled as Array).is_empty():
-				outcome = judge(map.get_characters())
-			if is_game_over():
-				_end_game()
-				return
-	_check_result(map, final_positions)
-	# 페이즈 종료: 구조물 풍화 (I-013) → 구조물 제거 → 자동 요격 (I-015) → 무력화 판정 → 승패
+		await get_tree().create_timer(ACTION_GAP).timeout
+	# 5. 페이즈 종료: 구조물 풍화 (I-013) → 구조물 제거 → 자동 요격 (I-015) → 무력화 판정 → 승패
 	if weather(map):
 		await _remove_broken_structures(map)
 	last_intercept = compute_intercepts(map, rng.randi())
@@ -525,13 +490,17 @@ func execute_phase(map: HexMap) -> void:
 		if is_game_over():
 			_end_game()
 			return
-	# 충전 취소 (I-010): 장비 파괴·무력화·제거된 캐릭터의 충전, 제거된 대상을 노린 충전
-	carry = _cancel_broken_charges(map, carry)
+	# 충전 취소 (I-010): 사거리 이탈, 장비 파괴·무력화·제거된 캐릭터의 충전, 제거된 대상을 노린 충전
+	var alive_carry: Array[Order] = []
+	for o in carry:
+		if not (last_result.cancelled as Dictionary).has(o):
+			alive_carry.append(o)
+	alive_carry = _cancel_broken_charges(map, alive_carry)
 	await _end_turn_incapacitated(map)
 	if is_game_over():
 		_end_game()
 		return
-	_carry_over(map, carry, player_orders)
+	_carry_over(map, alive_carry, player_orders)
 	_age_marks(map)
 	_age_environment()
 	phase += 1
@@ -544,6 +513,324 @@ func execute_phase(map: HexMap) -> void:
 	phase_changed.emit(turn, phase)
 	if new_turn:
 		turn_changed.emit(turn)
+
+
+# --- 처리 순서 (I-019) ------------------------------------------------------
+
+## 순서표 항목: 행동마다 1개, 행군(여러 칸 일반 이동)은 칸마다 조각. 토큰 = 행동의 order_tokens().
+func build_queue(firing: Array[Order]) -> Array:
+	var entries: Array = []
+	for o in firing:
+		var n := o.actor.giant_head().display_name
+		if o.actor.giant_head() is GiantPart:
+			n = (o.actor.giant_head() as GiantPart).creature_name
+		var pieces := 1
+		if o.action is PathMoveAction:
+			pieces = maxi(1, o.path.size())
+		for k in pieces:
+			entries.append({ "key": n if pieces == 1 else "%s#%d" % [n, k + 1], "name": n,
+					"tokens": o.action.order_tokens(), "group": o, "piece": k })
+	return entries
+
+
+## 사거리 재계산 입력 (AttackTracker 형식): 공격·수리·탐지·설치, 충전 중인 게걸음(목표 중심 거리). 없으면 {}.
+static func tracker_input(o: Order) -> Dictionary:
+	if o.action is AttackAction:
+		return attack_orders([o] as Array[Order])[0]
+	if o.action is RepairAction:
+		return repair_orders([o] as Array[Order])[0]
+	if o.action is DetectAction:
+		return detect_orders([o] as Array[Order])[0]
+	if o.action is InstallAction:
+		return install_orders([o] as Array[Order])[0]
+	if o.action is RigidStepAction and not o.fires_now():
+		return { "attacker": o.actor, "kind": "tile", "tile": o.target, "min": 0,
+				"max": (o.action as RigidStepAction).max_range }
+	return {}
+
+
+## 차례 시작 검사: 행동자가 없으면 조용히 건너뜀, 무력화·장비 파괴·오브젝트 대상 제거면 `취소`.
+## 사거리 재계산으로 이미 취소된 행동, 직전 조각 칸에 없는 행군(밀려남 → 중단)은 건너뜀.
+func _turn_ok(map: HexMap, o: Order, piece: int) -> bool:
+	var on_map := map.get_characters()
+	if not is_instance_valid(o.actor) or not o.actor in on_map:
+		return false
+	if o.actor.is_incapacitated() or not o.actor.can_use_action(o.action):
+		CollisionPlayer.cancel_text(map, o.actor)
+		return false
+	if o.is_object() and (not is_instance_valid(o.target_character) or not o.target_character in on_map):
+		CollisionPlayer.cancel_text(map, o.actor)
+		return false
+	if not tracker_input(o).is_empty():
+		var p := _pending_index(o)
+		if p < 0:
+			return false  # 이미 사거리 밖으로 취소됨
+		_pending.remove_at(p)
+		var t := AttackTracker.track(_positions(map), {}, [], [tracker_input(o)])
+		if t.cancelled.has(0):  # 그 순간 위치로 사거리 확인
+			(last_result.cancelled as Dictionary)[o] = true
+			CollisionPlayer.cancel_text(map, o.actor)
+			return false
+	if o.action is PathMoveAction and piece >= 1 and o.actor.tile != o.path[piece - 1]:
+		return false  # 행군 중 밀려남 → 남은 조각 중단
+	return true
+
+
+func _pending_index(o: Order) -> int:
+	for i in _pending.size():
+		if _pending[i].order == o:
+			return i
+	return -1
+
+
+## 사거리 재계산 (I-006): 행동 하나의 충돌 이벤트마다 아직 차례가 오지 않은 행동을 재고, 벗어난 것은 영구 취소.
+## 반환: 취소 이벤트를 끼운 이벤트 목록.
+func _track(start: Dictionary, moves: Dictionary, events: Array) -> Array:
+	var inputs: Array = []
+	for p: Dictionary in _pending:
+		inputs.append(p.input)
+	var t := AttackTracker.track(start, moves, events, inputs)
+	var keep: Array = []
+	for i in _pending.size():
+		if t.cancelled.has(i):
+			(last_result.cancelled as Dictionary)[_pending[i].order] = true
+		else:
+			keep.append(_pending[i])
+	_pending = keep
+	return t.events
+
+
+## 승패에 세는 (맵에 있고 무력화되지 않은, 구조물이 아닌) 캐릭터 수 — 바뀌었을 때만 판정.
+static func _active_count(map: HexMap) -> int:
+	var n := 0
+	for ch in map.get_characters():
+		if not ch.is_structure() and not ch.is_incapacitated():
+			n += 1
+	return n
+
+
+static func _positions(map: HexMap) -> Dictionary:
+	var pos := {}
+	for ch in map.get_characters():
+		pos[ch] = ch.tile
+	return pos
+
+
+## 앞 차례에 도착해 아직 그 칸에 있는 캐릭터 → 칸 / 진입 방향 (CollisionResolver effects).
+func _arrived_effects(effects: Dictionary, moving: Dictionary) -> void:
+	var arrived := {}
+	var entry: Dictionary = effects.get("entry_dir", {})
+	for ch in _phase_arrived:
+		if moving.has(ch) or not is_instance_valid(ch) or ch.tile != _phase_arrived[ch].tile:
+			continue
+		arrived[ch] = _phase_arrived[ch].tile
+		if not entry.has(ch) and int(_phase_arrived[ch].dir) >= 0:
+			entry[ch] = _phase_arrived[ch].dir
+	effects["arrived"] = arrived
+	effects["entry_dir"] = entry
+
+
+## 결과의 도착 상태로 _phase_arrived 갱신 (밀려난 캐릭터는 빠짐).
+func _update_arrived(res: Dictionary, start: Dictionary, entry: Dictionary) -> void:
+	var next := {}
+	for ch in res.get("arrived", {}):
+		var dir: int = int(entry[ch]) if entry.has(ch) else (int(_phase_arrived[ch].dir) if _phase_arrived.has(ch)
+				else CollisionResolver.approx_direction(start.get(ch, res.arrived[ch]), res.arrived[ch]))
+		next[ch] = { "tile": res.arrived[ch], "dir": dir }
+	_phase_arrived = next
+
+
+## 이번 페이즈 도착 칸 (compute_attacks 의 arrived 인자).
+func _arrived_tiles() -> Dictionary:
+	var result := {}
+	for ch in _phase_arrived:
+		if is_instance_valid(ch) and ch.tile == _phase_arrived[ch].tile:
+			result[ch] = _phase_arrived[ch].tile
+	return result
+
+
+## 행동 하나의 이동 목표: 1칸 이동·도약 = 목표 칸, 행군 = 그 조각의 칸, 헤엄 = 모든 부위 (뒤 부위는 앞 부위 칸),
+## 게걸음 = 모든 칸 노드의 새 모양 칸.
+static func move_targets_for(o: Order, piece: int = 0) -> Dictionary:
+	var targets := {}
+	if o.action is RigidStepAction and o.actor is GiantPart:
+		var goals := (o.actor as GiantPart).shape_cells(o.target, o.facing)
+		for m in goals:
+			targets[m] = goals[m]
+	elif o.action is PathMoveAction and not o.path.is_empty():
+		targets[o.actor] = o.path[mini(piece, o.path.size() - 1)]
+	else:
+		targets[o.actor] = o.target
+		if o.action is SwimAction and o.actor is GiantPart:
+			for part in (o.actor as GiantPart).parts():
+				if part.front != null:
+					targets[part] = part.front.tile
+	return targets
+
+
+## 이동 행동 하나: 목표로 이동(연출) → 그 이동으로 생긴 겹침 해소(연출) → 충돌 피해.
+## 도약(게걸음 평행 이동 포함)은 진입 방향 무작위 6방향 중 하나 (I-018, 착지마다 한 번).
+func _run_move(map: HexMap, o: Order, piece: int) -> void:
+	var targets := move_targets_for(o, piece)
+	var start := _positions(map)
+	var power := {}
+	for ch in map.get_characters():
+		power[ch] = ch.collision_power
+	var effects := object_effects(map)
+	var entry := {}
+	if o.action.move_type == "leap":
+		if o.action is RigidStepAction and o.actor.tile == o.target:
+			for m: Character in targets:  # 제자리 회전: 칸마다 중심 → 그 칸
+				if targets[m] != m.tile:
+					entry[m] = CollisionResolver.direction_index(o.target, targets[m])
+		else:
+			var d := rng.randi_range(0, 5)
+			for m in targets:
+				entry[m] = d
+	effects["entry_dir"] = entry
+	_arrived_effects(effects, targets)
+	var res := CollisionResolver.resolve(start, targets, power, map.get_tile_set(), rng, effects)
+	await _animate_move(map, o, targets)
+	var events := _track(start, targets, res.events)
+	await _play_collisions(map, events)
+	_merge_result(res, events)
+	if is_game_over():
+		return
+	_check_result(map, res.positions)
+	_update_arrived(res, start, effects.entry_dir)
+	await _apply_crash(map, res.crash)
+
+
+func _animate_move(map: HexMap, o: Order, targets: Dictionary) -> void:
+	if o.action is RigidStepAction and o.actor is GiantPart:
+		await (o.action as RigidStepAction).execute_rigid(map, o.actor as GiantPart, o.target, o.facing)
+	elif o.action is PathMoveAction:
+		await o.action.execute(map, o.actor, targets[o.actor])
+	else:
+		await o.action.execute(map, o.actor, o.target)
+
+
+## 돌진 (I-018): 경로(방향은 명령 때, 칸은 지금 칸에서 다시) 를 칸마다 충돌하며 진행 → 충돌 피해·돌파 피해.
+func _run_dash(map: HexMap, o: Order) -> void:
+	var a := o.action as DashAction
+	var dir := o.facing if o.facing >= 0 else CollisionResolver.direction_index(o.origin, o.target)
+	var path := a.dash_path(map, o.actor.tile, dir)
+	if path.is_empty():
+		return
+	var start := _positions(map)
+	var power := {}
+	for ch in map.get_characters():
+		power[ch] = ch.collision_power
+	var effects := object_effects(map)
+	effects["breach"] = a.breach_damage
+	_arrived_effects(effects, { o.actor: true })
+	var res := CollisionResolver.resolve_dash(start, o.actor, path, dir, power, map.get_tile_set(), rng, effects,
+			DashAction.CHARGE_BONUS)
+	var moves := { o.actor: path[path.size() - 1] }
+	var events := _track(start, {}, res.events)
+	await _play_collisions(map, events)
+	_merge_result(res, events)
+	if is_game_over():
+		return
+	_check_result(map, res.positions)
+	var entry: Dictionary = effects.entry_dir
+	entry[o.actor] = dir
+	_update_arrived(res, start, entry)
+	await _apply_crash(map, res.crash)
+
+
+## 공격 하나: 피해 → 무력화 → 구조물 제거 → 밀침(새 밀치기) 연출 → 밀치기 승리·밀침 충돌 피해.
+func _run_attack(map: HexMap, o: Order) -> void:
+	var res := compute_attacks(map, [tracker_input(o)], _arrived_tiles(), rng.randi(), rng)
+	_merge_attack(res)
+	await AttackPlayer.new(map).play(res.attack)
+	await _remove_broken_structures(map)
+	if not (res.attack.disabled as Array).is_empty() or not (res.attack.revived as Array).is_empty():
+		outcome = judge(map.get_characters())
+	if is_game_over():
+		return
+	var start := _positions(map)
+	var events := _track(start, {}, res.push.events)
+	await _play_collisions(map, events)
+	if is_game_over():
+		return
+	_check_result(map, res.push.positions)
+	var crash := crash_attacks(map, res.push.crash) + bash_attacks(map, res.push.bash_wins)
+	await _apply_attacks(map, crash, "push_crash")
+
+
+func _run_repair(map: HexMap, o: Order) -> void:
+	var res := compute_attacks(map, [], {}, rng.randi(), rng, [tracker_input(o)])
+	_merge_attack(res)
+	await AttackPlayer.new(map).play(res.attack)
+
+
+## 암초 융기·요격기 생성: 크기 0 → 솟는 연출과 함께 겹침 해소 (spawns: 요격기 → 설치자 칸, '도착'으로 계산).
+func _run_spawn(map: HexMap, list: Array, spawns: Dictionary) -> void:
+	var start := _positions(map)
+	var targets := {}
+	var power := {}
+	for ch in map.get_characters():
+		power[ch] = ch.collision_power
+		if spawns.has(ch):
+			start[ch] = spawns[ch]
+			targets[ch] = ch.tile
+	var effects := object_effects(map)
+	_arrived_effects(effects, targets)
+	var res := CollisionResolver.resolve(start, targets, power, map.get_tile_set(), rng, effects)
+	_running = 0
+	for s in list:
+		_running += 1
+		_rise(s)
+	while _running > 0:
+		await get_tree().process_frame
+	var events := _track(start, targets, res.events)
+	await _play_collisions(map, events)
+	_merge_result(res, events)
+	if is_game_over():
+		return
+	_check_result(map, res.positions)
+	_update_arrived(res, start, effects.entry_dir)
+	await _apply_crash(map, res.crash)
+
+
+## 충돌 피해 기록 → 피해 판정·연출 → 구조물 제거 → 승패.
+func _apply_crash(map: HexMap, crash: Array) -> void:
+	await _apply_attacks(map, crash_attacks(map, crash), "crash")
+
+
+func _apply_attacks(map: HexMap, attacks: Array, label: String) -> void:
+	if attacks.is_empty():
+		return
+	var after := compute_attacks(map, attacks, {}, rng.randi(), rng)
+	if label == "push_crash":
+		last_attack["push_crash"] = after.attack
+	await AttackPlayer.new(map).play(after.attack)
+	await _remove_broken_structures(map)
+	if not (after.attack.disabled as Array).is_empty():
+		outcome = judge(map.get_characters())
+
+
+## 행동별 충돌 결과를 last_result 에 이어 붙임 (테스트·디버그용).
+func _merge_result(res: Dictionary, events: Array) -> void:
+	(last_result.events as Array).append_array(events)
+	(last_result.removed as Array).append_array(res.removed)
+	(last_result.crash as Array).append_array(res.crash)
+	last_result.positions = res.positions
+	(last_result.arrived as Dictionary).merge(res.arrived, true)
+
+
+## 행동별 공격 결과를 last_attack 에 이어 붙임 { attack: {hits, gear, disabled, revived, repairs, pushes}, push: {events, crash, bash_wins, positions} }.
+func _merge_attack(res: Dictionary) -> void:
+	if last_attack.is_empty():
+		last_attack = { "attack": { "hits": [], "gear": {}, "disabled": [], "revived": [], "repairs": [], "pushes": [] },
+				"push": { "events": [], "crash": [], "bash_wins": [], "positions": {}, "removed": [] } }
+	for k in ["hits", "disabled", "revived", "repairs", "pushes"]:
+		(last_attack.attack[k] as Array).append_array(res.attack[k])
+	(last_attack.attack.gear as Dictionary).merge(res.attack.gear, true)
+	for k in ["events", "crash", "bash_wins", "removed"]:
+		(last_attack.push[k] as Array).append_array(res.push[k])
+	last_attack.push.positions = res.push.positions
 
 
 ## 충전 명령 중 행동자가 무력화되었거나 그 행동의 장비가 파괴된 것은 취소 (`취소` 글자).
@@ -959,12 +1246,4 @@ func _rise(reef: Structure) -> void:
 	tw.tween_property(reef, "scale", Vector2.ONE, RISE_SEC * 0.3)
 	tw.parallel().tween_property(reef, "rotation", 0.0, RISE_SEC * 0.3).from(0.12)
 	await tw.finished
-	_running -= 1
-
-
-func _run(order: Order, map: HexMap) -> void:
-	if order.action is RigidStepAction and order.actor is GiantPart:
-		await (order.action as RigidStepAction).execute_rigid(map, order.actor as GiantPart, order.target, order.facing)
-	else:
-		await order.action.execute(map, order.actor, order.target)
 	_running -= 1

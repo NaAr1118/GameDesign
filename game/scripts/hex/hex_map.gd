@@ -106,6 +106,8 @@ var _uprisings: Array = []  # set_uprisings 입력
 var _uprising_tween: Tween
 var _area_layer: MeshInstance2D
 var _area_center: Variant = null
+var _path_layer: MeshInstance2D  # 행군 경로·돌진 미리보기 (I-018, 캐릭터 뒤 — 바뀔 때만 메시 교체)
+var _path_cells: Array = []
 var _scan_layer: MeshInstance2D  # 탐지 스캔 범위 미리보기 (I-016, 캐릭터 뒤)
 var _scan_meshes: Dictionary[int, ArrayMesh] = {}  # 반경 → 메시 (처음 쓸 때 한 번 만듦)
 var _scan_preview: Variant = null  # [중심, 반경] 또는 null
@@ -147,7 +149,10 @@ func _ready() -> void:
 	_scan_layer = MeshInstance2D.new()
 	_scan_layer.name = "ScanPreview"
 	_scan_layer.visible = false
-	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _uprising_fill_layer, _scan_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
+	_path_layer = MeshInstance2D.new()
+	_path_layer.name = "PathPreview"
+	_path_layer.visible = false
+	for layer: Node2D in [_arrow_fill_layer, _enemy_fill_layer, _uprising_fill_layer, _scan_layer, _path_layer, _area_layer, _hover_layer, _highlight_layer, _tile_layer]:
 		add_child(layer)
 		move_child(layer, 0)
 	# 명령 표시는 캐릭터 앞, 반투명 범위 채움만 캐릭터 뒤 (R-027). 최종 순서:
@@ -195,6 +200,29 @@ func show_area_preview(center: Vector2i) -> void:
 func hide_area_preview() -> void:
 	_area_center = null
 	_area_layer.visible = false
+
+
+## 행군 경로·돌진 칸 미리보기 (I-018): 칸들을 주황 반투명으로. 같은 칸 목록이면 다시 만들지 않음.
+func show_path_preview(cells: Array) -> void:
+	if cells == _path_cells and _path_layer.visible:
+		return
+	_path_cells = cells.duplicate()
+	var m := HexMesh.new()
+	for t: Vector2i in cells:
+		var c := tile_to_local(t)
+		m.add_fill(c, hex_size * 0.92, area_preview_color)
+		m.add_ring(c, hex_size * 0.92, hex_size * 0.92 - 2.0, Color(area_preview_color, 0.9))
+	_path_layer.mesh = m.build()
+	_path_layer.visible = not cells.is_empty()
+
+
+func hide_path_preview() -> void:
+	_path_cells = []
+	_path_layer.visible = false
+
+
+func get_path_preview() -> Array:
+	return _path_cells.duplicate() if _path_layer.visible else []
 
 
 ## 탐지 스캔 범위 미리보기 (I-016): 중심 칸 반경 radius 를 옅은 초록으로. 위치·메시만 바꿈.
@@ -553,6 +581,9 @@ func _draw_enemy_orders() -> void:
 
 func _draw_arrows() -> void:
 	for m in _arrows:
+		if m.size() > 3 and m[3] is Array and not (m[3] as Array).is_empty():  # 행군·돌진 (I-018): [from, to, 종류, path]
+			_draw_path_arrow(_arrow_layer, m[0], m[3], arrow_color, m[2] == "dash")
+			continue
 		_draw_move_arrow(_arrow_layer, m[0], m[1], arrow_color, m.size() > 2 and m[2] == "leap")
 	for m in _attacks:
 		_draw_attack_line(_arrow_layer, m, attack_line_color)
@@ -585,6 +616,26 @@ func _draw_rigid_step(layer: Node2D, m: Array, color: Color) -> void:
 	var f := (tile_to_local(m[3]) - c).normalized()
 	layer.draw_line(c + f * hex_size * 0.35, c + f * hex_size * 0.95, arrow_outline_color, 8.0)
 	layer.draw_line(c + f * hex_size * 0.35, c + f * hex_size * 0.95, color, 4.0)
+
+
+## 여러 칸 이동 화살표 (I-018): 출발 → 경로 칸들을 잇는 꺾인 선 + 마지막 칸 화살표 머리. 돌진은 폭 1.5배 직선.
+func _draw_path_arrow(layer: Node2D, from: Vector2i, path: Array, color: Color, dash := false) -> void:
+	var w := 1.5 if dash else 1.0
+	var pts := PackedVector2Array([tile_to_local(from)])
+	for t: Vector2i in path:
+		pts.append(tile_to_local(t))
+	var b := pts[pts.size() - 1]
+	var dir := (b - pts[pts.size() - 2]).normalized()
+	var side := Vector2(-dir.y, dir.x)
+	var tip := b - dir * 6.0
+	var head_base := tip - dir * 16.0
+	pts[0] = pts[0] + (pts[1] - pts[0]).normalized() * 16.0
+	pts[pts.size() - 1] = head_base
+	var head := PackedVector2Array([tip, head_base + side * 11.0 * w, head_base - side * 11.0 * w])
+	layer.draw_polyline(pts, arrow_outline_color, 10.0 * w)
+	layer.draw_colored_polygon(_grow(head, 2.5), arrow_outline_color)
+	layer.draw_polyline(pts, color, 5.0 * w)
+	layer.draw_colored_polygon(head, color)
 
 
 ## 칸들의 점선 육각 테두리 (선분 묶음 하나로 그릴 점 목록).
