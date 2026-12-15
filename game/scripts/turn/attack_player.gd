@@ -39,7 +39,8 @@ func _init(map: HexMap) -> void:
 
 
 ## result: AttackResolver.resolve 의 반환 (key = Character).
-func play(result: Dictionary) -> void:
+## apply = false 면 장비 체력은 이미 적용된 것으로 보고 화면만 갱신 (R-041 연출 겹침).
+func play(result: Dictionary, apply := true) -> void:
 	var count := {}  # 칸 → 띄운 글자 수
 	for h: Dictionary in result.hits:
 		var tile: Vector2i = h.tile
@@ -65,7 +66,10 @@ func play(result: Dictionary) -> void:
 					at + Vector2(0, 20))
 	for ch: Character in result.gear:
 		if is_instance_valid(ch):
-			ch.set_durability(result.gear[ch])
+			if apply:
+				ch.set_durability(result.gear[ch])
+			else:
+				ch.refresh_visual()
 	if not result.hits.is_empty() or not result.get("repairs", []).is_empty():
 		await _map.get_tree().create_timer(TEXT_SEC).timeout
 
@@ -90,7 +94,8 @@ static func _break_glyphs() -> String:
 
 
 ## 여러 캐릭터를 동시에 흐리게 → 맵에서 제거.
-func remove_all(list: Array) -> void:
+## apply = false 면 이미 맵 점유에서 뺀 것 — 흐려지는 연출 뒤 노드만 지움 (신호 없음).
+func remove_all(list: Array, apply := true) -> void:
 	var alive: Array[Character] = []
 	for ch: Character in list:
 		if is_instance_valid(ch):
@@ -103,7 +108,8 @@ func remove_all(list: Array) -> void:
 	await tw.finished
 	for ch in alive:
 		_map.remove_character(ch)
-		character_removed.emit(ch)
+		if apply:
+			character_removed.emit(ch)
 		ch.queue_free()
 
 

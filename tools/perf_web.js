@@ -102,7 +102,7 @@ const PHASES = [
     await page.waitForTimeout(1500);  // 시작 직후 안정화
   };
   // 거대 생명체(I-017)도 빼서 기준값과 비교, 처리 순서(I-019)는 고정해 측정 안정화
-  const fixed = '&env=off&eel=off&crab=off&order=' + encodeURIComponent('돌격수,사수,척탄수,관측수');
+  const fixed = '&seed=1&env=off&eel=off&crab=off&order=' + encodeURIComponent('돌격수,사수,척탄수,관측수');
   await load(query ? query + fixed : '?' + fixed.slice(1));
   const rows = [];
   const measure = async (name, act) => {

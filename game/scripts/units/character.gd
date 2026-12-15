@@ -199,14 +199,15 @@ func replace_move_gear(id: String) -> bool:
 
 
 ## 슬롯 순 장비 체력을 한꺼번에 바꾼다 (공격 결과 적용). 파괴·무력화 상태와 표시를 갱신.
-func set_durability(values: Array) -> void:
+## redraw = false 면 상태(충돌력·무력화)만 바꾸고 화면은 refresh_visual() 때 (R-041 연출 겹침 — 계산은 먼저 확정).
+func set_durability(values: Array, redraw := true) -> void:
 	for i in mini(values.size(), equipment.size()):
 		equipment[i].durability = int(values[i])
-	refresh_state()
+	refresh_state(redraw)
 
 
 ## 장비 상태가 바뀐 뒤: 충돌력(파괴된 지속 장비 제외), 무력화 카운트, HP 바·무력화 표시.
-func refresh_state() -> void:
+func refresh_state(redraw := true) -> void:
 	var bonus := 0
 	for e in equipment:
 		if not e.is_broken():
@@ -219,8 +220,14 @@ func refresh_state() -> void:
 			incap_left = INCAP_PHASES
 	else:
 		incap_left = 0
+	if redraw:
+		refresh_visual()
+
+
+## HP 바·무력화 색·표지 다시 그림 (그리기 호출 추가 없음).
+func refresh_visual() -> void:
 	_update_status()
-	queue_redraw()  # HP 바·무력화 색은 캐릭터 그리기에 포함 (그리기 호출 추가 없음)
+	queue_redraw()
 
 
 ## 테스트·디버그용: 뒤 슬롯부터 장비 체력을 깎아 HP 합이 value 가 되게 한다 (늘리지는 않음).
