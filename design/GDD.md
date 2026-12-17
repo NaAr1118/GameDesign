@@ -38,7 +38,7 @@
 | 행동 (이동) | [systems/actions.md](systems/actions.md) | ✅ 구현 | R-003, R-005, R-010 |
 | 턴 · 페이즈 / 명령 접수 | [systems/turn.md](systems/turn.md) | ✅ 구현 | R-005, R-007, R-010, R-023 |
 | 캐릭터 충돌 (충돌력) | [systems/collision.md](systems/collision.md) | ✅ 구현 | R-010 |
-| 장비 / 공격·피격 (HP) | [systems/combat.md](systems/combat.md) | ✅ 구현 | R-015, R-017, R-018, R-019, R-020 |
+| 장비 / 공격·피격 (내구력) | [systems/combat.md](systems/combat.md) | ✅ 구현 | R-015, R-017, R-018, R-019, R-020 |
 | 적 행동 (예고형) | [systems/enemy_ai.md](systems/enemy_ai.md) | ✅ 구현 | R-016 |
 | 적 정보 보안 단계 · 탐지 | [systems/security.md](systems/security.md) | ✅ 구현 | R-024 |
 | 캐릭터 역할군 | [systems/roles.md](systems/roles.md) | ✅ 구현 | R-025, R-031 |
@@ -53,7 +53,7 @@
 
 | 입력 | 동작 |
 |---|---|
-| 마우스 이동 | 타일 강조 + 타일 좌표/캐릭터 정보(HP, 충돌력, 명령, 적 예정 행동, 충돌 예상, 적 공격 예정) 표시 (왼쪽 위) |
+| 마우스 이동 | 타일 강조 + 타일 좌표/캐릭터 정보(내구력, 충돌력, 명령, 적 예정 행동, 충돌 예상, 적 공격 예정) 표시 (왼쪽 위) |
 | 캐릭터 좌클릭 | 선택: 150% 확대(캐릭터를 화면 중앙에) + 왼쪽 캐릭터 정보 패널(이름·능력치·장비) + 오른쪽 전투 · 조작 패널(명령·행동 버튼) |
 | 선택 중 좌클릭 드래그 | 확대 유지한 채 화면 이동 (드래그는 클릭으로 처리하지 않음) |
 | 빈 칸 좌클릭 / 우클릭 / ESC | 선택 해제 |
